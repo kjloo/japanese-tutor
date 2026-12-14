@@ -31,15 +31,20 @@ settings in YAML are rejected at startup with their replacement nested paths.
     `POST /v1/audio/speech`; clone model
     `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit`, design model
     `mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16`
-- **Infra**: MongoDB via Docker Compose (`make infra/up`). `make dev`
-  runs the API and Vite locally; `make docker/run` runs the API and bundled
-  client in Docker. Neither mode starts or waits for the optional sidecars.
+- **Infra**: MongoDB via Docker Compose by default (`make infra/up`).
+  `make dev` runs the API and Vite locally; `make docker/run` runs the API
+  and bundled client in Docker. With `MONGO_MODE=native`, local launch
+  targets check an already running MongoDB instead of invoking Compose.
+  Neither mode starts or waits for the optional sidecars.
   The browser uses the app origin for API and Socket.IO connections.
   Every `make <component>/run`, test, and lint target runs the matching
   `<component>/setup` automatically when its dependencies are missing or
-  out of date (stamp files under `.direnv/` and `client/node_modules/`);
-  `make help` lists all targets grouped by area with a local-vs-Docker
-  quickstart.
+  out of date (stamp files under `.direnv/` and `client/node_modules/`).
+  Local API launches and server tests also prepare the shared data paths
+  independently of dependency freshness. `make doctor` checks setup without
+  installing anything. Optional direnv loads `.env` and activates the server
+  venv when available, without provisioning tools or packages.
+  `make help` lists targets and native Mac, local, and Docker launch options.
 - **TTS dataset**: `my_dataset/` at repo root (gitignored) — character
   wavs + `train.jsonl`. Generated MP3s land in `output/` and are
   served at `/api/speech/output/`.

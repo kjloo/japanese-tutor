@@ -6,17 +6,16 @@ you do not need a model, API key, or Apple Silicon for the core app.
 
 ## Quickstart
 
-**Requirements for both paths:** Git with Git LFS, Make, and a running
-Docker Engine or Docker Desktop with Compose 2.24+. Install Git LFS and run
-`git lfs install` once before cloning. The dictionary downloads are about
-510 MB.
+**Requirements:** Git with Git LFS and Make. Run `git lfs install` once
+before cloning. The dictionary downloads are about 510 MB.
 
 Word-frequency-only mode is the default. No configuration, model servers,
 or API keys are needed, and Chat and TTS are disabled in the UI and API.
 If you've already configured a provider, pass `LLM_PROVIDER=none` on
 the launch command to use word-frequency-only mode instead.
 
-**Fastest setup — Docker** (UI, API, and MongoDB; no host Python or Node):
+**Fastest setup — Docker** (UI, API, and MongoDB; no host Python or Node).
+Requires a running Docker Engine or Docker Desktop with Compose 2.24+.
 
 ```sh
 git clone https://github.com/kjloo/japanese-tutor.git
@@ -28,27 +27,53 @@ make docker/run
 Open **http://localhost:8000**. Stop with `make docker/stop`; it keeps MongoDB
 data.
 
-**Local development on macOS or Linux** (hot-reloading UI and API, MongoDB in
-Docker): also install Python **3.13**, Node.js **24** with npm, FFmpeg, and
-C/C++ build tools. On Ubuntu, install `build-essential` and `ffmpeg` alongside
-the shared requirements and use a version manager for Python and Node if
-needed. On macOS, use Xcode Command Line Tools and install `git-lfs`, `ffmpeg`,
-`node@24`, `direnv`, and `pyenv` with Homebrew — `direnv allow` then installs
-Python 3.13.13 and all dependencies. Without direnv, install `python@3.13`
-instead and put `python3.13` and `node` on your PATH; if necessary, pass
-`PYTHON=/path/to/python3.13` to Make.
+**Apple Silicon Mac — all services locally, no Docker.** Install the Xcode
+Command Line Tools and the following tools with Homebrew:
+
+```sh
+brew tap mongodb/brew
+brew install git-lfs python@3.13 node@24 ffmpeg direnv mongodb-community@8.0
+export PATH="$(brew --prefix node@24)/bin:$PATH"
+brew services start mongodb-community@8.0
+```
+
+Add the Node PATH setting and the [direnv shell hook](https://direnv.net/docs/hook.html)
+to your shell startup file. Run `git lfs install` before cloning so Git
+downloads the dictionaries as part of checkout.
 
 ```sh
 git clone https://github.com/kjloo/japanese-tutor.git
 cd japanese-tutor
-git lfs pull
-direnv allow   # provisions deps and activates the venv; without direnv, run `make setup` instead
-make dev
+direnv allow   # trust this checkout; optional, never installs dependencies
+make setup
+make dev MONGO_MODE=native LLM_PROVIDER=mlx
 ```
 
+Run `make sidecar/run` in a separate terminal for chat and, optionally,
+`make tts-sidecar/run` in another for audio. These targets install the shared
+MLX environment on first use; run `make sidecar/setup` first if you intend to
+launch both sidecars at once on a fresh checkout. Omit `LLM_PROVIDER=mlx`
+if you only want vocabulary mining and no model servers.
+
+Native mode expects MongoDB listening on loopback with the Homebrew
+default of no authentication. Keep that database bound to loopback.
+If you use a different port, pass `MONGO_PORT` to Make; for an authenticated
+database, also pass `MONGO_USER` and `MONGO_PASSWORD` in the environment.
+Use `make doctor MONGO_MODE=native` to diagnose missing tools or stale dependencies.
+
+**Local UI/API with MongoDB in Docker (Linux or macOS).** Install Python
+**3.13**, Node.js **24** with npm, FFmpeg, C/C++ build tools, Git LFS, and
+Docker with Compose. On Ubuntu, install `build-essential` and `ffmpeg`;
+use a version manager for Python and Node if needed. After cloning and
+entering the repo, run `make setup` and `make dev`. If you didn't use Git LFS
+at clone time, run `git lfs pull`. Set `PYTHON=/path/to/python3.13` if
+`python3.13` isn't on your PATH.
+
 Open **http://localhost:5173** (API docs: http://localhost:8000/docs).
-Ctrl-C stops the web processes; `make stop` also stops MongoDB. For a
-detached stack, use `make run` and `make stop`; logs are in `logs/`.
+Ctrl-C stops the foreground web processes. For a detached stack, use
+`make run` and `make stop` with the same `MONGO_MODE`; logs are in `logs/`.
+In Compose mode, `make stop` also stops MongoDB. In native mode, stop
+MongoDB separately with `brew services stop mongodb-community@8.0`.
 The first API start extracts UniDic and can take longer.
 
 ## Run individual pieces
@@ -57,7 +82,7 @@ From the repo root, after fetching the dictionaries where required:
 
 | What you need | Commands | Result |
 | --- | --- | --- |
-| API without the UI | `make server/run` | API on `127.0.0.1:8000`, with MongoDB started by Compose. No Node needed. |
+| API without the UI | `make server/run` or `make server/run MONGO_MODE=native` | API on `127.0.0.1:8000`, with MongoDB started by Compose or already running natively. No Node needed. |
 | Vite UI only | `make client/run` | UI on `localhost:5173`; API and WebSocket requests proxy to `127.0.0.1:8000`. An API at that address is still needed for app features. |
 | MongoDB only | `make infra/up` | Starts only MongoDB, on `127.0.0.1:27017` by default. No Python, Node, or dictionaries needed. |
 | Container image only | `make docker/build` | Builds the bundled UI/API image without starting services. There is no separate client container. |
@@ -97,7 +122,7 @@ the app image.
 - For older local checkouts, setup links an empty root `input/` to a
   populated `server/input/` rather than moving media. If both contain media,
   consolidate it in the root `input/`, remove the now-empty legacy
-  directory, and rerun `make server/setup`.
+  directory, and rerun `make setup`.
 
 ## Use the features
 
@@ -147,7 +172,7 @@ app uses `none`. No configuration file needs to be copied.
 | Mode | Local command | Setup |
 | --- | --- | --- |
 | Word frequency only | `make dev LLM_PROVIDER=none` | No model server or API key. Mining stays available; the Chat and TTS UI and API are disabled. |
-| MLX | `make dev LLM_PROVIDER=mlx` | On Apple Silicon macOS, run `make sidecar/setup` and `make sidecar/run`. Override with `LLM_SERVER_URL` (default `http://localhost:8080/v1`) or `LLM_MODEL_NAME`. |
+| MLX | `make dev LLM_PROVIDER=mlx` | On Apple Silicon macOS, run `make sidecar/run`. Add `MONGO_MODE=native` to `make dev` for a Docker-free setup. Override with `LLM_SERVER_URL` (default `http://localhost:8080/v1`) or `LLM_MODEL_NAME`. |
 | Ollama | `make dev LLM_PROVIDER=ollama` | Start Ollama and run `ollama pull qwen3:8b`. Set `OLLAMA_MODEL` for a different pulled tag, or `OLLAMA_SERVER_URL` for a different server (default `http://localhost:11434/v1`). |
 | OpenRouter | `make dev LLM_PROVIDER=openrouter` | Put `OPENROUTER_API_KEY` in `.env` and choose a model with `OPENROUTER_MODEL`. Set `OPENROUTER_BASE_URL` only to override `https://openrouter.ai/api/v1`. |
 
@@ -175,7 +200,6 @@ that the selected model will generate a reply.
 On an Apple Silicon Mac with macOS 14 or newer, run:
 
 ```sh
-make sidecar/setup
 make sidecar/run
 ```
 
@@ -199,8 +223,7 @@ rather than relying on the repository's default model ID.
 ### Text-to-speech (TTS)
 
 TTS uses the MLX audio sidecar regardless of the chat provider, except in
-`none` mode, which disables both TTS and Chat. On Apple Silicon macOS, run
-`make sidecar/setup` once, then keep
+`none` mode, which disables both TTS and Chat. On Apple Silicon macOS, keep
 `make tts-sidecar/run` running on port `8081`. The Qwen3-TTS models can
 download on first use. Open **TTS** (`/tts`) and choose a mode:
 
@@ -245,9 +268,10 @@ The full server suite uses Docker for integration tests; see
 Optionally, install `pre-commit` and run `make hooks/install`. Hooks run
 Ruff, Black, ESLint, and Prettier on matching staged files; re-stage any
 auto-fixes. `make quality` runs those hooks against all tracked files.
-If you use direnv, `direnv allow` loads `.env`, activates the
-Make-managed venv, and prompts to provision anything missing or
-outdated (pyenv/Python 3.13.13 + `make ensure`).
+If you use direnv, `direnv allow` loads `.env` and activates the
+Make-managed venv when present. It never installs anything. Component
+run, test and lint targets install missing or outdated dependencies
+through Make; use `make doctor` to check without installing.
 
 See the [project specification](spec.md) for the architecture and
 [AGENTS.md](AGENTS.md) for contributing conventions.

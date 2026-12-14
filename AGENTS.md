@@ -15,12 +15,14 @@ text-to-speech generation:
 ## Project Setup
 
 ### `make setup`
-Installs server (`.direnv/python-3.13` venv) and client (`node_modules`)
-dependencies. See the README for platform prerequisites and Git LFS setup.
+Prepares shared directories and installs server (`.direnv/python-3.13` venv)
+and client (`node_modules`) dependencies as needed. See the README for
+platform prerequisites and Git LFS setup.
 
 ### Manual dependencies
 ```bash
-direnv allow          # optionally load .env, prompt to provision deps (make ensure), and activate Make's venv
+direnv allow          # optionally load .env and activate Make's venv; never installs dependencies
+make doctor           # check tools and dependencies without installing anything
 make hooks/install    # optionally install the pre-commit hook after setup
 ```
 
@@ -51,6 +53,11 @@ make stop         # stop detached web processes and Compose
 make docker/run   # bundled UI/API + MongoDB in Docker
 make docker/stop  # stop Compose, keeping MongoDB data
 ```
+
+For Docker-free Mac development, start native MongoDB with
+`brew services start mongodb-community@8.0`, then run
+`make dev MONGO_MODE=native LLM_PROVIDER=mlx` and `make sidecar/run`
+in separate terminals. Use `make doctor MONGO_MODE=native` for diagnostics.
 
 ### Individually
 ```bash
