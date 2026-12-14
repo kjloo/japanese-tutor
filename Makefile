@@ -15,7 +15,7 @@ SERVER_STAMP := $(VENV)/.setup-stamp
 CLIENT_STAMP := client/node_modules/.setup-stamp
 MLX_STAMP := $(MLX_VENV)/.setup-stamp
 
-.PHONY: help setup ensure check-deps data/setup dev run stop infra/up build docker/build docker/run docker/stop docker/logs
+.PHONY: help setup ensure check-deps check-tools data/setup dev run stop infra/up build docker/build docker/run docker/stop docker/logs
 .PHONY: server/setup server/ensure server/check-venv server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
 .PHONY: client/setup client/ensure client/run client/test client/lint client/format client/clean
 .PHONY: sidecar/setup sidecar/check-venv sidecar/run tts-sidecar/run hooks/install quality format clean
@@ -48,6 +48,10 @@ check-deps:
 	@$(MAKE) -sq "$(SERVER_STAMP)" "$(CLIENT_STAMP)" || exit 1
 	@if [ -f "$(VENV)/bin/pip" ] && ! head -n 1 "$(VENV)/bin/pip" | grep -qF "$(CURDIR)"; then exit 1; fi
 
+# Host binaries the local app needs at runtime (Docker images bundle their own).
+check-tools:
+	@command -v ffmpeg >/dev/null || { echo "Install ffmpeg before running the app." >&2; exit 1; }
+
 data/setup: ## 📚 Check Git LFS dictionaries and prepare shared input/output
 	@for archive in dictionaries/unidic-3.10.zip dictionaries/jmdict_english.zip; do \
 		if [ "$$(head -c 2 "$$archive" 2>/dev/null)" != PK ]; then \
@@ -61,7 +65,7 @@ data/setup: ## 📚 Check Git LFS dictionaries and prepare shared input/output
 dev: ## 🔥 Run the local web stack with hot reload (Ctrl-C to stop the web processes)
 	@$(MAKE) -j2 server/run client/run
 
-run: server/check-venv $(SERVER_STAMP) $(CLIENT_STAMP) data/setup ## 🌙 Run the local web stack in the background (logs in logs/)
+run: server/check-venv $(SERVER_STAMP) $(CLIENT_STAMP) check-tools data/setup ## 🌙 Run the local web stack in the background (logs in logs/)
 	@for pidfile in .direnv/run/server.pid .direnv/run/client.pid; do \
 		if [ -f "$$pidfile" ] && kill -0 "$$(cat "$$pidfile")" 2>/dev/null; then \
 			echo "The local web stack is already running. Run make stop before restarting it." >&2; \
@@ -115,7 +119,6 @@ $(SERVER_STAMP): requirements.txt
 server/ensure: server/check-venv $(SERVER_STAMP)
 
 server/setup: server/check-venv ## 🐍 Create the Python 3.13 environment and install server dependencies
-	@command -v ffmpeg >/dev/null || { echo "Install ffmpeg before running setup." >&2; exit 1; }
 	@if [ -d server/input ] && [ ! -L server/input ] && ! [ input -ef server/input ]; then \
 		if ! rmdir server/input 2>/dev/null; then \
 			if ! rmdir input 2>/dev/null; then \
@@ -132,7 +135,7 @@ server/setup: server/check-venv ## 🐍 Create the Python 3.13 environment and i
 	done
 	@touch "$(SERVER_STAMP)"
 
-server/run: server/check-venv $(SERVER_STAMP) data/setup infra/up ## ⚡ Run the local API with MongoDB and hot reload on :8000
+server/run: server/check-venv $(SERVER_STAMP) check-tools data/setup infra/up ## ⚡ Run the local API with MongoDB and hot reload on :8000
 	cd server && $(UVICORN)
 
 server/test: server/check-venv $(SERVER_STAMP) ## 🧪 Run all server tests (integration needs Docker); ARGS=... passes pytest args
