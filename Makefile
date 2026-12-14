@@ -6,8 +6,8 @@ MLX_VENV := $(CURDIR)/.direnv/mlx
 MLX_HOST ?= 127.0.0.1
 MONGO_MODE ?= compose
 APP_USER ?= $(shell id -u):$(shell id -g)
-NATIVE_MONGO_ENV = env MONGO_HOST="$${MONGO_HOST:-127.0.0.1}" MONGO_PORT="$${MONGO_PORT:-27017}" MONGO_USER="$${MONGO_USER-}" MONGO_PASSWORD="$${MONGO_PASSWORD-}"
-UVICORN = $(if $(filter native,$(MONGO_MODE)),$(NATIVE_MONGO_ENV)) "$(VENV)/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app $(if $(wildcard .env),--env-file ../.env)
+NATIVE_MONGO = "$(VENV)/bin/python" "$(CURDIR)/server/app/module/config/native_mongo.py" "$(CURDIR)/.env"
+UVICORN = $(if $(filter native,$(MONGO_MODE)),$(NATIVE_MONGO)) "$(VENV)/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app $(if $(filter-out native,$(MONGO_MODE)),$(if $(wildcard .env),--env-file ../.env))
 COMPOSE := docker compose
 LOG_DIR := $(CURDIR)/logs
 
@@ -49,9 +49,9 @@ doctor: ## 🩺 Check local tools and dependency environments; use MONGO_MODE=na
 	@check() { if "$$2"; then printf 'OK   %s\n' "$$1"; else printf 'FIX  %s: %s\n' "$$1" "$$3"; fi; }; \
 	python_ok() { $(MAKE) -s check-python >/dev/null 2>&1; }; \
 	node_ok() { $(MAKE) -s check-node >/dev/null 2>&1; }; \
-	server_ok() { $(MAKE) -s server/ready >/dev/null 2>&1; }; \
-	client_ok() { $(MAKE) -s client/ready >/dev/null 2>&1; }; \
-	mlx_ok() { $(MAKE) -s sidecar/ready >/dev/null 2>&1; }; \
+	server_ok() { $(server_ready); }; \
+	client_ok() { $(client_ready); }; \
+	mlx_ok() { $(mlx_ready); }; \
 	ffmpeg_ok() { command -v ffmpeg >/dev/null; }; \
 	direnv_ok() { command -v direnv >/dev/null; }; \
 	compose_ok() { $(COMPOSE) version >/dev/null 2>&1 && docker info >/dev/null 2>&1; }; \
@@ -123,11 +123,10 @@ stop: ## 🛑 Stop background web processes and Compose services
 
 ##@ 🗄️  Infra & Docker
 
-infra/up: ## 🗄️  Start MongoDB with Compose, or check your running server with MONGO_MODE=native
+infra/up: $(if $(filter native,$(MONGO_MODE)),server/ensure) ## 🗄️  Start MongoDB with Compose, or check your running server with MONGO_MODE=native
 	@case "$(MONGO_MODE)" in \
 		compose) $(COMPOSE) up -d --wait --wait-timeout 60 mongodb ;; \
-		native) mongosh --quiet --host "$${MONGO_HOST:-127.0.0.1}" --port "$${MONGO_PORT:-27017}" \
-			--eval 'db.adminCommand({ping: 1})' >/dev/null || { \
+		native) $(NATIVE_MONGO) --probe >/dev/null || { \
 				echo 'Start native MongoDB and ensure mongosh is on PATH (macOS: brew services start mongodb-community@8.0).' >&2; exit 1; } ;; \
 		*) echo 'MONGO_MODE must be compose or native.' >&2; exit 1 ;; \
 	esac
@@ -150,13 +149,15 @@ docker/stop: ## ⏹️  Stop Docker Compose (keeps MongoDB data)
 
 venv_here = test -x "$(1)/bin/pip" && head -n 3 "$(1)/bin/pip" | grep -qF "$(1)/bin/python"
 
-server/ready: ## Check whether the server venv is current
-	@$(call venv_here,$(VENV)) && test -x "$(VENV)/bin/python" && test -x "$(VENV)/bin/uvicorn" \
+server_ready = $(call venv_here,$(VENV)) && test -x "$(VENV)/bin/python" && test -x "$(VENV)/bin/uvicorn" \
 		&& test -x "$(VENV)/bin/pytest" && test -x "$(VENV)/bin/ruff" && test -x "$(VENV)/bin/black" \
 		&& test -f "$(SERVER_STAMP)" && ! test requirements.txt -nt "$(SERVER_STAMP)"
 
+server/ready: ## Check whether the server venv is current
+	@$(server_ready)
+
 server/ensure: ## Install server dependencies only if missing or outdated
-	@$(MAKE) -s server/ready >/dev/null 2>&1 || $(MAKE) server/setup
+	@{ $(server_ready); } || $(MAKE) server/setup
 
 server/setup: check-python ## 🐍 Create the Python 3.13 environment and install server dependencies
 	@if [ -d "$(VENV)" ] && ! { $(call venv_here,$(VENV)); }; then rm -rf "$(VENV)"; fi
@@ -211,14 +212,16 @@ server/clean: ## 🗑️  Remove server test caches
 
 ##@ 🎨 Client
 
-client/ready: ## Check whether the locked client dependencies are current
-	@test -x client/node_modules/.bin/vite && test -x client/node_modules/.bin/vitest \
+client_ready = test -x client/node_modules/.bin/vite && test -x client/node_modules/.bin/vitest \
 		&& test -x client/node_modules/.bin/eslint && test -x client/node_modules/.bin/prettier \
 		&& test -f "$(CLIENT_STAMP)" && ! test client/package-lock.json -nt "$(CLIENT_STAMP)" \
 		&& ! test client/package.json -nt "$(CLIENT_STAMP)"
 
+client/ready: ## Check whether the locked client dependencies are current
+	@$(client_ready)
+
 client/ensure: check-node ## Install client dependencies only if missing or outdated
-	@$(MAKE) -s client/ready >/dev/null 2>&1 || $(MAKE) client/setup
+	@{ $(client_ready); } || $(MAKE) client/setup
 
 client/setup: check-node ## 📦 Install locked client dependencies
 	cd client && npm ci
@@ -241,16 +244,18 @@ client/clean: ## 🗑️  Remove client dependencies and build output
 
 ##@ 🧠 MLX sidecars (Apple Silicon only)
 
-sidecar/ready: ## Check whether the shared MLX venv is current
-	@$(call venv_here,$(MLX_VENV)) && test -x "$(MLX_VENV)/bin/python" && test -x "$(MLX_VENV)/bin/mlx_lm.server" \
+mlx_ready = $(call venv_here,$(MLX_VENV)) && test -x "$(MLX_VENV)/bin/python" && test -x "$(MLX_VENV)/bin/mlx_lm.server" \
 		&& test -x "$(MLX_VENV)/bin/mlx_audio.server" && test -f "$(MLX_STAMP)" \
 		&& ! test requirements-mlx.txt -nt "$(MLX_STAMP)"
+
+sidecar/ready: ## Check whether the shared MLX venv is current
+	@$(mlx_ready)
 
 sidecar/check-platform: ## Check that this shell is running natively on Apple Silicon macOS
 	@test "$$(uname -s)/$$(uname -m)" = Darwin/arm64 || { echo "MLX sidecars require an arm64 shell on Apple Silicon macOS." >&2; exit 1; }
 
 sidecar/ensure: sidecar/check-platform ## Install optional MLX dependencies only if missing or outdated
-	@$(MAKE) -s sidecar/ready >/dev/null 2>&1 || $(MAKE) sidecar/setup
+	@{ $(mlx_ready); } || $(MAKE) sidecar/setup
 
 sidecar/setup: sidecar/check-platform check-python ## 🧠 Install optional MLX sidecars (Apple Silicon macOS only)
 	@if [ -d "$(MLX_VENV)" ] && ! { $(call venv_here,$(MLX_VENV)); }; then rm -rf "$(MLX_VENV)"; fi

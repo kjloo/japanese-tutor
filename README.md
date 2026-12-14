@@ -57,8 +57,10 @@ if you only want vocabulary mining and no model servers.
 
 Native mode expects MongoDB listening on loopback with the Homebrew
 default of no authentication. Keep that database bound to loopback.
-If you use a different port, pass `MONGO_PORT` to Make; for an authenticated
-database, also pass `MONGO_USER` and `MONGO_PASSWORD` in the environment.
+For a different endpoint or an authenticated database, set `MONGO_HOST`,
+`MONGO_PORT`, `MONGO_USER`, and `MONGO_PASSWORD` as needed in the root
+`.env`, even without direnv. Exported variables and Make command-line
+assignments take precedence over `.env`.
 Use `make doctor MONGO_MODE=native` to diagnose missing tools or stale dependencies.
 
 **Local UI/API with MongoDB in Docker (Linux or macOS).** Install Python
