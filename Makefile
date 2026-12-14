@@ -8,17 +8,37 @@ APP_USER ?= $(shell id -u):$(shell id -g)
 UVICORN := "$(VENV)/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app $(if $(wildcard .env),--env-file ../.env)
 COMPOSE := docker compose
 
+# Stamp files let run/test/lint targets bootstrap their own setup only when
+# dependency inputs changed (or the venv/node_modules were removed).
+SERVER_STAMP := $(VENV)/.setup-stamp
+CLIENT_STAMP := client/node_modules/.setup-stamp
+MLX_STAMP := $(MLX_VENV)/.setup-stamp
+
 .PHONY: help setup data/setup dev run stop infra/up build docker/build docker/run docker/stop docker/logs
-.PHONY: server/setup server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
+.PHONY: server/setup server/check-venv server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
 .PHONY: client/setup client/run client/test client/lint client/format client/clean
-.PHONY: sidecar/setup sidecar/run tts-sidecar/run hooks/install quality format clean
+.PHONY: sidecar/setup sidecar/check-venv sidecar/run tts-sidecar/run hooks/install quality format clean
 
-help: ## Show available commands
-	@awk '/^[a-zA-Z_\/.-]+:.*## / { split($$0, a, "## "); sub(/:.*/, "", a[1]); printf "  %-24s %s\n", a[1], a[2] }' Makefile
+help: ## 📖 Show commands plus the local/Docker quickstart
+	@echo ""
+	@echo "  Run locally (hot reload):"
+	@echo "    1. make setup                install the server venv + client deps"
+	@echo "    2. make dev                  MongoDB + API :8000 + UI http://localhost:5173"
+	@echo "    Optional, each in its own terminal (Apple Silicon only):"
+	@echo "      make sidecar/run          chat LLM on :8080"
+	@echo "      make tts-sidecar/run      TTS on :8081"
+	@echo ""
+	@echo "  Run in Docker (bundled UI + API):"
+	@echo "    make docker/run             http://localhost:8000"
+	@echo "    make docker/logs            follow logs   make docker/stop   stop"
+	@echo ""
+	@awk '/^##@/ { printf "\n%s\n", substr($$0, 5); next } /^[a-zA-Z_\/.-]+:.*## / { split($$0, a, "## "); sub(/:.*/, "", a[1]); printf "  %-24s %s\n", a[1], a[2] }' Makefile
 
-setup: server/setup client/setup ## Install dependencies for local development
+##@ 🚀 Getting started
 
-data/setup: ## Check Git LFS dictionaries and prepare shared input/output
+setup: server/setup client/setup ## 📦 Install dependencies for local development
+
+data/setup: ## 📚 Check Git LFS dictionaries and prepare shared input/output
 	@for archive in dictionaries/unidic-3.10.zip dictionaries/jmdict_english.zip; do \
 		if [ "$$(head -c 2 "$$archive" 2>/dev/null)" != PK ]; then \
 			echo "Missing dictionary: $$archive. Run git lfs install && git lfs pull." >&2; \
@@ -28,10 +48,10 @@ data/setup: ## Check Git LFS dictionaries and prepare shared input/output
 	mkdir -p input output my_dataset
 	@test -e .ignorelist.json || printf '[]\n' > .ignorelist.json
 
-dev: infra/up ## Run the local web stack with hot reload (Ctrl-C to stop the web processes)
-	@$(MAKE) -j2 server/serve client/run
+dev: ## 🔥 Run the local web stack with hot reload (Ctrl-C to stop the web processes)
+	@$(MAKE) -j2 server/run client/run
 
-run: ## Run the local web stack in the background (logs in .direnv/run)
+run: server/check-venv $(SERVER_STAMP) $(CLIENT_STAMP) ## 🌙 Run the local web stack in the background (logs in .direnv/run)
 	@for pidfile in .direnv/run/server.pid .direnv/run/client.pid; do \
 		if [ -f "$$pidfile" ] && kill -0 "$$(cat "$$pidfile")" 2>/dev/null; then \
 			echo "The local web stack is already running. Run make stop before restarting it." >&2; \
@@ -44,7 +64,7 @@ run: ## Run the local web stack in the background (logs in .direnv/run)
 	@cd client && { nohup ./node_modules/.bin/vite > ../.direnv/run/client.log 2>&1 < /dev/null & echo $$! > ../.direnv/run/client.pid; }
 	@echo "Web: http://localhost:5173 (make stop to shut down)"
 
-stop: ## Stop background web processes and Compose services
+stop: ## 🛑 Stop background web processes and Compose services
 	@for pidfile in .direnv/run/*.pid; do \
 		[ -f "$$pidfile" ] || continue; \
 		kill "$$(cat "$$pidfile")" 2>/dev/null || true; \
@@ -52,24 +72,37 @@ stop: ## Stop background web processes and Compose services
 	done
 	$(COMPOSE) down
 
-infra/up: ## Start MongoDB alone and wait for it to be healthy
+##@ 🗄️  Infra & Docker
+
+infra/up: ## 🗄️  Start MongoDB alone and wait for it to be healthy
 	$(COMPOSE) up -d --wait --wait-timeout 60 mongodb
 
-build: docker/build ## Alias for docker/build
+build: docker/build ## 🔨 Alias for docker/build
 
-docker/build: ## Build the bundled web image for the current CPU architecture
+docker/build: ## 🏗️  Build the bundled web image for the current CPU architecture
 	$(COMPOSE) build
 
-docker/run: data/setup ## Build and start the web app + MongoDB in Docker
+docker/run: data/setup ## 🐳 Build and start the web app + MongoDB in Docker
 	APP_USER="$(APP_USER)" $(COMPOSE) up --build -d --wait --wait-timeout 180
 
-docker/logs: ## Follow Docker Compose logs
+docker/logs: ## 📜 Follow Docker Compose logs
 	$(COMPOSE) logs -f
 
-docker/stop: ## Stop Docker Compose (keeps MongoDB data)
+docker/stop: ## ⏹️  Stop Docker Compose (keeps MongoDB data)
 	$(COMPOSE) down
 
-server/setup: data/setup ## Create the Python 3.13 environment and install server dependencies
+##@ 🖥️  Server
+
+server/check-venv:
+	@if [ -f "$(VENV)/bin/pip" ] && ! head -n 1 "$(VENV)/bin/pip" | grep -qF "$(CURDIR)"; then \
+		echo "Venv scripts point at a different checkout; recreating $(VENV)"; \
+		rm -rf "$(VENV)"; \
+	fi
+
+$(SERVER_STAMP): requirements.txt
+	@$(MAKE) server/setup
+
+server/setup: data/setup server/check-venv ## 🐍 Create the Python 3.13 environment and install server dependencies
 	@command -v ffmpeg >/dev/null || { echo "Install ffmpeg before running setup." >&2; exit 1; }
 	@if [ -d server/input ] && [ ! -L server/input ] && ! [ input -ef server/input ]; then \
 		if ! rmdir server/input 2>/dev/null; then \
@@ -85,71 +118,88 @@ server/setup: data/setup ## Create the Python 3.13 environment and install serve
 	@for path in input output dictionaries .ignorelist.json; do \
 		[ -e "server/$$path" ] || [ -L "server/$$path" ] || ln -s "../$$path" "server/$$path"; \
 	done
+	@touch "$(SERVER_STAMP)"
 
-server/run: infra/up ## Run the local API with MongoDB and hot reload
-	@$(MAKE) server/serve
-
-.PHONY: server/serve
-server/serve:
+server/run: server/check-venv $(SERVER_STAMP) infra/up ## ⚡ Run the local API with MongoDB and hot reload on :8000
 	cd server && $(UVICORN)
 
-server/test: ## Run all server tests (integration needs Docker); ARGS=... passes pytest args
+server/test: server/check-venv $(SERVER_STAMP) ## 🧪 Run all server tests (integration needs Docker); ARGS=... passes pytest args
 	cd server && "$(VENV)/bin/pytest" -vv $(ARGS)
 
-server/test/unit: ## Run server unit tests (one test file per app/ file, no Docker)
+server/test/unit: server/check-venv $(SERVER_STAMP) ## 🧪 Run server unit tests (one test file per app/ file, no Docker)
 	cd server && "$(VENV)/bin/pytest" -vv tests/unit $(ARGS)
 
-server/test/functional: ## Run server functional tests (several modules together, no Docker)
+server/test/functional: server/check-venv $(SERVER_STAMP) ## 🧪 Run server functional tests (several modules together, no Docker)
 	cd server && "$(VENV)/bin/pytest" -vv tests/functional $(ARGS)
 
-server/test/integration: ## Run server integration tests (real MongoDB, needs Docker)
+server/test/integration: server/check-venv $(SERVER_STAMP) ## 🧪 Run server integration tests (real MongoDB, needs Docker)
 	cd server && "$(VENV)/bin/pytest" -vv tests/integration $(ARGS)
 
-server/lint: ## Lint and auto-fix server code (Ruff)
+server/lint: server/check-venv $(SERVER_STAMP) ## 🔍 Lint and auto-fix server code (Ruff)
 	cd server && PATH="$(VENV)/bin:$$PATH" ruff check . --fix
 
-server/format: ## Format server code (Black)
+server/format: server/check-venv $(SERVER_STAMP) ## 🧹 Format server code (Black)
 	cd server && "$(VENV)/bin/black" .
 
-server/clean: ## Remove server test caches
+server/clean: ## 🗑️  Remove server test caches
 	find server/app server/tests -type d -name "__pycache__" -prune -exec rm -rf {} +
 	rm -rf server/.pytest_cache server/.ruff_cache
 
-client/setup: ## Install locked client dependencies
-	cd client && npm ci
+##@ 🎨 Client
 
-client/run: ## Run the local Vite client at http://localhost:5173
+$(CLIENT_STAMP): client/package-lock.json
+	@$(MAKE) client/setup
+
+client/setup: ## 📦 Install locked client dependencies
+	cd client && npm ci
+	@touch "$(CLIENT_STAMP)"
+
+client/run: $(CLIENT_STAMP) ## ⚡ Run the local Vite client at http://localhost:5173
 	cd client && npm run dev
 
-client/test: ## Run client tests
+client/test: $(CLIENT_STAMP) ## 🧪 Run client tests
 	cd client && npm test
 
-client/lint: ## Lint and auto-fix client code (ESLint)
+client/lint: $(CLIENT_STAMP) ## 🔍 Lint and auto-fix client code (ESLint)
 	cd client && npm run lint
 
-client/format: ## Format client code (Prettier)
+client/format: $(CLIENT_STAMP) ## 🧹 Format client code (Prettier)
 	cd client && npm run format
 
-client/clean: ## Remove client dependencies and build output
+client/clean: ## 🗑️  Remove client dependencies and build output
 	rm -rf client/node_modules client/dist
 
-sidecar/setup: ## Install optional MLX sidecars (Apple Silicon macOS only)
+##@ 🧠 MLX sidecars (Apple Silicon only)
+
+sidecar/check-venv:
+	@if [ -f "$(MLX_VENV)/bin/pip" ] && ! head -n 1 "$(MLX_VENV)/bin/pip" | grep -qF "$(CURDIR)"; then \
+		echo "Venv scripts point at a different checkout; recreating $(MLX_VENV)"; \
+		rm -rf "$(MLX_VENV)"; \
+	fi
+
+$(MLX_STAMP): requirements-mlx.txt
+	@$(MAKE) sidecar/setup
+
+sidecar/setup: sidecar/check-venv ## 🧠 Install optional MLX sidecars (Apple Silicon macOS only)
 	@test "$$(uname -s)/$$(uname -m)" = Darwin/arm64 || { echo "MLX sidecars require Apple Silicon macOS." >&2; exit 1; }
 	$(PYTHON) -m venv "$(MLX_VENV)"
 	"$(MLX_VENV)/bin/pip" install -r requirements-mlx.txt
+	@touch "$(MLX_STAMP)"
 
-sidecar/run: ## Run the optional MLX chat sidecar on port 8080 (foreground)
+sidecar/run: sidecar/check-venv $(MLX_STAMP) ## 💬 Run the optional MLX chat sidecar on :8080 (foreground)
 	"$(MLX_VENV)/bin/mlx_lm.server" --model mlx-community/Qwen3.5-9B-MLX-4bit --host "$(MLX_HOST)"
 
-tts-sidecar/run: ## Run the optional MLX speech sidecar on port 8081 (foreground)
+tts-sidecar/run: sidecar/check-venv $(MLX_STAMP) ## 🔊 Run the optional MLX speech sidecar on :8081 (foreground)
 	"$(MLX_VENV)/bin/mlx_audio.server" --host "$(MLX_HOST)" --port 8081
 
-hooks/install: ## Install the Git pre-commit hook after make setup
+##@ 🧰 Quality & misc
+
+hooks/install: ## 🪝 Install the Git pre-commit hook after make setup
 	pre-commit install
 
-quality: ## Run all pre-commit linting and formatting hooks
+quality: ## ✅ Run all pre-commit linting and formatting hooks
 	pre-commit run --all-files
 
-format: server/format client/format ## Format server and client code
+format: server/format client/format ## 🧹 Format server and client code
 
-clean: server/clean client/clean ## Remove test caches, client dependencies and build output
+clean: server/clean client/clean ## 🗑️  Remove test caches, client dependencies and build output

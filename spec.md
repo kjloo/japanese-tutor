@@ -35,6 +35,11 @@ settings in YAML are rejected at startup with their replacement nested paths.
   runs the API and Vite locally; `make docker/run` runs the API and bundled
   client in Docker. Neither mode starts or waits for the optional sidecars.
   The browser uses the app origin for API and Socket.IO connections.
+  Every `make <component>/run`, test, and lint target runs the matching
+  `<component>/setup` automatically when its dependencies are missing or
+  out of date (stamp files under `.direnv/` and `client/node_modules/`);
+  `make help` lists all targets grouped by area with a local-vs-Docker
+  quickstart.
 - **TTS dataset**: `my_dataset/` at repo root (gitignored) — character
   wavs + `train.jsonl`. Generated MP3s land in `output/` and are
   served at `/api/speech/output/`.
