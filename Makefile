@@ -61,7 +61,7 @@ data/setup: ## 📚 Check Git LFS dictionaries and prepare shared input/output
 dev: ## 🔥 Run the local web stack with hot reload (Ctrl-C to stop the web processes)
 	@$(MAKE) -j2 server/run client/run
 
-run: server/check-venv $(SERVER_STAMP) $(CLIENT_STAMP) ## 🌙 Run the local web stack in the background (logs in logs/)
+run: server/check-venv $(SERVER_STAMP) $(CLIENT_STAMP) data/setup ## 🌙 Run the local web stack in the background (logs in logs/)
 	@for pidfile in .direnv/run/server.pid .direnv/run/client.pid; do \
 		if [ -f "$$pidfile" ] && kill -0 "$$(cat "$$pidfile")" 2>/dev/null; then \
 			echo "The local web stack is already running. Run make stop before restarting it." >&2; \
@@ -114,7 +114,7 @@ $(SERVER_STAMP): requirements.txt
 
 server/ensure: server/check-venv $(SERVER_STAMP)
 
-server/setup: data/setup server/check-venv ## 🐍 Create the Python 3.13 environment and install server dependencies
+server/setup: server/check-venv ## 🐍 Create the Python 3.13 environment and install server dependencies
 	@command -v ffmpeg >/dev/null || { echo "Install ffmpeg before running setup." >&2; exit 1; }
 	@if [ -d server/input ] && [ ! -L server/input ] && ! [ input -ef server/input ]; then \
 		if ! rmdir server/input 2>/dev/null; then \
@@ -132,7 +132,7 @@ server/setup: data/setup server/check-venv ## 🐍 Create the Python 3.13 enviro
 	done
 	@touch "$(SERVER_STAMP)"
 
-server/run: server/check-venv $(SERVER_STAMP) infra/up ## ⚡ Run the local API with MongoDB and hot reload on :8000
+server/run: server/check-venv $(SERVER_STAMP) data/setup infra/up ## ⚡ Run the local API with MongoDB and hot reload on :8000
 	cd server && $(UVICORN)
 
 server/test: server/check-venv $(SERVER_STAMP) ## 🧪 Run all server tests (integration needs Docker); ARGS=... passes pytest args

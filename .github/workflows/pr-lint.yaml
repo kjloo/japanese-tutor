@@ -17,9 +17,6 @@ jobs:
         with:
           node-version: "24.2.0"
 
-      - name: Install client dependencies
-        run: cd client && npm ci
-
       - name: Run client lint
         run: make client/lint
 
@@ -34,9 +31,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-
-      - name: Install server dependencies
-        run: pip install -r requirements.txt
 
       - name: Run server lint
         run: make server/lint

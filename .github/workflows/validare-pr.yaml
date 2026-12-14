@@ -23,9 +23,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y mecab libmecab-dev mecab-ipadic-utf8 ffmpeg
 
-      - name: Install Python dependencies
-        run: make server/setup
-
       - name: Run server tests
         run: make server/test
 
@@ -40,9 +37,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "24.2.0"
-
-      - name: Install client dependencies
-        run: cd client && npm ci
 
       - name: Run client tests
         run: make client/test
