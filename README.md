@@ -33,14 +33,16 @@ Docker): also install Python **3.13**, Node.js **24** with npm, FFmpeg, and
 C/C++ build tools. On Ubuntu, install `build-essential` and `ffmpeg` alongside
 the shared requirements and use a version manager for Python and Node if
 needed. On macOS, use Xcode Command Line Tools and install `git-lfs`, `ffmpeg`,
-`python@3.13`, and `node@24` with Homebrew. Put `python3.13` and `node` on your
-PATH; if necessary, pass `PYTHON=/path/to/python3.13` to Make.
+`node@24`, `direnv`, and `pyenv` with Homebrew — `direnv allow` then installs
+Python 3.13.13 and all dependencies. Without direnv, install `python@3.13`
+instead and put `python3.13` and `node` on your PATH; if necessary, pass
+`PYTHON=/path/to/python3.13` to Make.
 
 ```sh
 git clone https://github.com/kjloo/japanese-tutor.git
 cd japanese-tutor
 git lfs pull
-make setup
+direnv allow   # provisions deps and activates the venv; without direnv, run `make setup` instead
 make dev
 ```
 
