@@ -7,6 +7,7 @@ MLX_HOST ?= 127.0.0.1
 APP_USER ?= $(shell id -u):$(shell id -g)
 UVICORN := "$(VENV)/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app $(if $(wildcard .env),--env-file ../.env)
 COMPOSE := docker compose
+LOG_DIR := $(CURDIR)/logs
 
 # Stamp files let run/test/lint targets bootstrap their own setup only when
 # dependency inputs changed (or the venv/node_modules were removed).
@@ -51,7 +52,7 @@ data/setup: ## 📚 Check Git LFS dictionaries and prepare shared input/output
 dev: ## 🔥 Run the local web stack with hot reload (Ctrl-C to stop the web processes)
 	@$(MAKE) -j2 server/run client/run
 
-run: server/check-venv $(SERVER_STAMP) $(CLIENT_STAMP) ## 🌙 Run the local web stack in the background (logs in .direnv/run)
+run: server/check-venv $(SERVER_STAMP) $(CLIENT_STAMP) ## 🌙 Run the local web stack in the background (logs in logs/)
 	@for pidfile in .direnv/run/server.pid .direnv/run/client.pid; do \
 		if [ -f "$$pidfile" ] && kill -0 "$$(cat "$$pidfile")" 2>/dev/null; then \
 			echo "The local web stack is already running. Run make stop before restarting it." >&2; \
@@ -59,9 +60,9 @@ run: server/check-venv $(SERVER_STAMP) $(CLIENT_STAMP) ## 🌙 Run the local web
 		fi; \
 	done
 	@$(MAKE) infra/up
-	@mkdir -p .direnv/run
-	@cd server && { nohup $(UVICORN) > ../.direnv/run/server.log 2>&1 < /dev/null & echo $$! > ../.direnv/run/server.pid; }
-	@cd client && { nohup ./node_modules/.bin/vite > ../.direnv/run/client.log 2>&1 < /dev/null & echo $$! > ../.direnv/run/client.pid; }
+	@mkdir -p .direnv/run "$(LOG_DIR)"
+	@cd server && { nohup $(UVICORN) > "$(LOG_DIR)/server.log" 2>&1 < /dev/null & echo $$! > ../.direnv/run/server.pid; }
+	@cd client && { nohup ./node_modules/.bin/vite > "$(LOG_DIR)/client.log" 2>&1 < /dev/null & echo $$! > ../.direnv/run/client.pid; }
 	@echo "Web: http://localhost:5173 (make stop to shut down)"
 
 stop: ## 🛑 Stop background web processes and Compose services

@@ -46,7 +46,7 @@ for model and endpoint overrides. Only TTS requires the MLX audio sidecar.
 ### Full stack
 ```bash
 make dev          # attached, hot reload — MongoDB + Uvicorn + Vite
-make run          # detached — same services, logs in .direnv/run/
+make run          # detached — same services, logs in logs/
 make stop         # stop detached web processes and Compose
 make docker/run   # bundled UI/API + MongoDB in Docker
 make docker/stop  # stop Compose, keeping MongoDB data

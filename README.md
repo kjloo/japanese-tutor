@@ -46,7 +46,7 @@ make dev
 
 Open **http://localhost:5173** (API docs: http://localhost:8000/docs).
 Ctrl-C stops the web processes; `make stop` also stops MongoDB. For a
-detached stack, use `make run` and `make stop`; logs are in `.direnv/run/`.
+detached stack, use `make run` and `make stop`; logs are in `logs/`.
 The first API start extracts UniDic and can take longer.
 
 ## Run individual pieces
