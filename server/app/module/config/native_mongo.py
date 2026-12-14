@@ -7,8 +7,9 @@ from dotenv import load_dotenv
 def main() -> None:
     env_file, *command = sys.argv[1:]
     load_dotenv(env_file, override=False)
-    host = os.environ.setdefault("MONGO_HOST", "127.0.0.1")
-    port = os.environ.setdefault("MONGO_PORT", "27017")
+    host = os.environ.get("MONGO_HOST") or "127.0.0.1"
+    port = os.environ.get("MONGO_PORT") or "27017"
+    os.environ.update(MONGO_HOST=host, MONGO_PORT=port)
     os.environ.setdefault("MONGO_USER", "")
     os.environ.setdefault("MONGO_PASSWORD", "")
 

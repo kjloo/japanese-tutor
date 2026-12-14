@@ -37,7 +37,8 @@ settings in YAML are rejected at startup with their replacement nested paths.
   targets check an already running MongoDB instead of invoking Compose.
   Both the probe and API read settings from the environment (including
   Make command-line assignments), then the root `.env`, then loopback
-  and unauthenticated defaults.
+  and unauthenticated defaults. Blank host or port values use the
+  loopback defaults.
   Neither mode starts or waits for the optional sidecars.
   The browser uses the app origin for API and Socket.IO connections.
   Every `make <component>/run`, test, and lint target runs the matching
