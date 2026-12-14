@@ -20,7 +20,7 @@ dependencies. See the README for platform prerequisites and Git LFS setup.
 
 ### Manual dependencies
 ```bash
-direnv allow          # optionally load .env and activate Make's venv
+direnv allow          # optionally load .env, provision deps (make ensure), and activate Make's venv
 make hooks/install    # optionally install the pre-commit hook after setup
 ```
 

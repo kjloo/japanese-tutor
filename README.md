@@ -243,8 +243,10 @@ The full server suite uses Docker for integration tests; see
 Optionally, install `pre-commit` and run `make hooks/install`. Hooks run
 Ruff, Black, ESLint, and Prettier on matching staged files; re-stage any
 auto-fixes. `make quality` runs those hooks against all tracked files.
-If you use direnv, `direnv allow` lets it load `.env` and activate the
-Make-managed venv without installing anything on directory entry.
+If you use direnv, `direnv allow` loads `.env`, bootstraps Python 3.13
+via pyenv when needed, runs `make ensure` to provision the venv and
+client dependencies (a no-op once installed), and activates the
+Make-managed venv.
 
 See the [project specification](spec.md) for the architecture and
 [AGENTS.md](AGENTS.md) for contributing conventions.

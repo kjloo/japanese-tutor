@@ -15,9 +15,9 @@ SERVER_STAMP := $(VENV)/.setup-stamp
 CLIENT_STAMP := client/node_modules/.setup-stamp
 MLX_STAMP := $(MLX_VENV)/.setup-stamp
 
-.PHONY: help setup data/setup dev run stop infra/up build docker/build docker/run docker/stop docker/logs
-.PHONY: server/setup server/check-venv server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
-.PHONY: client/setup client/run client/test client/lint client/format client/clean
+.PHONY: help setup ensure data/setup dev run stop infra/up build docker/build docker/run docker/stop docker/logs
+.PHONY: server/setup server/ensure server/check-venv server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
+.PHONY: client/setup client/ensure client/run client/test client/lint client/format client/clean
 .PHONY: sidecar/setup sidecar/check-venv sidecar/run tts-sidecar/run hooks/install quality format clean
 
 help: ## 📖 Show commands plus the local/Docker quickstart
@@ -38,6 +38,8 @@ help: ## 📖 Show commands plus the local/Docker quickstart
 ##@ 🚀 Getting started
 
 setup: server/setup client/setup ## 📦 Install dependencies for local development
+
+ensure: server/ensure client/ensure
 
 data/setup: ## 📚 Check Git LFS dictionaries and prepare shared input/output
 	@for archive in dictionaries/unidic-3.10.zip dictionaries/jmdict_english.zip; do \
@@ -103,6 +105,8 @@ server/check-venv:
 $(SERVER_STAMP): requirements.txt
 	@$(MAKE) server/setup
 
+server/ensure: server/check-venv $(SERVER_STAMP)
+
 server/setup: data/setup server/check-venv ## 🐍 Create the Python 3.13 environment and install server dependencies
 	@command -v ffmpeg >/dev/null || { echo "Install ffmpeg before running setup." >&2; exit 1; }
 	@if [ -d server/input ] && [ ! -L server/input ] && ! [ input -ef server/input ]; then \
@@ -150,6 +154,8 @@ server/clean: ## 🗑️  Remove server test caches
 
 $(CLIENT_STAMP): client/package-lock.json
 	@$(MAKE) client/setup
+
+client/ensure: $(CLIENT_STAMP)
 
 client/setup: ## 📦 Install locked client dependencies
 	cd client && npm ci
