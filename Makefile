@@ -138,16 +138,16 @@ server/setup: server/check-venv ## 🐍 Create the Python 3.13 environment and i
 server/run: server/check-venv $(SERVER_STAMP) check-tools data/setup infra/up ## ⚡ Run the local API with MongoDB and hot reload on :8000
 	cd server && $(UVICORN)
 
-server/test: server/check-venv $(SERVER_STAMP) ## 🧪 Run all server tests (integration needs Docker); ARGS=... passes pytest args
+server/test: server/check-venv $(SERVER_STAMP) data/setup ## 🧪 Run all server tests (integration needs Docker); ARGS=... passes pytest args
 	cd server && "$(VENV)/bin/pytest" -vv $(ARGS)
 
-server/test/unit: server/check-venv $(SERVER_STAMP) ## 🧪 Run server unit tests (one test file per app/ file, no Docker)
+server/test/unit: server/check-venv $(SERVER_STAMP) data/setup ## 🧪 Run server unit tests (one test file per app/ file, no Docker)
 	cd server && "$(VENV)/bin/pytest" -vv tests/unit $(ARGS)
 
-server/test/functional: server/check-venv $(SERVER_STAMP) ## 🧪 Run server functional tests (several modules together, no Docker)
+server/test/functional: server/check-venv $(SERVER_STAMP) data/setup ## 🧪 Run server functional tests (several modules together, no Docker)
 	cd server && "$(VENV)/bin/pytest" -vv tests/functional $(ARGS)
 
-server/test/integration: server/check-venv $(SERVER_STAMP) ## 🧪 Run server integration tests (real MongoDB, needs Docker)
+server/test/integration: server/check-venv $(SERVER_STAMP) data/setup ## 🧪 Run server integration tests (real MongoDB, needs Docker)
 	cd server && "$(VENV)/bin/pytest" -vv tests/integration $(ARGS)
 
 server/lint: server/check-venv $(SERVER_STAMP) ## 🔍 Lint and auto-fix server code (Ruff)
