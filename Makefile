@@ -6,7 +6,7 @@ MLX_VENV := $(CURDIR)/.direnv/mlx
 MLX_HOST ?= 127.0.0.1
 MONGO_MODE ?= compose
 APP_USER ?= $(shell id -u):$(shell id -g)
-NATIVE_MONGO_ENV = MONGO_HOST="$${MONGO_HOST:-127.0.0.1}" MONGO_PORT="$${MONGO_PORT:-27017}" MONGO_USER="$${MONGO_USER-}" MONGO_PASSWORD="$${MONGO_PASSWORD-}"
+NATIVE_MONGO_ENV = env MONGO_HOST="$${MONGO_HOST:-127.0.0.1}" MONGO_PORT="$${MONGO_PORT:-27017}" MONGO_USER="$${MONGO_USER-}" MONGO_PASSWORD="$${MONGO_PASSWORD-}"
 UVICORN = $(if $(filter native,$(MONGO_MODE)),$(NATIVE_MONGO_ENV)) "$(VENV)/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app $(if $(wildcard .env),--env-file ../.env)
 COMPOSE := docker compose
 LOG_DIR := $(CURDIR)/logs
