@@ -15,7 +15,7 @@ SERVER_STAMP := $(VENV)/.setup-stamp
 CLIENT_STAMP := client/node_modules/.setup-stamp
 MLX_STAMP := $(MLX_VENV)/.setup-stamp
 
-.PHONY: help setup ensure data/setup dev run stop infra/up build docker/build docker/run docker/stop docker/logs
+.PHONY: help setup ensure check-deps data/setup dev run stop infra/up build docker/build docker/run docker/stop docker/logs
 .PHONY: server/setup server/ensure server/check-venv server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
 .PHONY: client/setup client/ensure client/run client/test client/lint client/format client/clean
 .PHONY: sidecar/setup sidecar/check-venv sidecar/run tts-sidecar/run hooks/install quality format clean
@@ -40,6 +40,13 @@ help: ## 📖 Show commands plus the local/Docker quickstart
 setup: server/setup client/setup ## 📦 Install dependencies for local development
 
 ensure: server/ensure client/ensure
+
+# Exits 0 when the server venv + client deps are current, nonzero when
+# `make ensure` would install anything. Used by .envrc to prompt only
+# when provisioning is actually needed.
+check-deps:
+	@$(MAKE) -sq "$(SERVER_STAMP)" "$(CLIENT_STAMP)" || exit 1
+	@if [ -f "$(VENV)/bin/pip" ] && ! head -n 1 "$(VENV)/bin/pip" | grep -qF "$(CURDIR)"; then exit 1; fi
 
 data/setup: ## 📚 Check Git LFS dictionaries and prepare shared input/output
 	@for archive in dictionaries/unidic-3.10.zip dictionaries/jmdict_english.zip; do \
