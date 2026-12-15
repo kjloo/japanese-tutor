@@ -7,7 +7,7 @@ import pytest
 from app.service.speech.voice_audio_editor import AudioRecipe
 from app.service.speech.voice_profile_repository import (
     ProfileNotFound,
-    StoredSample,
+    StoredMood,
     VoiceProfileRepository,
 )
 
@@ -43,7 +43,7 @@ def test_manifest_is_atomic_and_failed_replace_leaves_previous_data(repo):
         ),
         pytest.raises(OSError, match="replace failed"),
     ):
-        repo.save_sample(
+        repo.save_mood(
             None, None, name="Yui", mood="Calm", transcript="Hello", upload=b"wav"
         )
 
@@ -65,14 +65,14 @@ def test_legacy_import_copies_once_without_modifying_source(repo):
     ) as read:
         repo.initialize()
         (profile,) = repo.list()
-        (sample,) = profile.samples
-        assert (profile.name, sample.mood, sample.transcript) == (
+        (voice_mood,) = profile.moods
+        assert (profile.name, voice_mood.mood, voice_mood.transcript) == (
             "Yui",
             "Calm",
             "Hello",
         )
-        for path in (sample.original, sample.reference):
-            assert path.startswith(f"{profile.id}/{sample.id}/")
+        for path in (voice_mood.original, voice_mood.reference):
+            assert path.startswith(f"{profile.id}/{voice_mood.id}/")
             assert (repo.root / path).read_bytes() == b"legacy wav"
         repo.rename(profile.id, "Renamed")
         VoiceProfileRepository(repo.root, repo.legacy_dataset).initialize()
@@ -81,6 +81,33 @@ def test_legacy_import_copies_once_without_modifying_source(repo):
     assert repo.get(profile.id).name == "Renamed"
     assert repo.legacy_dataset.read_text(encoding="utf-8") == original_manifest
     assert source.read_bytes() == b"legacy wav"
+
+
+def test_reads_existing_manifests_with_the_older_samples_key(repo):
+    repo.initialize()
+    repo.index.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "yui",
+                    "name": "Yui",
+                    "samples": [
+                        {
+                            "id": "calm",
+                            "mood": "Calm",
+                            "transcript": "Hello",
+                            "original": "yui/calm/original.wav",
+                            "reference": "yui/calm/reference.wav",
+                        }
+                    ],
+                }
+            ]
+        )
+    )
+
+    assert repo.get_mood("yui", "calm").transcript == "Hello"
+    repo.rename("yui", "Renamed")
+    assert json.loads(repo.index.read_text())[0]["moods"][0]["id"] == "calm"
 
 
 @pytest.mark.parametrize("escape", ["traversal", "absolute", "symlink"])
@@ -95,8 +122,8 @@ def test_audio_path_rejects_paths_outside_voice_root(repo, escape):
         "absolute": str(outside),
         "symlink": link.name,
     }[escape]
-    sample = StoredSample(
-        id="sample",
+    voice_mood = StoredMood(
+        id="voice_mood",
         mood="Calm",
         transcript="Hello",
         recipe=AudioRecipe(),
@@ -105,9 +132,9 @@ def test_audio_path_rejects_paths_outside_voice_root(repo, escape):
     )
 
     with pytest.raises(ProfileNotFound, match="Reference WAV not found"):
-        repo.audio_path(sample)
+        repo.audio_path(voice_mood)
     with pytest.raises(ProfileNotFound, match="Reference WAV not found"):
-        repo.audio_path(sample, original=True)
+        repo.audio_path(voice_mood, original=True)
 
 
 def test_legacy_import_does_not_read_outside_dataset(repo):

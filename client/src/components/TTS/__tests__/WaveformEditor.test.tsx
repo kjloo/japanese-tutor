@@ -2,6 +2,23 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import WaveformEditor from "../WaveformEditor";
 
+it("formats the edit summary and lets the user remove a named cut", () => {
+  const onChange = vi.fn();
+  const recipe = {
+    start: 0.125,
+    end: 2,
+    cuts: [{ start: 0.5, end: 1.25 }],
+    gain_db: 3,
+  };
+  render(<WaveformEditor source="" recipe={recipe} onChange={onChange} />);
+  expect(screen.getByText("0.13 s – 2.00 s")).toBeInTheDocument();
+  expect(screen.getByText("+3 dB")).toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove cut 0.50 s – 1.25 s" }),
+  );
+  expect(onChange).toHaveBeenCalledWith({ ...recipe, cuts: [] });
+});
+
 it("lets keyboard users select an interior cut and adjust the gain", () => {
   const onChange = vi.fn();
   render(

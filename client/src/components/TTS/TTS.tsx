@@ -3,16 +3,22 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faDice } from "@fortawesome/free-solid-svg-icons";
 import {
-  fetchCharacters,
+  faDice,
+  faPen,
+  faPlus,
+  faXmark,
+} from "@fortawesome/free-solid-svg-icons";
+import {
+  fetchProfiles,
   fetchLanguages,
   generateSpeech,
   GenerateSpeechPayload,
-  TTSCharacter,
+  VoiceProfile,
 } from "../../api/speech";
 import styles from "./TTS.module.css";
 import VoiceProfileEditor from "./VoiceProfileEditor";
@@ -31,17 +37,35 @@ interface SamplingField {
 
 const TTS: FunctionComponent = () => {
   const [mode, setMode] = useState<Mode>("clone");
-  const [showProfiles, setShowProfiles] = useState(false);
+  const [editorVoice, setEditorVoice] = useState<{
+    name: string;
+    mood: string;
+  }>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const dialogClose = useRef<HTMLButtonElement>(null);
+  const editorTrigger = useRef<HTMLButtonElement>();
+
+  useEffect(() => {
+    if (!editorVoice) return;
+    dialog.current?.showModal();
+    dialogClose.current?.focus();
+  }, [editorVoice]);
+
+  function closeProfiles() {
+    dialog.current?.close();
+    setEditorVoice(undefined);
+    editorTrigger.current?.focus();
+  }
 
   const [languages, setLanguages] = useState<string[]>([]);
   const [languagesLoading, setLanguagesLoading] = useState(true);
   const [selectedLang, setSelectedLang] = useState("");
 
-  const [characters, setCharacters] = useState<TTSCharacter[]>([]);
-  const [charactersLoading, setCharactersLoading] = useState(true);
+  const [profiles, setProfiles] = useState<VoiceProfile[]>([]);
+  const [profilesLoading, setProfilesLoading] = useState(true);
 
   const [selectedName, setSelectedName] = useState("");
-  const [selectedRef, setSelectedRef] = useState("");
+  const [selectedMood, setSelectedMood] = useState("");
   const [instruct, setInstruct] = useState("");
 
   // Common Qwen3-TTS generation settings (generate mode).
@@ -73,42 +97,39 @@ const TTS: FunctionComponent = () => {
       .finally(() => setLanguagesLoading(false));
   }, []);
 
-  const refreshCharacters = useCallback((name?: string, ref?: string) => {
-    setCharactersLoading(true);
-    fetchCharacters()
-      .then((chars) => {
-        setCharacters(chars);
-        const character = chars.find((item) => item.name === name) ?? chars[0];
-        setSelectedName(character?.name ?? "");
-        setSelectedRef(
-          ref && character?.refs.includes(ref)
-            ? ref
-            : (character?.refs[0] ?? ""),
+  const refreshProfiles = useCallback((name?: string, mood?: string) => {
+    setProfilesLoading(true);
+    fetchProfiles()
+      .then((items) => {
+        setProfiles(items);
+        const profile = items.find((item) => item.name === name) ?? items[0];
+        setSelectedName(profile?.name ?? "");
+        setSelectedMood(
+          profile?.moods.find((item) => item.mood === mood)?.mood ??
+            profile?.moods[0]?.mood ??
+            "",
         );
       })
       .catch((err) => {
-        console.error("Failed to load characters:", err);
-        setError(err.message || "Failed to load characters");
+        setError(err.message || "Failed to load voice profiles");
       })
-      .finally(() => setCharactersLoading(false));
+      .finally(() => setProfilesLoading(false));
   }, []);
 
   useEffect(() => {
-    refreshCharacters();
-  }, [refreshCharacters]);
+    refreshProfiles();
+  }, [refreshProfiles]);
 
-  // When speaker changes, reset ref selection
-  const handleSpeakerChange = (speaker: string) => {
-    setSelectedName(speaker);
-    const char = characters.find((c) => c.name === speaker);
-    setSelectedRef(char ? char.refs[0] || "" : "");
+  const handleProfileChange = (name: string) => {
+    setSelectedName(name);
+    const profile = profiles.find((item) => item.name === name);
+    setSelectedMood(profile?.moods[0]?.mood ?? "");
   };
 
-  const handleRandomSpeaker = () => {
-    if (charactersLoading || characters.length === 0) return;
-    const randomChar =
-      characters[Math.floor(Math.random() * characters.length)];
-    handleSpeakerChange(randomChar.name);
+  const handleRandomProfile = () => {
+    if (profilesLoading || profiles.length === 0) return;
+    const randomProfile = profiles[Math.floor(Math.random() * profiles.length)];
+    handleProfileChange(randomProfile.name);
   };
 
   const handleGenerate = async () => {
@@ -126,7 +147,7 @@ const TTS: FunctionComponent = () => {
 
     if (mode === "clone") {
       payload.name = selectedName;
-      payload.ref = selectedRef;
+      payload.ref = selectedMood;
     } else {
       payload.instruct = instruct;
       payload.temperature = Number(temperature);
@@ -146,9 +167,8 @@ const TTS: FunctionComponent = () => {
     setGenerating(false);
   };
 
-  // Available refs for selected speaker
-  const availableRefs = selectedName
-    ? characters.find((c) => c.name === selectedName)?.refs || []
+  const availableMoods = selectedName
+    ? profiles.find((profile) => profile.name === selectedName)?.moods || []
     : [];
 
   const samplingReady =
@@ -161,7 +181,7 @@ const TTS: FunctionComponent = () => {
   );
   const modeReady =
     mode === "clone"
-      ? Boolean(selectedName && selectedRef)
+      ? Boolean(selectedName && selectedMood)
       : Boolean(instruct.trim() && samplingReady);
 
   const canGenerate = commonReady && modeReady;
@@ -225,7 +245,7 @@ const TTS: FunctionComponent = () => {
       <header className={styles.header}>
         <h1 className={styles.title}>Text to Speech</h1>
         <p className={styles.subtitle}>
-          Clone a voice from your dataset or generate a new one from a
+          Clone a voice from a voice profile or generate a new one from a
           description
         </p>
       </header>
@@ -253,7 +273,7 @@ const TTS: FunctionComponent = () => {
       </div>
       <p className={styles.help}>
         {mode === "clone"
-          ? "Uses the selected speaker’s reference audio and transcript."
+          ? "Uses the selected mood’s reference audio and transcript."
           : "Creates a voice from a text description with configurable sampling."}
       </p>
 
@@ -282,73 +302,124 @@ const TTS: FunctionComponent = () => {
 
       {mode === "clone" ? (
         <>
-          <button
-            type="button"
-            aria-expanded={showProfiles}
-            onClick={() => setShowProfiles((value) => !value)}
-          >
-            {showProfiles
-              ? "Close voice profile editor"
-              : "Manage voice profiles"}
-          </button>
-          {showProfiles && <VoiceProfileEditor onSaved={refreshCharacters} />}
-          {/* Speaker Name Dropdown */}
           <div className={styles.field}>
             <label htmlFor="name" className={styles.label}>
-              Speaker Name:
+              Voice profile
             </label>
-            <div className={styles.speakerRow}>
+            <div className={styles.profileRow}>
               <select
                 id="name"
                 value={selectedName}
-                onChange={(e) => handleSpeakerChange(e.target.value)}
-                disabled={charactersLoading}
+                onChange={(e) => handleProfileChange(e.target.value)}
+                disabled={profilesLoading}
                 className={styles.select}
               >
-                {characters.map((char) => (
-                  <option key={char.name} value={char.name}>
-                    {char.name}
+                {!profiles.length && (
+                  <option value="">No voice profiles yet</option>
+                )}
+                {profiles.map((profile) => (
+                  <option key={profile.id} value={profile.name}>
+                    {profile.name}
                   </option>
                 ))}
               </select>
               <button
                 type="button"
-                aria-label="Random speaker"
-                onClick={handleRandomSpeaker}
-                disabled={charactersLoading || characters.length === 0}
+                className={styles.profileAction}
+                aria-haspopup="dialog"
+                aria-label="Edit voice profile"
+                title="Edit voice profile"
+                disabled={!selectedName}
+                onClick={(event) => {
+                  editorTrigger.current = event.currentTarget;
+                  setEditorVoice({ name: selectedName, mood: selectedMood });
+                }}
+              >
+                <FontAwesomeIcon icon={faPen} />
+              </button>
+              <button
+                type="button"
+                className={styles.profileAction}
+                aria-haspopup="dialog"
+                aria-label="Add voice profile"
+                title="Add voice profile"
+                onClick={(event) => {
+                  editorTrigger.current = event.currentTarget;
+                  setEditorVoice({ name: "", mood: "" });
+                }}
+              >
+                <FontAwesomeIcon icon={faPlus} />
+              </button>
+              <button
+                type="button"
+                aria-label="Random voice profile"
+                title="Random voice profile"
+                onClick={handleRandomProfile}
+                disabled={profilesLoading || profiles.length === 0}
                 className={styles.iconButton}
               >
                 <FontAwesomeIcon icon={faDice} />
               </button>
             </div>
-            {charactersLoading && (
-              <p className={styles.help}>Loading speakers...</p>
+            {profilesLoading && (
+              <p className={styles.help}>Loading voice profiles…</p>
             )}
           </div>
+          {editorVoice && (
+            <dialog
+              ref={dialog}
+              className={styles.voiceDialog}
+              aria-labelledby="voice-dialog-title"
+              onCancel={(event) => {
+                event.preventDefault();
+                closeProfiles();
+              }}
+            >
+              <header className={styles.voiceDialogHeader}>
+                <div>
+                  <h2 id="voice-dialog-title">Voice profiles</h2>
+                  <p>Manage the recordings and moods used for voice cloning.</p>
+                </div>
+                <button
+                  ref={dialogClose}
+                  type="button"
+                  className={styles.dialogClose}
+                  aria-label="Close voice profiles"
+                  onClick={closeProfiles}
+                >
+                  <FontAwesomeIcon icon={faXmark} />
+                </button>
+              </header>
+              <VoiceProfileEditor
+                initialName={editorVoice.name}
+                initialMood={editorVoice.mood}
+                onSaved={refreshProfiles}
+              />
+            </dialog>
+          )}
 
-          {/* Reference Label Dropdown (filtered) */}
           <div className={styles.field}>
             <label htmlFor="ref" className={styles.label}>
-              Reference Label:
+              Mood
             </label>
             <select
               id="ref"
-              value={selectedRef}
-              onChange={(e) => setSelectedRef(e.target.value)}
-              disabled={charactersLoading || !selectedName}
+              value={selectedMood}
+              onChange={(e) => setSelectedMood(e.target.value)}
+              disabled={profilesLoading || !selectedName}
               className={styles.select}
             >
-              {availableRefs.map((ref) => (
-                <option key={ref} value={ref}>
-                  {ref}
+              {availableMoods.map((mood) => (
+                <option key={mood.id} value={mood.mood}>
+                  {mood.mood}
                 </option>
               ))}
             </select>
             {selectedName &&
-              !charactersLoading &&
-              availableRefs.length === 0 && (
+              !profilesLoading &&
+              availableMoods.length === 0 && (
                 <p className={`${styles.help} ${styles.helpError}`}>
-                  No references available for this speaker
+                  No moods available for this voice profile
                 </p>
               )}
           </div>
@@ -428,7 +499,7 @@ const TTS: FunctionComponent = () => {
         />
         <p className={styles.help}>
           {mode === "clone"
-            ? "Saved as <speaker>_<filename>_01.mp3, incrementing the number if it already exists."
+            ? "Saved as <voice-profile>_<filename>_01.mp3, incrementing the number if it already exists."
             : "Saved as Design_<filename>_01.mp3, incrementing the number if it already exists."}
         </p>
       </div>

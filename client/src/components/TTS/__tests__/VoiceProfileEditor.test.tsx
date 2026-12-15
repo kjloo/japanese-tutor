@@ -29,14 +29,42 @@ describe("VoiceProfileEditor", () => {
     vi.unstubAllGlobals();
   });
 
-  it("creates a persona with its first WAV, transcript and mood", async () => {
+  it("loads the selected mood and can switch to adding a new voice", async () => {
+    const recipe = { start: 0, end: null, cuts: [], gain_db: 0 };
+    vi.mocked(api.fetchProfiles).mockResolvedValue([
+      {
+        id: "profile",
+        name: "Yui",
+        moods: [
+          { id: "calm", mood: "Calm", transcript: "Calm words", recipe },
+          { id: "happy", mood: "Happy", transcript: "Happy words", recipe },
+        ],
+      },
+    ]);
+    render(
+      <VoiceProfileEditor
+        initialName="Yui"
+        initialMood="Happy"
+        onSaved={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Transcript")).toHaveValue("Happy words"),
+    );
+    expect(screen.getByLabelText("Saved mood")).toHaveValue("happy");
+    fireEvent.click(screen.getByRole("button", { name: "Add voice profile" }));
+    expect(screen.getByLabelText("Profile name")).toHaveValue("");
+    expect(screen.queryByLabelText("Saved mood")).not.toBeInTheDocument();
+  });
+
+  it("creates a voice profile with its first WAV, transcript and mood", async () => {
     const onSaved = vi.fn();
     vi.mocked(api.saveVoiceProfile).mockResolvedValue({
       id: "profile",
       name: "Yui",
-      samples: [
+      moods: [
         {
-          id: "sample",
+          id: "voiceMood",
           mood: "Calm",
           transcript: "こんにちは",
           recipe: { start: 0, end: null, cuts: [], gain_db: 0 },
@@ -55,11 +83,11 @@ describe("VoiceProfileEditor", () => {
     fireEvent.change(screen.getByLabelText("Mood"), {
       target: { value: "Calm" },
     });
-    fireEvent.change(screen.getByLabelText("Reference transcript"), {
+    fireEvent.change(screen.getByLabelText("Transcript"), {
       target: { value: "こんにちは" },
     });
     const wav = new File(["wav"], "voice.wav", { type: "audio/wav" });
-    fireEvent.change(screen.getByLabelText("Reference WAV"), {
+    fireEvent.change(screen.getByLabelText("Reference audio (WAV)"), {
       target: { files: [wav] },
     });
     fireEvent.submit(save.closest("form")!);

@@ -53,7 +53,7 @@ def generate_speech(payload: dict) -> dict:
         "text": "Hello world",
         "lang": "English",
         "filename": "my_audio_file",
-        "name": "SpeakerName",      // clone only
+        "name": "ProfileName",      // clone only
         "ref": "label",             // clone only
         "instruct": "A calm ...",   // generate only
         "temperature": 0.9,         // generate (optional)
@@ -64,7 +64,7 @@ def generate_speech(payload: dict) -> dict:
     }
 
     The filename is optional. When provided, it is indexed starting at _01
-    (e.g. Fiora_hello_01.mp3) and prefixed with the speaker name in clone mode.
+    (e.g. Fiora_hello_01.mp3) and prefixed with the voice profile name in clone mode.
     """
     text = payload.get("text")
     lang = payload.get("lang")
@@ -114,12 +114,11 @@ def generate_speech(payload: dict) -> dict:
             "TTS provider returned no audio. Check the mlx-audio sidecar."
         )
 
-    # Save as MP3. The filename is always indexed and prefixed by speaker name.
-    file_speaker = name if mode == "clone" else (name or "Design")
+    file_profile = name if mode == "clone" else (name or "Design")
     out_path = get_unique_path(
         str(OUTPUT_DIR),
         "clone" if mode == "clone" else "voice_design",
-        file_speaker,
+        file_profile,
         lang,
         filename,
         suffix=".mp3",

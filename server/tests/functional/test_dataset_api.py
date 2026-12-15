@@ -19,7 +19,7 @@ def dataset(tmp_path, monkeypatch):
     return jsonl
 
 
-def test_get_characters_returns_names_with_refs(client, dataset):
+def test_list_voice_profiles_returns_migrated_moods(client, dataset):
     entries = [
         {"name": "Yui", "label": "happy", "audio": "yui_happy.wav"},
         {"name": "Yui", "label": "calm", "audio": "yui_calm.wav"},
@@ -32,19 +32,17 @@ def test_get_characters_returns_names_with_refs(client, dataset):
             handle.writeframes(b"\x00\x00")
     VoiceProfileRepository.configured().initialize()
 
-    response = client.get("/api/speech/characters")
+    response = client.get("/api/speech/profiles")
 
     assert response.status_code == 200
-    assert response.json() == {
-        "characters": [
-            {"name": "Ken", "refs": ["calm"]},
-            {"name": "Yui", "refs": ["calm", "happy"]},
-        ]
-    }
+    assert {
+        profile["name"]: sorted(mood["mood"] for mood in profile["moods"])
+        for profile in response.json()
+    } == {"Ken": ["calm"], "Yui": ["calm", "happy"]}
 
 
-def test_get_characters_without_dataset_is_empty(client, dataset):
-    response = client.get("/api/speech/characters")
+def test_voice_profiles_without_dataset_is_empty(client, dataset):
+    response = client.get("/api/speech/profiles")
 
     assert response.status_code == 200
-    assert response.json() == {"characters": []}
+    assert response.json() == []

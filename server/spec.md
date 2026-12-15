@@ -163,27 +163,22 @@ relative to the voices directory, rooted at that directory on the sidecar host.
 - **Response**: `{"provider": string, "available": bool, "model": string}` —
   health-checks the TTS sidecar.
 
-### GET /api/speech/characters
-All TTS clone profiles and their available moods.
-
-- **Response**: `{"characters": [{"name": string, "refs": string[]}]}`
-
 ### Voice profiles (`/api/speech/profiles`)
 
-Profiles have an ID, name, and samples. Each sample has an ID, mood,
-reference transcript and edit recipe. The editor works without the MLX
+Voice profiles have an ID, name, and list of `moods`. Each mood has an ID,
+mood label, transcript, and edit recipe. The editor works without the MLX
 sidecar when TTS routes are enabled.
 
 | Method and relative path | Behavior |
 | --- | --- |
 | `GET /` | List voice profiles |
-| `POST /` | Create a profile and first sample with multipart `name`, `mood`, `transcript`, and `wav` |
-| `GET /{profile_id}` | Read a profile and its samples |
+| `POST /` | Create a voice profile and first mood with multipart `name`, `mood`, `transcript`, and `wav` |
+| `GET /{profile_id}` | Read a voice profile and its moods |
 | `PUT /{profile_id}` | Rename a profile with JSON `{"name": "..."}` |
-| `POST /{profile_id}/samples` | Add a mood with multipart `mood`, `transcript`, and `wav` |
-| `PUT /{profile_id}/samples/{sample_id}` | Update the multipart `mood`, `transcript`, optional replacement `wav`, and optional JSON-string `recipe` |
-| `GET /{profile_id}/samples/{sample_id}/audio` | Play the saved reference WAV; use `?original=true` for the original |
-| `POST /{profile_id}/samples/{sample_id}/preview` | Return a rendered WAV for the multipart `recipe` and optional replacement `wav`, without saving |
+| `POST /{profile_id}/moods` | Add a mood with multipart `mood`, `transcript`, and `wav` |
+| `PUT /{profile_id}/moods/{mood_id}` | Update the multipart `mood`, `transcript`, optional replacement `wav`, and optional JSON-string `recipe` |
+| `GET /{profile_id}/moods/{mood_id}/audio` | Play the saved reference audio; use `?original=true` for the original WAV |
+| `POST /{profile_id}/moods/{mood_id}/preview` | Return a rendered WAV for the multipart `recipe` and optional replacement `wav`, without saving |
 
 Recipes specify `start` and optional `end` in seconds, a list of interior
 `cuts` with start/end times in the original WAV, and `gain_db`. Edits

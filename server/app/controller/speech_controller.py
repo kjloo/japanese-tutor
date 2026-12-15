@@ -6,7 +6,6 @@ from app.form.speech.generate_form import GenerateForm
 from app.module.logging_module import logger
 from app.service.speech import tts_service
 from app.service.speech.language_service import LanguageService
-from app.service.speech.voice_profile_repository import VoiceProfileRepository
 
 speech_routes = APIRouter(prefix="/api/speech", tags=["speech"])
 speech_routes.include_router(profile_routes)
@@ -33,21 +32,6 @@ def generate_speech(payload: dict):
 @speech_routes.get("/status")
 def get_status() -> dict:
     return tts_service.get_tts_status()
-
-
-@speech_routes.get("/characters")
-def get_characters() -> dict:
-    """Returns all character names together with their refs in a single response."""
-    profiles = VoiceProfileRepository.configured().list()
-    return {
-        "characters": [
-            {
-                "name": profile.name,
-                "refs": sorted(sample.mood for sample in profile.samples),
-            }
-            for profile in profiles
-        ]
-    }
 
 
 @speech_routes.get("/languages")

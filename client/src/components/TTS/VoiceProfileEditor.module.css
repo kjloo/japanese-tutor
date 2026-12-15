@@ -1,9 +1,6 @@
 .editor {
-  background: #f1f8f2;
-  border: 1px solid #c8e1cf;
-  border-radius: 0.5rem;
-  margin-block: 1rem;
-  padding: 1rem;
+  padding: 1.25rem;
+  font-size: 0.875rem;
 }
 
 .editor h3 {
@@ -16,6 +13,43 @@
   margin: 0;
   min-width: 0;
   padding: 0;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+  gap: 1rem;
+}
+
+.section {
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid #d6e7d9;
+  border-radius: 0.55rem;
+  background: #fff;
+}
+
+.empty,
+.hint,
+.callout {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: #42634c;
+}
+
+.empty,
+.callout {
+  background: #eef7ef;
+  border-radius: 0.4rem;
+  padding: 0.65rem 0.75rem;
+}
+
+.empty {
+  margin: 0 0 1rem;
+}
+.hint,
+.callout {
+  margin: 0.6rem 0 0;
 }
 
 .editor label {
@@ -40,6 +74,34 @@
   width: 100%;
 }
 
+.editor textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.editor button {
+  margin: 0;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.8rem;
+}
+
+.editor .secondary,
+.waveform button {
+  background: #edf7ef;
+  color: #21583b;
+  border: 1px solid #c5dfca;
+}
+
+.editor .secondary:hover,
+.waveform button:hover {
+  background: #dcefe0;
+}
+.editor .secondary:disabled,
+.waveform button:disabled {
+  background: #f2f5f2;
+  color: #5e7263;
+}
+
 .row {
   align-items: end;
   display: flex;
@@ -49,8 +111,16 @@
 }
 
 .row label {
-  flex: 1;
+  flex: 1 1 6.5rem;
   margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
 }
 
 .waveform {
@@ -65,6 +135,43 @@
   width: 100%;
 }
 
+.waveform h4 {
+  margin: 0 0 0.5rem;
+  color: #21583b;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.85rem;
+  padding: 0.55rem 0.65rem;
+  margin: 0.75rem 0 0;
+  background: #f0f7f1;
+  border-radius: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.summary dt {
+  font-weight: 600;
+}
+.summary dd {
+  margin: 0.15rem 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.cuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0;
+  margin: 0.45rem 0 0;
+}
+
+.editor .cut {
+  border-radius: 1rem;
+  padding: 0.3rem 0.55rem;
+}
+
 .plot {
   background: #e9f5ed;
   border: 1px solid #c8e1cf;
@@ -75,4 +182,16 @@
   height: 6rem;
   touch-action: none;
   width: 100%;
+}
+
+@media (max-width: 46rem) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 28rem) {
+  .editor {
+    padding: 0.75rem;
+  }
 }

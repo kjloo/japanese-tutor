@@ -5,6 +5,8 @@ import styles from "./VoiceProfileEditor.module.css";
 const WIDTH = 600;
 const HEIGHT = 96;
 
+const seconds = (value: number) => `${value.toFixed(2)} s`;
+
 interface Waveform {
   duration: number;
   path: string;
@@ -33,6 +35,21 @@ function readWaveform(audio: AudioBuffer): Waveform {
   return { path, duration: audio.duration };
 }
 
+function editedDuration(recipe: AudioRecipe, duration: number) {
+  if (!duration) return undefined;
+  const end = recipe.end ?? duration;
+  if (recipe.start >= end || end > duration) return undefined;
+  let cursor = recipe.start;
+  let length = 0;
+  for (const cut of [...recipe.cuts].sort((a, b) => a.start - b.start)) {
+    if (cut.start < cursor || cut.end <= cut.start || cut.end > end)
+      return undefined;
+    length += cut.start - cursor;
+    cursor = cut.end;
+  }
+  return length + end - cursor;
+}
+
 interface Props {
   source: string;
   recipe: AudioRecipe;
@@ -46,7 +63,7 @@ export default function WaveformEditor({
   recipe,
   onChange,
   editing = true,
-  label = "Source WAV",
+  label = "Original audio",
 }: Props) {
   const [wave, setWave] = useState<Waveform>();
   const [error, setError] = useState("");
@@ -82,6 +99,8 @@ export default function WaveformEditor({
   }, [source]);
 
   const duration = wave?.duration ?? 0;
+  const keptEnd = recipe.end ?? duration;
+  const estimated = editedDuration(recipe, duration);
   const position = (seconds: number) =>
     duration ? (seconds * WIDTH) / duration : 0;
   const eventTime = (event: PointerEvent<SVGSVGElement>) => {
@@ -118,6 +137,7 @@ export default function WaveformEditor({
 
   return (
     <div className={styles.waveform}>
+      {source && <h4>{label}</h4>}
       {source && (
         <>
           <audio
@@ -197,7 +217,9 @@ export default function WaveformEditor({
       )}
       {editing && (
         <>
-          <p>Drag on the waveform or enter a range in seconds.</p>
+          <p className={styles.hint}>
+            Drag to select a range, or enter its start and end times below.
+          </p>
           <div className={styles.row}>
             <label>
               Selection start (s)
@@ -248,30 +270,6 @@ export default function WaveformEditor({
               Cut selection
             </button>
           </div>
-          <p>
-            Keep {recipe.start}s–
-            {recipe.end === null ? "end" : `${recipe.end}s`}
-          </p>
-          {!!recipe.cuts.length && (
-            <ul>
-              {recipe.cuts.map((cut, index) => (
-                <li key={index}>
-                  {cut.start}s–{cut.end}s{" "}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onChange({
-                        ...recipe,
-                        cuts: recipe.cuts.filter((_, i) => i !== index),
-                      })
-                    }
-                  >
-                    Remove cut
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
           <div className={styles.row}>
             <label>
               Gain (dB)
@@ -295,6 +293,52 @@ export default function WaveformEditor({
               Reset edits
             </button>
           </div>
+          <dl className={styles.summary}>
+            <div>
+              <dt>Keep range</dt>
+              <dd>
+                {seconds(recipe.start)} –{" "}
+                {recipe.end === null && !duration ? "end" : seconds(keptEnd)}
+              </dd>
+            </div>
+            {estimated !== undefined && (
+              <div>
+                <dt>Est. duration</dt>
+                <dd>{seconds(estimated)}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Gain</dt>
+              <dd>
+                {recipe.gain_db > 0 ? "+" : ""}
+                {recipe.gain_db} dB
+              </dd>
+            </div>
+          </dl>
+          {!!recipe.cuts.length && (
+            <ul className={styles.cuts} aria-label="Cuts">
+              {recipe.cuts.map((cut, index) => {
+                const range = `${seconds(cut.start)} – ${seconds(cut.end)}`;
+                return (
+                  <li key={index}>
+                    <button
+                      type="button"
+                      className={styles.cut}
+                      aria-label={`Remove cut ${range}`}
+                      onClick={() =>
+                        onChange({
+                          ...recipe,
+                          cuts: recipe.cuts.filter((_, i) => i !== index),
+                        })
+                      }
+                    >
+                      {range} <span aria-hidden="true">×</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </>
       )}
     </div>

@@ -36,10 +36,10 @@ def test_upload_edit_and_clone(client, monkeypatch, tmp_path):
     )
     assert result.status_code == 201, result.text
     profile = result.json()
-    directory = tmp_path / profile["id"] / profile["samples"][0]["id"]
+    directory = tmp_path / profile["id"] / profile["moods"][0]["id"]
     assert (directory / "original.wav").read_bytes() == wav()
     assert (directory / "reference.wav").read_bytes() == wav()
-    path = f"{url}/{profile['id']}/samples/{profile['samples'][0]['id']}"
+    path = f"{url}/{profile['id']}/moods/{profile['moods'][0]['id']}"
     assert client.get(f"{path}/audio").content == wav()
     recipe = json.dumps(
         {"start": 0.1, "end": 0.9, "cuts": [{"start": 0.3, "end": 0.5}], "gain_db": 6}
@@ -58,9 +58,9 @@ def test_upload_edit_and_clone(client, monkeypatch, tmp_path):
     assert rate == 8000
     assert len(rendered) == 4800
     np.testing.assert_allclose(rendered, 0.25 * 10 ** (6 / 20), atol=1e-6)
-    assert client.get("/api/speech/characters").json() == {
-        "characters": [{"name": "Yui", "refs": ["Warm"]}]
-    }
+    (saved_profile,) = client.get(url).json()
+    assert saved_profile["name"] == "Yui"
+    assert [mood["mood"] for mood in saved_profile["moods"]] == ["Warm"]
     generated = client.post(
         "/api/speech/generate",
         json={
@@ -98,7 +98,7 @@ def test_legacy_sample_is_editable_without_overwriting_the_dataset(
     assert manifest.read_bytes() == initial
     url = "/api/speech/profiles"
     profile = client.get(url).json()[0]
-    path = f"{url}/{profile['id']}/samples/{profile['samples'][0]['id']}"
+    path = f"{url}/{profile['id']}/moods/{profile['moods'][0]['id']}"
     assert client.get(f"{path}/audio").content == wav()
     invalid = client.post(f"{path}/preview", data={"recipe": '{"gain_db": 20}'})
     assert invalid.status_code == 400
@@ -107,7 +107,7 @@ def test_legacy_sample_is_editable_without_overwriting_the_dataset(
         client.put(path, data={"mood": "Soft", "transcript": entry["text"]}).status_code
         == 200
     )
-    assert client.get(url).json()[0]["samples"][0]["mood"] == "Soft"
+    assert client.get(url).json()[0]["moods"][0]["mood"] == "Soft"
     assert source.read_bytes() == wav()
     assert json.loads(index.read_text()) == entry
 

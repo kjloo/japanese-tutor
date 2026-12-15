@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axios from "axios";
 import { ApiError, httpClient } from "../../client";
 import {
-  fetchCharacters,
+  fetchProfiles,
   fetchLanguages,
   fetchSpeechStatus,
   generateSpeech,
-  previewVoiceSample,
-  saveVoiceSample,
+  previewVoiceMood,
+  saveVoiceMood,
 } from "../index";
 
 describe("api/speech", () => {
@@ -21,7 +21,7 @@ describe("api/speech", () => {
     vi.restoreAllMocks();
   });
 
-  it("sends multipart sample updates and requests WAV previews as blobs", async () => {
+  it("sends multipart voiceMood updates and requests WAV previews as blobs", async () => {
     const form = new FormData();
     form.set("recipe", '{"gain_db":-6}');
     const put = vi
@@ -31,19 +31,19 @@ describe("api/speech", () => {
     const post = vi
       .spyOn(httpClient, "post")
       .mockResolvedValueOnce({ data: wav });
-    await expect(saveVoiceSample("voice", "sample", form)).resolves.toEqual({
+    await expect(saveVoiceMood("voice", "voiceMood", form)).resolves.toEqual({
       id: "voice",
     });
     expect(put).toHaveBeenCalledWith(
-      "/api/speech/profiles/voice/samples/sample",
+      "/api/speech/profiles/voice/moods/voiceMood",
       form,
       undefined,
     );
-    await expect(previewVoiceSample("voice", "sample", form)).resolves.toBe(
+    await expect(previewVoiceMood("voice", "voiceMood", form)).resolves.toBe(
       wav,
     );
     expect(post).toHaveBeenCalledWith(
-      "/api/speech/profiles/voice/samples/sample/preview",
+      "/api/speech/profiles/voice/moods/voiceMood/preview",
       form,
       { responseType: "blob" },
     );
@@ -60,16 +60,16 @@ describe("api/speech", () => {
     expect(await fetchLanguages()).toEqual([]);
   });
 
-  it("fetches characters from /api/speech/characters and falls back to [] on error", async () => {
-    const characters = [{ name: "Fiora", refs: ["normal", "happy"] }];
+  it("fetches voice profiles and surfaces request errors", async () => {
+    const profiles = [{ id: "profile", name: "Fiora", moods: [] }];
     const getSpy = vi
       .spyOn(httpClient, "get")
-      .mockResolvedValueOnce({ data: { characters } })
+      .mockResolvedValueOnce({ data: profiles })
       .mockRejectedValueOnce(new Error("HTTP 500"));
 
-    expect(await fetchCharacters()).toEqual(characters);
-    expect(getSpy).toHaveBeenCalledWith("/api/speech/characters", undefined);
-    expect(await fetchCharacters()).toEqual([]);
+    expect(await fetchProfiles()).toEqual(profiles);
+    expect(getSpy).toHaveBeenCalledWith("/api/speech/profiles", undefined);
+    await expect(fetchProfiles()).rejects.toThrow("HTTP 500");
   });
 
   it("fetches status from /api/speech/status", async () => {

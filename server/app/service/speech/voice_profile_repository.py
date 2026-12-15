@@ -5,14 +5,14 @@ from pathlib import Path
 from threading import RLock
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 from app.module.logging_module import logger
 from app.module.tts_module import tts_config
 from app.service.speech.voice_audio_editor import AudioRecipe, VoiceAudioEditor
 
 
-class VoiceSample(BaseModel):
+class VoiceMood(BaseModel):
     id: str
     mood: str
     transcript: str
@@ -22,16 +22,18 @@ class VoiceSample(BaseModel):
 class VoiceProfile(BaseModel):
     id: str
     name: str
-    samples: list[VoiceSample] = Field(default_factory=list)
+    moods: list[VoiceMood] = Field(default_factory=list)
 
 
-class StoredSample(VoiceSample):
+class StoredMood(VoiceMood):
     original: str
     reference: str
 
 
 class StoredProfile(VoiceProfile):
-    samples: list[StoredSample] = Field(default_factory=list)
+    moods: list[StoredMood] = Field(
+        default_factory=list, validation_alias=AliasChoices("moods", "samples")
+    )
 
 
 class ProfileNotFound(LookupError):
@@ -65,12 +67,12 @@ class VoiceProfileRepository:
             temp.unlink(missing_ok=True)
 
     @staticmethod
-    def _sample(
-        profile_id: str, sample_id: str, mood: str, transcript: str, recipe: AudioRecipe
-    ) -> StoredSample:
-        prefix = f"{profile_id}/{sample_id}"
-        return StoredSample(
-            id=sample_id,
+    def _mood(
+        profile_id: str, mood_id: str, mood: str, transcript: str, recipe: AudioRecipe
+    ) -> StoredMood:
+        prefix = f"{profile_id}/{mood_id}"
+        return StoredMood(
+            id=mood_id,
             mood=mood,
             transcript=transcript,
             recipe=recipe,
@@ -120,20 +122,20 @@ class VoiceProfileRepository:
                                 "Skipping legacy voice on line %d: %s", number, exc
                             )
                             continue
-                        profile_id, sample_id = self._legacy_id(name), self._legacy_id(
+                        profile_id, mood_id = self._legacy_id(name), self._legacy_id(
                             name, mood
                         )
                         profile = profiles.setdefault(
                             profile_id, StoredProfile(id=profile_id, name=name)
                         )
-                        if any(item.id == sample_id for item in profile.samples):
+                        if any(item.id == mood_id for item in profile.moods):
                             continue
-                        sample = self._sample(
-                            profile_id, sample_id, mood, transcript, AudioRecipe()
+                        voice_mood = self._mood(
+                            profile_id, mood_id, mood, transcript, AudioRecipe()
                         )
-                        self._atomic_write(self.root / sample.original, audio)
-                        self._atomic_write(self.root / sample.reference, audio)
-                        profile.samples.append(sample)
+                        self._atomic_write(self.root / voice_mood.original, audio)
+                        self._atomic_write(self.root / voice_mood.reference, audio)
+                        profile.moods.append(voice_mood)
             self._write_manifest(profiles)
 
     def _read_manifest(self) -> dict[str, StoredProfile]:
@@ -159,15 +161,15 @@ class VoiceProfileRepository:
             raise ProfileNotFound("Voice profile not found.")
         return profile
 
-    def get_sample(self, profile_id: str, sample_id: str) -> StoredSample:
-        for sample in self.get(profile_id).samples:
-            if sample.id == sample_id:
-                return sample
-        raise ProfileNotFound("Voice sample not found.")
+    def get_mood(self, profile_id: str, mood_id: str) -> StoredMood:
+        for voice_mood in self.get(profile_id).moods:
+            if voice_mood.id == mood_id:
+                return voice_mood
+        raise ProfileNotFound("Voice mood not found.")
 
-    def audio_path(self, sample: StoredSample, original: bool = False) -> Path:
+    def audio_path(self, voice_mood: StoredMood, original: bool = False) -> Path:
         path = (
-            self.root / (sample.original if original else sample.reference)
+            self.root / (voice_mood.original if original else voice_mood.reference)
         ).resolve()
         if not path.is_relative_to(self.root) or not path.is_file():
             raise ProfileNotFound("Reference WAV not found.")
@@ -176,9 +178,9 @@ class VoiceProfileRepository:
     def reference(self, name: str, mood: str) -> tuple[Path, str]:
         for profile in self.list():
             if profile.name == name:
-                for sample in profile.samples:
-                    if sample.mood == mood:
-                        return self.audio_path(sample), sample.transcript
+                for voice_mood in profile.moods:
+                    if voice_mood.mood == mood:
+                        return self.audio_path(voice_mood), voice_mood.transcript
         raise ProfileNotFound("Voice profile or mood not found.")
 
     @staticmethod
@@ -206,10 +208,10 @@ class VoiceProfileRepository:
             self._write_manifest(profiles)
             return profile
 
-    def save_sample(
+    def save_mood(
         self,
         profile_id: str | None,
-        sample_id: str | None,
+        mood_id: str | None,
         *,
         name: str | None = None,
         mood: str,
@@ -230,23 +232,28 @@ class VoiceProfileRepository:
                 if profile is None:
                     raise ProfileNotFound("Voice profile not found.")
             current = next(
-                (sample for sample in profile.samples if sample.id == sample_id), None
+                (
+                    voice_mood
+                    for voice_mood in profile.moods
+                    if voice_mood.id == mood_id
+                ),
+                None,
             )
-            if sample_id is not None and current is None:
-                raise ProfileNotFound("Voice sample not found.")
+            if mood_id is not None and current is None:
+                raise ProfileNotFound("Voice mood not found.")
             mood = self._required(mood, "Mood", 100)
             transcript = self._required(transcript, "Reference transcript", 10000)
             if any(
-                sample.id != sample_id and sample.mood == mood
-                for sample in profile.samples
+                voice_mood.id != mood_id and voice_mood.mood == mood
+                for voice_mood in profile.moods
             ):
                 raise ValueError("That mood is already in use.")
             if upload is None and current is None:
                 raise ValueError("A reference WAV is required.")
             if recipe is None:
                 recipe = current.recipe if current and upload is None else AudioRecipe()
-            sample = self._sample(
-                profile.id, sample_id or uuid4().hex, mood, transcript, recipe
+            voice_mood = self._mood(
+                profile.id, mood_id or uuid4().hex, mood, transcript, recipe
             )
             if upload is not None or recipe != current.recipe:
                 source = (
@@ -258,12 +265,12 @@ class VoiceProfileRepository:
                 if rendered is None:
                     rendered = upload if upload is not None else source.read_bytes()
                 if upload is not None:
-                    self._atomic_write(self.root / sample.original, upload)
-                self._atomic_write(self.root / sample.reference, rendered)
+                    self._atomic_write(self.root / voice_mood.original, upload)
+                self._atomic_write(self.root / voice_mood.reference, rendered)
             if current is None:
-                profile.samples.append(sample)
+                profile.moods.append(voice_mood)
             else:
-                profile.samples[profile.samples.index(current)] = sample
+                profile.moods[profile.moods.index(current)] = voice_mood
             profiles[profile.id] = profile
             self._write_manifest(profiles)
             return profile
