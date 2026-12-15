@@ -227,25 +227,29 @@ download on first use. Open **TTS** (`/tts`) and choose a mode:
 
 - **Generate Voice:** Choose a language, describe the voice you want, and
   enter the text. Click **Generate MP3**. No dataset is needed.
-- **Voice Clone:** Create `my_dataset/train.jsonl` in the repo root and put
-  your reference WAVs under `my_dataset/`. Add one JSON object per line,
-  with a speaker `name`, clip `label`, relative `audio` path, and exact
-  `text` transcript. For example, put `reference.wav` under
-  `my_dataset/speaker/` with this entry:
+- **Voice Clone:** Open **Manage voice profiles**, enter a profile name,
+  mood and exact transcript, upload a reference WAV, and save. Choose an
+  existing profile to add more moods. Select a mood to play its original
+  WAV, trim either end, cut interior regions, or adjust gain. Preview your
+  changes before saving. Update the transcript if you cut spoken words.
+  You can edit profiles without running the audio sidecar.
 
-  ```json
-  {"name":"Example speaker","label":"greeting","audio":"speaker/reference.wav","text":"こんにちは。"}
-  ```
+  Use recordings you have permission to clone. Select the profile, mood and
+  language, enter new text, then click **Clone Voice**.
 
-  Use recordings you have permission to clone. Select the speaker, reference,
-  and language, enter new text, then click **Clone Voice**. The dataset
-  directory is gitignored and is not supplied by the repo.
+The editor stores recordings, transcripts and edits in the gitignored
+`data/voices/` directory by default. Back up this directory to keep your
+profiles. Set `TTS_VOICES_DIR` (or YAML `tts.voices_dir`) to use a different
+directory for a local API. On the first local TTS-enabled startup without
+`voices.json`, existing `my_dataset/train.jsonl` entries and their WAVs
+are copied into the new directory without changing the legacy dataset.
 
 Play the result in the TTS tab or find the MP3 in `output/`. If the API
-runs in Docker, it reads the mounted dataset but the sidecar must be able to
-open the WAV at the **host** path. If the sidecar has its own copy of the
-dataset, mirror the relative WAV paths and set `DOCKER_TTS_REFERENCE_ROOT`
-to its absolute dataset directory (use `TTS_REFERENCE_ROOT` with a local API).
+runs in Docker, it writes profiles to the `data/voices/` bind mount. The
+sidecar opens WAVs at the host path, which Make sets to the checkout's
+`data/voices/` directory. If the sidecar uses another location, mirror
+the relative paths and set `DOCKER_TTS_REFERENCE_ROOT` to its absolute
+voice directory (use `TTS_REFERENCE_ROOT` with a local API).
 
 For a remote TTS sidecar, set `TTS_SERVER_URL` for the local API or
 `DOCKER_TTS_SERVER_URL` for Compose (default:

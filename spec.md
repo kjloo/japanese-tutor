@@ -49,9 +49,9 @@ settings in YAML are rejected at startup with their replacement nested paths.
   venv when available, without provisioning tools or packages.
   `make help` lists the local and Docker launch options and the optional
   Mac-native MLX sidecars.
-- **TTS dataset**: `my_dataset/` at repo root (gitignored) — character
-  wavs + `train.jsonl`. Generated MP3s land in `output/` and are
-  served at `/api/speech/output/`.
+- **Voice profiles**: `data/voices/` at repo root (gitignored) stores
+  mood transcripts, original WAVs and edited reference WAVs. Generated
+  MP3s land in `output/` and are served at `/api/speech/output/`.
 
 ## Contributing
 Install the prerequisites in the README, run `make setup`, then

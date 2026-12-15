@@ -49,7 +49,7 @@ capabilities request fails.
 | `VideoPlayer` | Streams video + styled subtitles; saves words as Anki cards | `GET /api/video/stream/{src}`, `POST /api/video/subtitles/{src}`, `GET /api/anki/configs/{id}`, `POST /api/anki/decks/{id}/cards` |
 | `AnkiCard` | Anki deck/model browser and config editor | `GET/POST /api/anki/*` |
 | `Chat` | LLM conversation UI | `POST /api/llm/generate` |
-| `TTS` | Speech generation UI (clone via dataset characters, design via prompts; sampling sliders, generated-clip playlist) | `GET /api/speech/languages`, `GET /api/speech/characters`, `GET /api/speech/status`, `POST /api/speech/generate` |
+| `TTS` | Clone from a profile mood or design a voice via prompts; play and download generated clips. In Voice Clone, manage profiles and moods, view and play WAV waveforms, trim or cut selected ranges, adjust gain, and preview before saving. | `/api/speech/{languages,characters,profiles,generate}` |
 
 ## API Layer (`src/api/`)
 - `src/api/client.ts` provides the shared axios instance (`httpClient`),

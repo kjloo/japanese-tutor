@@ -1,5 +1,6 @@
 import importlib.resources as pkg_resources
 import os
+from pathlib import Path
 
 import yaml
 
@@ -47,6 +48,11 @@ def _get_env() -> str:
 
 env = _get_env()
 config = _load_yaml_config(env)
+app_dir = Path(str(pkg_resources.files("app"))).resolve()
+repo_root = next(
+    (directory for directory in app_dir.parents if (directory / "Makefile").is_file()),
+    app_dir.parent,
+)
 
 
 class BaseConfig:
@@ -62,7 +68,7 @@ class BaseConfig:
     MONGO_CONFIG = MongoConfig(config)
     LLM_CONFIG = LLMConfig(config)
     LLM_CONFIG.validate()
-    TTS_CONFIG = TTSConfig(config)
+    TTS_CONFIG = TTSConfig(config, repo_root)
 
 
 class LocalConfig(BaseConfig):

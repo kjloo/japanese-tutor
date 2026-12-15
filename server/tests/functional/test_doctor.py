@@ -40,8 +40,8 @@ def test_doctor_status_and_exit(tmp_path, ready, approval, override_python):
         path.chmod(0o755)
 
     if ready:
-        for directory in ("input", "output", "my_dataset", "dictionaries", "server"):
-            (tmp_path / directory).mkdir()
+        for directory in ("input", "output", "data/voices", "dictionaries", "server"):
+            (tmp_path / directory).mkdir(parents=True)
         for filename in ("unidic-3.10.zip", "jmdict_english.zip"):
             (tmp_path / "dictionaries" / filename).write_bytes(b"PK")
         (tmp_path / ".ignorelist.json").write_text("[]")

@@ -3,7 +3,10 @@ from pathlib import Path
 from app.gateway.speech import tts_gateway
 from app.module.logging_module import logger
 from app.module.tts_module import tts_config
-from app.service.speech.dataset_service import DatasetService
+from app.service.speech.voice_profile_repository import (
+    ProfileNotFound,
+    VoiceProfileRepository,
+)
 from app.util.exceptions import ServiceError
 from app.util.tts_utils import get_unique_path
 
@@ -92,14 +95,16 @@ def generate_speech(payload: dict) -> dict:
     }
 
     if mode == "clone":
-        ref_entry = DatasetService.get_reference(name, ref)
-        ref_audio_path = DatasetService.get_reference_audio_path(name, ref)
+        repository = VoiceProfileRepository.configured()
+        try:
+            ref_audio_path, reference_text = repository.reference(name, ref)
+        except ProfileNotFound as exc:
+            raise ValueError(str(exc)) from exc
         if tts_config.reference_root:
-            dataset_dir = Path(DatasetService.JSONL_PATH).parent.resolve()
-            relative_path = ref_audio_path.resolve().relative_to(dataset_dir)
+            relative_path = ref_audio_path.relative_to(repository.root)
             ref_audio_path = Path(tts_config.reference_root) / relative_path
         speech_request["ref_audio"] = str(ref_audio_path)
-        speech_request["ref_text"] = ref_entry["text"]
+        speech_request["ref_text"] = reference_text
     else:
         speech_request["instruct"] = instruct
 

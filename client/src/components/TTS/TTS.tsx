@@ -15,6 +15,7 @@ import {
   TTSCharacter,
 } from "../../api/speech";
 import styles from "./TTS.module.css";
+import VoiceProfileEditor from "./VoiceProfileEditor";
 
 type Mode = "clone" | "generate";
 
@@ -30,6 +31,7 @@ interface SamplingField {
 
 const TTS: FunctionComponent = () => {
   const [mode, setMode] = useState<Mode>("clone");
+  const [showProfiles, setShowProfiles] = useState(false);
 
   const [languages, setLanguages] = useState<string[]>([]);
   const [languagesLoading, setLanguagesLoading] = useState(true);
@@ -71,16 +73,18 @@ const TTS: FunctionComponent = () => {
       .finally(() => setLanguagesLoading(false));
   }, []);
 
-  // Fetch characters (with refs) on mount
-  useEffect(() => {
+  const refreshCharacters = useCallback((name?: string, ref?: string) => {
     setCharactersLoading(true);
     fetchCharacters()
       .then((chars) => {
         setCharacters(chars);
-        if (chars.length > 0) {
-          setSelectedName(chars[0].name);
-          setSelectedRef(chars[0].refs[0] || "");
-        }
+        const character = chars.find((item) => item.name === name) ?? chars[0];
+        setSelectedName(character?.name ?? "");
+        setSelectedRef(
+          ref && character?.refs.includes(ref)
+            ? ref
+            : (character?.refs[0] ?? ""),
+        );
       })
       .catch((err) => {
         console.error("Failed to load characters:", err);
@@ -88,6 +92,10 @@ const TTS: FunctionComponent = () => {
       })
       .finally(() => setCharactersLoading(false));
   }, []);
+
+  useEffect(() => {
+    refreshCharacters();
+  }, [refreshCharacters]);
 
   // When speaker changes, reset ref selection
   const handleSpeakerChange = (speaker: string) => {
@@ -274,6 +282,16 @@ const TTS: FunctionComponent = () => {
 
       {mode === "clone" ? (
         <>
+          <button
+            type="button"
+            aria-expanded={showProfiles}
+            onClick={() => setShowProfiles((value) => !value)}
+          >
+            {showProfiles
+              ? "Close voice profile editor"
+              : "Manage voice profiles"}
+          </button>
+          {showProfiles && <VoiceProfileEditor onSaved={refreshCharacters} />}
           {/* Speaker Name Dropdown */}
           <div className={styles.field}>
             <label htmlFor="name" className={styles.label}>

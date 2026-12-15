@@ -28,7 +28,8 @@ services:
       OPENROUTER_MODEL:
       OPENROUTER_BASE_URL:
       TTS_SERVER_URL: ${DOCKER_TTS_SERVER_URL:-http://host.docker.internal:8081/v1}
-      TTS_REFERENCE_ROOT: ${DOCKER_TTS_REFERENCE_ROOT:-${PWD}/my_dataset}
+      TTS_VOICES_DIR: /data/voices
+      TTS_REFERENCE_ROOT: ${DOCKER_TTS_REFERENCE_ROOT:-}
     extra_hosts:
       - host.docker.internal:host-gateway
     volumes:
@@ -45,9 +46,8 @@ services:
         source: ./.ignorelist.json
         target: /server/.ignorelist.json
       - <<: *local-data
-        source: ./my_dataset
-        target: /my_dataset
-        read_only: true
+        source: ./data/voices
+        target: /data/voices
     ports:
       - "${SERVER_BIND:-127.0.0.1}:${SERVER_PORT:-8000}:8000"
     healthcheck:

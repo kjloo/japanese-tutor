@@ -148,7 +148,7 @@ Saves the MP3 under `server/output/` and returns a playable URL.
 - **Body**:
   - `text` (string, required), `lang` (string, required)
   - `mode` (`"clone"` | `"generate"` — inferred from `name`+`ref` if omitted)
-  - clone: `name` + `ref` (character name and ref label from `my_dataset/`)
+  - clone: `name` + `ref` (profile name and mood label)
   - generate: `instruct` (voice description)
   - optional `filename`, `instruct` (clone style hint), and sampling
     params `temperature`, `top_k`, `top_p`, `repetition_penalty`,
@@ -157,17 +157,44 @@ Saves the MP3 under `server/output/` and returns a playable URL.
 - **Status**: `400` on validation failure, `500` on provider failure
 
 When `TTS_REFERENCE_ROOT` is set, clone requests use reference paths
-relative to the dataset, rooted at that directory on the sidecar host.
+relative to the voices directory, rooted at that directory on the sidecar host.
 
 ### GET /api/speech/status
 - **Response**: `{"provider": string, "available": bool, "model": string}` —
   health-checks the TTS sidecar.
 
 ### GET /api/speech/characters
-All TTS clone characters and their available reference clips from
-`my_dataset/`.
+All TTS clone profiles and their available moods.
 
 - **Response**: `{"characters": [{"name": string, "refs": string[]}]}`
+
+### Voice profiles (`/api/speech/profiles`)
+
+Profiles have an ID, name, and samples. Each sample has an ID, mood,
+reference transcript and edit recipe. The editor works without the MLX
+sidecar when TTS routes are enabled.
+
+| Method and relative path | Behavior |
+| --- | --- |
+| `GET /` | List voice profiles |
+| `POST /` | Create a profile and first sample with multipart `name`, `mood`, `transcript`, and `wav` |
+| `GET /{profile_id}` | Read a profile and its samples |
+| `PUT /{profile_id}` | Rename a profile with JSON `{"name": "..."}` |
+| `POST /{profile_id}/samples` | Add a mood with multipart `mood`, `transcript`, and `wav` |
+| `PUT /{profile_id}/samples/{sample_id}` | Update the multipart `mood`, `transcript`, optional replacement `wav`, and optional JSON-string `recipe` |
+| `GET /{profile_id}/samples/{sample_id}/audio` | Play the saved reference WAV; use `?original=true` for the original |
+| `POST /{profile_id}/samples/{sample_id}/preview` | Return a rendered WAV for the multipart `recipe` and optional replacement `wav`, without saving |
+
+Recipes specify `start` and optional `end` in seconds, a list of interior
+`cuts` with start/end times in the original WAV, and `gain_db`. Edits
+preserve the source, sample rate and channel count, and reject gain that
+would clip. The clone endpoint uses the saved WAV and reference transcript.
+The local API stores `voices.json` and per-mood `original.wav` and
+`reference.wav` under `TTS_VOICES_DIR` (YAML `tts.voices_dir`; default
+`data/voices/`). When the manifest is absent, local startup copies valid
+legacy `my_dataset/train.jsonl` entries and WAVs without modifying them;
+otherwise a new installation starts with an empty manifest. Docker uses
+the writable `./data/voices:/data/voices` bind mount.
 
 ### GET /api/speech/languages
 - **Response**: `{"languages": string[]}` — languages supported by the

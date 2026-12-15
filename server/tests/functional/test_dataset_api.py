@@ -1,17 +1,21 @@
-"""Functional tests for the dataset API: route -> DatasetService -> train.jsonl."""
+"""Functional tests for listing the migrated reference voices."""
 
 import json
+import wave
 
 import pytest
 
-from app.service.speech.dataset_service import DatasetService
+from app.service.speech.voice_profile_repository import (
+    VoiceProfileRepository,
+    tts_config,
+)
 
 
 @pytest.fixture
 def dataset(tmp_path, monkeypatch):
     jsonl = tmp_path / "train.jsonl"
-    monkeypatch.setattr(DatasetService, "JSONL_PATH", str(jsonl))
-    monkeypatch.setattr(DatasetService, "_cache_mtime", None)
+    monkeypatch.setattr(tts_config, "legacy_dataset", jsonl)
+    monkeypatch.setattr(tts_config, "voices_dir", tmp_path / "voices")
     return jsonl
 
 
@@ -22,6 +26,11 @@ def test_get_characters_returns_names_with_refs(client, dataset):
         {"name": "Ken", "label": "calm", "audio": "ken_calm.wav"},
     ]
     dataset.write_text("\n".join(json.dumps(e) for e in entries) + "\n")
+    for entry in entries:
+        with wave.open(str(dataset.parent / entry["audio"]), "wb") as handle:
+            handle.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            handle.writeframes(b"\x00\x00")
+    VoiceProfileRepository.configured().initialize()
 
     response = client.get("/api/speech/characters")
 

@@ -5,6 +5,7 @@ VENV := $(CURDIR)/.direnv/python-3.13
 MLX_VENV := $(CURDIR)/.direnv/mlx
 MLX_HOST ?= 127.0.0.1
 APP_USER ?= $(shell id -u):$(shell id -g)
+export DOCKER_TTS_REFERENCE_ROOT ?= $(CURDIR)/data/voices
 UVICORN := "$(VENV)/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app $(if $(wildcard .env),--env-file ../.env)
 COMPOSE := docker compose
 LOG_DIR := $(CURDIR)/logs
@@ -67,7 +68,7 @@ data/setup: ## 📚 Check Git LFS dictionaries and prepare shared input/output
 			exit 1; \
 		fi; \
 	done
-	mkdir -p input output my_dataset
+	mkdir -p input output data/voices
 	@test -e .ignorelist.json || printf '[]\n' > .ignorelist.json
 
 dev: server/prepare client/ensure check-tools ## 🔥 Run the local web stack with hot reload (Ctrl-C to stop the web processes)

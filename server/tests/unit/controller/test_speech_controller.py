@@ -2,6 +2,8 @@ from unittest.mock import patch
 
 import pytest
 
+from app.service.speech.voice_profile_repository import VoiceProfile, VoiceSample
+
 
 @pytest.mark.usefixtures("client")
 @patch("app.controller.speech_controller.tts_service.generate_speech")
@@ -110,17 +112,24 @@ def test_get_status_route(mock_status, client):
 
 
 @pytest.mark.usefixtures("client")
-@patch("app.controller.speech_controller.DatasetService.get_available_labels_for_name")
-@patch("app.controller.speech_controller.DatasetService.get_character_names")
-def test_get_characters_route(mock_names, mock_labels, client):
-    mock_names.return_value = ["Fiora"]
-    mock_labels.return_value = ["normal", "happy"]
+@patch("app.controller.speech_controller.VoiceProfileRepository.list")
+def test_get_characters_route(mock_profiles, client):
+    mock_profiles.return_value = [
+        VoiceProfile(
+            id="one",
+            name="Fiora",
+            samples=[
+                VoiceSample(id="a", mood="normal", transcript="A"),
+                VoiceSample(id="b", mood="happy", transcript="B"),
+            ],
+        )
+    ]
 
     response = client.get("/api/speech/characters")
 
     assert response.status_code == 200
     assert response.json() == {
-        "characters": [{"name": "Fiora", "refs": ["normal", "happy"]}]
+        "characters": [{"name": "Fiora", "refs": ["happy", "normal"]}]
     }
 
 

@@ -26,6 +26,10 @@ OUTPUT_DIR = Path(__file__).resolve().parents[2] / "output"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if config.LLM_CONFIG.model_features_enabled:
+        from app.service.speech.voice_profile_repository import VoiceProfileRepository
+
+        VoiceProfileRepository.configured().initialize()
     # Capture the running event loop so worker threads can emit socket events
     socketio.set_loop(asyncio.get_running_loop())
     yield

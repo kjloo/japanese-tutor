@@ -6,6 +6,8 @@ import {
   fetchLanguages,
   fetchSpeechStatus,
   generateSpeech,
+  previewVoiceSample,
+  saveVoiceSample,
 } from "../index";
 
 describe("api/speech", () => {
@@ -17,6 +19,34 @@ describe("api/speech", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("sends multipart sample updates and requests WAV previews as blobs", async () => {
+    const form = new FormData();
+    form.set("recipe", '{"gain_db":-6}');
+    const put = vi
+      .spyOn(httpClient, "put")
+      .mockResolvedValueOnce({ data: { id: "voice" } });
+    const wav = new Blob(["audio"], { type: "audio/wav" });
+    const post = vi
+      .spyOn(httpClient, "post")
+      .mockResolvedValueOnce({ data: wav });
+    await expect(saveVoiceSample("voice", "sample", form)).resolves.toEqual({
+      id: "voice",
+    });
+    expect(put).toHaveBeenCalledWith(
+      "/api/speech/profiles/voice/samples/sample",
+      form,
+      undefined,
+    );
+    await expect(previewVoiceSample("voice", "sample", form)).resolves.toBe(
+      wav,
+    );
+    expect(post).toHaveBeenCalledWith(
+      "/api/speech/profiles/voice/samples/sample/preview",
+      form,
+      { responseType: "blob" },
+    );
   });
 
   it("fetches languages from /api/speech/languages and falls back to [] on error", async () => {

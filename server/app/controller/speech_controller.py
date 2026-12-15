@@ -1,13 +1,15 @@
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from app.controller.voice_profile_controller import profile_routes
 from app.form.speech.generate_form import GenerateForm
 from app.module.logging_module import logger
 from app.service.speech import tts_service
-from app.service.speech.dataset_service import DatasetService
 from app.service.speech.language_service import LanguageService
+from app.service.speech.voice_profile_repository import VoiceProfileRepository
 
 speech_routes = APIRouter(prefix="/api/speech", tags=["speech"])
+speech_routes.include_router(profile_routes)
 
 
 @speech_routes.post("/generate")
@@ -36,12 +38,16 @@ def get_status() -> dict:
 @speech_routes.get("/characters")
 def get_characters() -> dict:
     """Returns all character names together with their refs in a single response."""
-    names = DatasetService.get_character_names()
-    characters = []
-    for name in names:
-        refs = DatasetService.get_available_labels_for_name(name)
-        characters.append({"name": name, "refs": refs})
-    return {"characters": characters}
+    profiles = VoiceProfileRepository.configured().list()
+    return {
+        "characters": [
+            {
+                "name": profile.name,
+                "refs": sorted(sample.mood for sample in profile.samples),
+            }
+            for profile in profiles
+        ]
+    }
 
 
 @speech_routes.get("/languages")
