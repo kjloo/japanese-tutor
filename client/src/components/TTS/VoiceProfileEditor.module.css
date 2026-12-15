@@ -87,14 +87,14 @@
 
 .editor .secondary,
 .waveform button {
-  background: #edf7ef;
+  background: var(--tts-action-bg);
   color: #21583b;
-  border: 1px solid #c5dfca;
+  border: 1px solid var(--tts-action-border);
 }
 
 .editor .secondary:hover,
 .waveform button:hover {
-  background: #dcefe0;
+  background: var(--tts-action-hover-bg);
 }
 .editor .secondary:disabled,
 .waveform button:disabled {

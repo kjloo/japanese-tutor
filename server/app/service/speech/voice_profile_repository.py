@@ -1,4 +1,3 @@
-import io
 import json
 import os
 from pathlib import Path
@@ -9,7 +8,11 @@ from pydantic import AliasChoices, BaseModel, Field
 
 from app.module.logging_module import logger
 from app.module.tts_module import tts_config
-from app.service.speech.voice_audio_editor import AudioRecipe, VoiceAudioEditor
+from app.service.speech.voice_audio_editor import (
+    AudioRecipe,
+    VoiceAudioEditor,
+    WavUpload,
+)
 
 
 class VoiceMood(BaseModel):
@@ -80,6 +83,22 @@ class VoiceProfileRepository:
             reference=f"{prefix}/reference.wav",
         )
 
+    @staticmethod
+    def _resolve_path(root: Path, relative: str) -> Path:
+        path = (root / relative).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError("Reference path is outside its configured directory.")
+        return path
+
+    def _persist_audio(
+        self, voice_mood: StoredMood, reference: bytes | Path, upload: WavUpload | None
+    ) -> None:
+        if isinstance(reference, Path):
+            reference = reference.read_bytes()
+        if upload is not None:
+            self._atomic_write(self.root / voice_mood.original, upload.data)
+        self._atomic_write(self.root / voice_mood.reference, reference)
+
     def initialize(self) -> None:
         with self._lock:
             if self.index.exists():
@@ -104,11 +123,7 @@ class VoiceProfileRepository:
                                 or not mood
                             ):
                                 raise ValueError("Invalid voice metadata.")
-                            path = (legacy_root / row["audio"]).resolve()
-                            if not path.is_relative_to(legacy_root):
-                                raise ValueError(
-                                    "Reference is outside the legacy dataset."
-                                )
+                            path = self._resolve_path(legacy_root, row["audio"])
                             with path.open("rb") as source:
                                 audio = VoiceAudioEditor.read_upload(path.name, source)
                         except (
@@ -133,8 +148,7 @@ class VoiceProfileRepository:
                         voice_mood = self._mood(
                             profile_id, mood_id, mood, transcript, AudioRecipe()
                         )
-                        self._atomic_write(self.root / voice_mood.original, audio)
-                        self._atomic_write(self.root / voice_mood.reference, audio)
+                        self._persist_audio(voice_mood, audio.data, audio)
                         profile.moods.append(voice_mood)
             self._write_manifest(profiles)
 
@@ -168,12 +182,27 @@ class VoiceProfileRepository:
         raise ProfileNotFound("Voice mood not found.")
 
     def audio_path(self, voice_mood: StoredMood, original: bool = False) -> Path:
-        path = (
-            self.root / (voice_mood.original if original else voice_mood.reference)
-        ).resolve()
-        if not path.is_relative_to(self.root) or not path.is_file():
+        try:
+            path = self._resolve_path(
+                self.root, voice_mood.original if original else voice_mood.reference
+            )
+        except ValueError as exc:
+            raise ProfileNotFound("Reference WAV not found.") from exc
+        if not path.is_file():
             raise ProfileNotFound("Reference WAV not found.")
         return path
+
+    def prepare_audio(
+        self, current: StoredMood | None, recipe: AudioRecipe, upload: WavUpload | None
+    ) -> bytes | Path:
+        if upload is not None:
+            edited = VoiceAudioEditor.render(upload.decoded, recipe)
+            return upload.data if edited is None else edited
+        if current is None:
+            raise ValueError("A reference WAV is required.")
+        source = self.audio_path(current, original=True)
+        edited = VoiceAudioEditor.render(source, recipe)
+        return source if edited is None else edited
 
     def reference(self, name: str, mood: str) -> tuple[Path, str]:
         for profile in self.list():
@@ -216,7 +245,7 @@ class VoiceProfileRepository:
         name: str | None = None,
         mood: str,
         transcript: str,
-        upload: bytes | None = None,
+        upload: WavUpload | None = None,
         recipe: AudioRecipe | None = None,
     ) -> VoiceProfile:
         with self._lock:
@@ -255,18 +284,9 @@ class VoiceProfileRepository:
             voice_mood = self._mood(
                 profile.id, mood_id or uuid4().hex, mood, transcript, recipe
             )
-            if upload is not None or recipe != current.recipe:
-                source = (
-                    io.BytesIO(upload)
-                    if upload is not None
-                    else self.audio_path(current, original=True)
-                )
-                rendered = VoiceAudioEditor.render(source, recipe)
-                if rendered is None:
-                    rendered = upload if upload is not None else source.read_bytes()
-                if upload is not None:
-                    self._atomic_write(self.root / voice_mood.original, upload)
-                self._atomic_write(self.root / voice_mood.reference, rendered)
+            if upload is not None or (current is not None and recipe != current.recipe):
+                reference = self.prepare_audio(current, recipe, upload)
+                self._persist_audio(voice_mood, reference, upload)
             if current is None:
                 profile.moods.append(voice_mood)
             else:

@@ -3,9 +3,10 @@ from unittest.mock import create_autospec, patch
 
 import pytest
 from fastapi import HTTPException, UploadFile
+from fastapi.responses import FileResponse
 
 from app.controller import voice_profile_controller as controller
-from app.service.speech.voice_audio_editor import AudioRecipe
+from app.service.speech.voice_audio_editor import AudioRecipe, WavUpload
 from app.service.speech.voice_profile_repository import (
     ProfileNotFound,
     VoiceProfileRepository,
@@ -19,16 +20,17 @@ def repo():
         yield instance
 
 
-def test_create_profile_validates_upload_and_passes_bytes_to_repository(repo):
+def test_create_profile_validates_upload_and_passes_it_to_repository(repo):
     upload = UploadFile(io.BytesIO(b"upload"), filename="ref.wav")
+    validated = create_autospec(WavUpload, instance=True)
     with patch.object(
-        controller.VoiceAudioEditor, "read_upload", return_value=b"validated"
+        controller.VoiceAudioEditor, "read_upload", return_value=validated
     ) as read:
         result = controller.create_profile("Yui", "Calm", "Hello", upload)
 
     read.assert_called_once_with("ref.wav", upload.file)
     repo.save_mood.assert_called_once_with(
-        None, None, name="Yui", mood="Calm", transcript="Hello", upload=b"validated"
+        None, None, name="Yui", mood="Calm", transcript="Hello", upload=validated
     )
     assert result is repo.save_mood.return_value
 
@@ -56,16 +58,24 @@ def test_missing_sample_audio_becomes_not_found(repo):
     repo.audio_path.assert_not_called()
 
 
-def test_preview_renders_from_original_without_saving(repo, tmp_path):
-    source = tmp_path / "original.wav"
-    repo.audio_path.return_value = source
-    with patch.object(
-        controller.VoiceAudioEditor, "render", return_value=b"rendered"
-    ) as render:
-        response = controller.preview_mood("profile", "voice_mood", '{"gain_db": -6}')
+def test_preview_prepares_reference_without_saving(repo):
+    repo.prepare_audio.return_value = b"rendered"
+    response = controller.preview_mood("profile", "voice_mood", '{"gain_db": -6}')
 
     repo.get_mood.assert_called_once_with("profile", "voice_mood")
-    repo.audio_path.assert_called_once_with(repo.get_mood.return_value, original=True)
-    render.assert_called_once_with(source, AudioRecipe(gain_db=-6))
+    repo.prepare_audio.assert_called_once_with(
+        repo.get_mood.return_value, AudioRecipe(gain_db=-6), None
+    )
     assert (response.media_type, response.body) == ("audio/wav", b"rendered")
     repo.save_mood.assert_not_called()
+
+
+def test_preview_streams_unchanged_original(repo, tmp_path):
+    source = tmp_path / "original.wav"
+    repo.prepare_audio.return_value = source
+
+    response = controller.preview_mood("profile", "voice_mood", "{}")
+
+    assert isinstance(response, FileResponse)
+    assert response.path == source
+    assert response.media_type == "audio/wav"

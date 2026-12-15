@@ -1,12 +1,17 @@
-import io
 from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from app.service.speech.voice_audio_editor import AudioRecipe, VoiceAudioEditor
+from app.service.speech.voice_audio_editor import (
+    AudioRecipe,
+    VoiceAudioEditor,
+    WavUpload,
+)
 from app.service.speech.voice_profile_repository import (
     ProfileNotFound,
     VoiceProfile,
@@ -14,12 +19,31 @@ from app.service.speech.voice_profile_repository import (
 )
 
 profile_routes = APIRouter(prefix="/profiles")
-WavUpload = Annotated[UploadFile, File()]
+WavFile = Annotated[UploadFile, File()]
 FormText = Annotated[str, Form()]
 
 
 class ProfileName(BaseModel):
     name: str
+
+
+@dataclass(frozen=True)
+class AudioForm:
+    upload: WavUpload | None
+    recipe: AudioRecipe | None
+
+    @classmethod
+    def parse(cls, wav: UploadFile | None, recipe: str | None = None) -> "AudioForm":
+        return cls(
+            recipe=(
+                AudioRecipe.model_validate_json(recipe) if recipe is not None else None
+            ),
+            upload=(
+                VoiceAudioEditor.read_upload(wav.filename or "", wav.file)
+                if wav
+                else None
+            ),
+        )
 
 
 @contextmanager
@@ -39,9 +63,7 @@ def list_profiles():
 
 
 @profile_routes.post("", status_code=201, response_model=VoiceProfile)
-def create_profile(
-    name: FormText, mood: FormText, transcript: FormText, wav: WavUpload
-):
+def create_profile(name: FormText, mood: FormText, transcript: FormText, wav: WavFile):
     with profile_repository() as repo:
         return repo.save_mood(
             None,
@@ -49,7 +71,7 @@ def create_profile(
             name=name,
             mood=mood,
             transcript=transcript,
-            upload=VoiceAudioEditor.read_upload(wav.filename or "", wav.file),
+            upload=AudioForm.parse(wav).upload,
         )
 
 
@@ -68,14 +90,14 @@ def rename_profile(profile_id: str, payload: ProfileName):
 @profile_routes.post(
     "/{profile_id}/moods", status_code=201, response_model=VoiceProfile
 )
-def create_mood(profile_id: str, mood: FormText, transcript: FormText, wav: WavUpload):
+def create_mood(profile_id: str, mood: FormText, transcript: FormText, wav: WavFile):
     with profile_repository() as repo:
         return repo.save_mood(
             profile_id,
             None,
             mood=mood,
             transcript=transcript,
-            upload=VoiceAudioEditor.read_upload(wav.filename or "", wav.file),
+            upload=AudioForm.parse(wav).upload,
         )
 
 
@@ -89,19 +111,14 @@ def update_mood(
     wav: Annotated[UploadFile | None, File()] = None,
 ):
     with profile_repository() as repo:
+        audio = AudioForm.parse(wav, recipe)
         return repo.save_mood(
             profile_id,
             mood_id,
             mood=mood,
             transcript=transcript,
-            recipe=(
-                AudioRecipe.model_validate_json(recipe) if recipe is not None else None
-            ),
-            upload=(
-                VoiceAudioEditor.read_upload(wav.filename or "", wav.file)
-                if wav
-                else None
-            ),
+            recipe=audio.recipe,
+            upload=audio.upload,
         )
 
 
@@ -125,16 +142,10 @@ def preview_mood(
 ):
     with profile_repository() as repo:
         voice_mood = repo.get_mood(profile_id, mood_id)
-        source = (
-            io.BytesIO(VoiceAudioEditor.read_upload(wav.filename or "", wav.file))
-            if wav
-            else repo.audio_path(voice_mood, original=True)
+        audio = AudioForm.parse(wav, recipe)
+        reference = repo.prepare_audio(
+            voice_mood, audio.recipe or AudioRecipe(), audio.upload
         )
-        edited = VoiceAudioEditor.render(
-            source, AudioRecipe.model_validate_json(recipe)
-        )
-        if edited is None and not isinstance(source, io.BytesIO):
-            return FileResponse(source, media_type="audio/wav")
-        return Response(
-            edited if edited is not None else source.getvalue(), media_type="audio/wav"
-        )
+        if isinstance(reference, Path):
+            return FileResponse(reference, media_type="audio/wav")
+        return Response(reference, media_type="audio/wav")

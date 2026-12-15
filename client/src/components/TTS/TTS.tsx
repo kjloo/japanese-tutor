@@ -1,11 +1,13 @@
 import {
   FunctionComponent,
+  MouseEventHandler,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faDice,
@@ -35,11 +37,37 @@ interface SamplingField {
   step: string;
 }
 
+function ProfileDialogAction({
+  icon,
+  label,
+  disabled,
+  onClick,
+}: {
+  icon: IconDefinition;
+  label: string;
+  disabled?: boolean;
+  onClick: MouseEventHandler<HTMLButtonElement>;
+}) {
+  return (
+    <button
+      type="button"
+      className={styles.profileAction}
+      aria-haspopup="dialog"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <FontAwesomeIcon icon={icon} />
+    </button>
+  );
+}
+
 const TTS: FunctionComponent = () => {
   const [mode, setMode] = useState<Mode>("clone");
   const [editorVoice, setEditorVoice] = useState<{
-    name: string;
-    mood: string;
+    profileId: string;
+    moodId: string;
   }>();
   const dialog = useRef<HTMLDialogElement>(null);
   const dialogClose = useRef<HTMLButtonElement>(null);
@@ -97,28 +125,40 @@ const TTS: FunctionComponent = () => {
       .finally(() => setLanguagesLoading(false));
   }, []);
 
-  const refreshProfiles = useCallback((name?: string, mood?: string) => {
-    setProfilesLoading(true);
+  useEffect(() => {
+    let active = true;
     fetchProfiles()
       .then((items) => {
+        if (!active) return;
         setProfiles(items);
-        const profile = items.find((item) => item.name === name) ?? items[0];
+        const profile = items[0];
         setSelectedName(profile?.name ?? "");
-        setSelectedMood(
-          profile?.moods.find((item) => item.mood === mood)?.mood ??
-            profile?.moods[0]?.mood ??
-            "",
-        );
+        setSelectedMood(profile?.moods[0]?.mood ?? "");
       })
       .catch((err) => {
-        setError(err.message || "Failed to load voice profiles");
+        if (active) setError(err.message || "Failed to load voice profiles");
       })
-      .finally(() => setProfilesLoading(false));
+      .finally(() => {
+        if (active) setProfilesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  useEffect(() => {
-    refreshProfiles();
-  }, [refreshProfiles]);
+  function updateProfile(profile: VoiceProfile, moodId: string) {
+    setProfiles((items) =>
+      [...items.filter((item) => item.id !== profile.id), profile].sort(
+        (a, b) => a.name.localeCompare(b.name),
+      ),
+    );
+    setSelectedName(profile.name);
+    setSelectedMood(
+      profile.moods.find((mood) => mood.id === moodId)?.mood ??
+        profile.moods[0]?.mood ??
+        "",
+    );
+  }
 
   const handleProfileChange = (name: string) => {
     setSelectedName(name);
@@ -167,9 +207,19 @@ const TTS: FunctionComponent = () => {
     setGenerating(false);
   };
 
-  const availableMoods = selectedName
-    ? profiles.find((profile) => profile.name === selectedName)?.moods || []
-    : [];
+  const selectedProfile = profiles.find(
+    (profile) => profile.name === selectedName,
+  );
+  const availableMoods = selectedProfile?.moods ?? [];
+  const openProfileEditor =
+    (
+      profile?: VoiceProfile,
+      moodId = "",
+    ): MouseEventHandler<HTMLButtonElement> =>
+    (event) => {
+      editorTrigger.current = event.currentTarget;
+      setEditorVoice({ profileId: profile?.id ?? "", moodId });
+    };
 
   const samplingReady =
     [temperature, topK, topP, repetitionPenalty, maxTokens].every(
@@ -323,33 +373,21 @@ const TTS: FunctionComponent = () => {
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                className={styles.profileAction}
-                aria-haspopup="dialog"
-                aria-label="Edit voice profile"
-                title="Edit voice profile"
-                disabled={!selectedName}
-                onClick={(event) => {
-                  editorTrigger.current = event.currentTarget;
-                  setEditorVoice({ name: selectedName, mood: selectedMood });
-                }}
-              >
-                <FontAwesomeIcon icon={faPen} />
-              </button>
-              <button
-                type="button"
-                className={styles.profileAction}
-                aria-haspopup="dialog"
-                aria-label="Add voice profile"
-                title="Add voice profile"
-                onClick={(event) => {
-                  editorTrigger.current = event.currentTarget;
-                  setEditorVoice({ name: "", mood: "" });
-                }}
-              >
-                <FontAwesomeIcon icon={faPlus} />
-              </button>
+              <ProfileDialogAction
+                icon={faPen}
+                label="Edit voice profile"
+                disabled={!selectedProfile}
+                onClick={openProfileEditor(
+                  selectedProfile,
+                  availableMoods.find((mood) => mood.mood === selectedMood)?.id,
+                )}
+              />
+              <ProfileDialogAction
+                icon={faPlus}
+                label="Add voice profile"
+                disabled={profilesLoading}
+                onClick={openProfileEditor()}
+              />
               <button
                 type="button"
                 aria-label="Random voice profile"
@@ -391,9 +429,10 @@ const TTS: FunctionComponent = () => {
                 </button>
               </header>
               <VoiceProfileEditor
-                initialName={editorVoice.name}
-                initialMood={editorVoice.mood}
-                onSaved={refreshProfiles}
+                profiles={profiles}
+                initialProfileId={editorVoice.profileId}
+                initialMoodId={editorVoice.moodId}
+                onSaved={updateProfile}
               />
             </dialog>
           )}

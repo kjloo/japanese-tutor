@@ -1,10 +1,10 @@
 import json
 import os
-from unittest.mock import patch
+from unittest.mock import patch, sentinel
 
 import pytest
 
-from app.service.speech.voice_audio_editor import AudioRecipe
+from app.service.speech.voice_audio_editor import AudioRecipe, WavUpload
 from app.service.speech.voice_profile_repository import (
     ProfileNotFound,
     StoredMood,
@@ -44,7 +44,12 @@ def test_manifest_is_atomic_and_failed_replace_leaves_previous_data(repo):
         pytest.raises(OSError, match="replace failed"),
     ):
         repo.save_mood(
-            None, None, name="Yui", mood="Calm", transcript="Hello", upload=b"wav"
+            None,
+            None,
+            name="Yui",
+            mood="Calm",
+            transcript="Hello",
+            upload=WavUpload(b"wav", sentinel.decoded),
         )
 
     assert repo.index.read_bytes() == previous
@@ -61,7 +66,7 @@ def test_legacy_import_copies_once_without_modifying_source(repo):
 
     with patch(
         "app.service.speech.voice_profile_repository.VoiceAudioEditor.read_upload",
-        side_effect=lambda _, file: file.read(),
+        side_effect=lambda _, file: WavUpload(file.read(), sentinel.decoded),
     ) as read:
         repo.initialize()
         (profile,) = repo.list()

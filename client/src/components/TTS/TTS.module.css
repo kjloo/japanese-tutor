@@ -1,4 +1,7 @@
 .card {
+  --tts-action-bg: #edf7ef;
+  --tts-action-border: #c5dfca;
+  --tts-action-hover-bg: #dcefe0;
   background: white;
   padding: 2em;
   border-radius: 0.75em;
@@ -143,14 +146,14 @@
   height: 2.25rem;
   padding: 0;
   margin: 0;
-  background: #edf7ef;
-  border: 1px solid #c5dfca;
+  background: var(--tts-action-bg);
+  border: 1px solid var(--tts-action-border);
   color: #24653b;
 }
 
 .profileAction:hover,
 .dialogClose:hover {
-  background: #dcefe0;
+  background: var(--tts-action-hover-bg);
 }
 .profileAction:disabled {
   background: #f4f7f4;
@@ -184,7 +187,7 @@
   gap: 0.75rem;
   padding: 1rem 1.25rem;
   border-bottom: 1px solid #d6e7d9;
-  background: #edf7ef;
+  background: var(--tts-action-bg);
 }
 
 .voiceDialogHeader h2 {

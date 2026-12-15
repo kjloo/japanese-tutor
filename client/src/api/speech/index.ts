@@ -1,10 +1,4 @@
-import {
-  ApiError,
-  createDomainClient,
-  fetchBlob,
-  httpClient,
-  toApiError,
-} from "../client";
+import { ApiError, createDomainClient, fetchBlob, toApiError } from "../client";
 
 const speechClient = createDomainClient("speech");
 
@@ -73,12 +67,11 @@ export async function previewVoiceMood(
   form: FormData,
 ): Promise<Blob> {
   try {
-    const result = await httpClient.post<Blob>(
-      speechClient.url(moodPath(profile, voiceMood) + "/preview"),
+    return await speechClient.post<Blob>(
+      moodPath(profile, voiceMood) + "/preview",
       form,
       { responseType: "blob" },
     );
-    return result.data;
   } catch (error) {
     const failure = toApiError(error);
     if (

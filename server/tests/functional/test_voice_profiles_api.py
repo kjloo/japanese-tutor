@@ -41,6 +41,9 @@ def test_upload_edit_and_clone(client, monkeypatch, tmp_path):
     assert (directory / "reference.wav").read_bytes() == wav()
     path = f"{url}/{profile['id']}/moods/{profile['moods'][0]['id']}"
     assert client.get(f"{path}/audio").content == wav()
+    unchanged = client.post(f"{path}/preview", data={"recipe": "{}"})
+    assert unchanged.status_code == 200
+    assert unchanged.content == wav()
     recipe = json.dumps(
         {"start": 0.1, "end": 0.9, "cuts": [{"start": 0.3, "end": 0.5}], "gain_db": 6}
     )
@@ -75,6 +78,40 @@ def test_upload_edit_and_clone(client, monkeypatch, tmp_path):
     assert sent[0]["ref_text"] == "edited"
     with open(sent[0]["ref_audio"], "rb") as rendered_file:
         assert rendered_file.read() == preview.content
+
+
+def test_replacement_is_decoded_once_per_request(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(tts_service.tts_config, "voices_dir", tmp_path)
+    monkeypatch.setattr(
+        tts_service.tts_config, "legacy_dataset", tmp_path / "absent.jsonl"
+    )
+    original_sound_file = sf.SoundFile
+    decodes = []
+
+    def counted_sound_file(*args, **kwargs):
+        if kwargs.get("mode", args[1] if len(args) > 1 else "r") == "r":
+            decodes.append(args[0])
+        return original_sound_file(*args, **kwargs)
+
+    monkeypatch.setattr(sf, "SoundFile", counted_sound_file)
+    url = "/api/speech/profiles"
+    files = {"wav": ("source.wav", wav(), "audio/wav")}
+    form = {"mood": "Calm", "transcript": "words"}
+    created = client.post(url, data={"name": "Yui", **form}, files=files)
+    assert created.status_code == 201
+    assert len(decodes) == 1
+    profile = created.json()
+    path = f"{url}/{profile['id']}/moods/{profile['moods'][0]['id']}"
+    recipe = '{"gain_db": -6}'
+    decodes.clear()
+    preview = client.post(f"{path}/preview", data={"recipe": recipe}, files=files)
+    assert preview.status_code == 200
+    assert len(decodes) == 1
+    decodes.clear()
+    saved = client.put(path, data={**form, "recipe": recipe}, files=files)
+    assert saved.status_code == 200
+    assert len(decodes) == 1
+    assert client.get(f"{path}/audio").content == preview.content
 
 
 def test_legacy_sample_is_editable_without_overwriting_the_dataset(

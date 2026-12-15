@@ -1,7 +1,6 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import {
   AudioRecipe,
-  fetchProfiles,
   previewVoiceMood,
   renameVoiceProfile,
   saveVoiceProfile,
@@ -29,26 +28,33 @@ function useAudioUrl(audio: Blob | undefined) {
 }
 
 export default function VoiceProfileEditor({
+  profiles,
   onSaved,
-  initialName = "",
-  initialMood = "",
+  initialProfileId = "",
+  initialMoodId = "",
 }: {
-  onSaved: (name: string, mood: string) => void;
-  initialName?: string;
-  initialMood?: string;
+  profiles: VoiceProfile[];
+  onSaved: (profile: VoiceProfile, moodId: string) => void;
+  initialProfileId?: string;
+  initialMoodId?: string;
 }) {
-  const [profiles, setProfiles] = useState<VoiceProfile[]>([]);
-  const [profileId, setProfileId] = useState("");
-  const [moodId, setMoodId] = useState("");
-  const [name, setName] = useState("");
-  const [mood, setMood] = useState("");
-  const [transcript, setTranscript] = useState("");
+  const initialProfile = profiles.find((item) => item.id === initialProfileId);
+  const initialMood =
+    initialProfile?.moods.find((item) => item.id === initialMoodId) ??
+    initialProfile?.moods[0];
+  const [profileId, setProfileId] = useState(initialProfile?.id ?? "");
+  const [moodId, setMoodId] = useState(initialMood?.id ?? "");
+  const [name, setName] = useState(initialProfile?.name ?? "");
+  const [mood, setMood] = useState(initialMood?.mood ?? "");
+  const [transcript, setTranscript] = useState(initialMood?.transcript ?? "");
   const [wav, setWav] = useState<File>();
-  const [recipe, setRecipe] = useState<AudioRecipe>(emptyRecipe);
+  const [recipe, setRecipe] = useState<AudioRecipe>(
+    initialMood?.recipe ?? emptyRecipe,
+  );
   const [preview, setPreview] = useState<Blob>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [sourceRevision, setSourceRevision] = useState(0);
   const [fileRevision, setFileRevision] = useState(0);
   const uploadUrl = useAudioUrl(wav);
@@ -60,7 +66,7 @@ export default function VoiceProfileEditor({
       ? `${voiceMoodAudio(profileId, moodId)}&revision=${sourceRevision}`
       : "");
 
-  const selectMood = useCallback((id: string, parent?: VoiceProfile) => {
+  function selectMood(id: string, parent?: VoiceProfile) {
     const voiceMood = parent?.moods.find((item) => item.id === id);
     setMoodId(id);
     setMood(voiceMood?.mood ?? "");
@@ -71,37 +77,7 @@ export default function VoiceProfileEditor({
     setError("");
     setNotice("");
     setFileRevision((value) => value + 1);
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    fetchProfiles()
-      .then((next) => {
-        if (!active) return;
-        setProfiles(next);
-        const selected = next.find((item) => item.name === initialName);
-        if (selected) {
-          setProfileId(selected.id);
-          setName(selected.name);
-          selectMood(
-            selected.moods.find((voiceMood) => voiceMood.mood === initialMood)
-              ?.id ??
-              selected.moods[0]?.id ??
-              "",
-            selected,
-          );
-        }
-      })
-      .catch((failure: Error) => {
-        if (active) setError(failure.message);
-      })
-      .finally(() => {
-        if (active) setBusy(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [initialName, initialMood, selectMood]);
+  }
 
   function selectProfile(id: string) {
     const next = profiles.find((item) => item.id === id);
@@ -111,20 +87,12 @@ export default function VoiceProfileEditor({
   }
 
   function saveResult(next: VoiceProfile, selected: string) {
-    setProfiles((items) =>
-      [...items.filter((item) => item.id !== next.id), next].sort((a, b) =>
-        a.name.localeCompare(b.name),
-      ),
-    );
     setProfileId(next.id);
     setName(next.name);
     selectMood(selected, next);
     setSourceRevision((value) => value + 1);
     setNotice("Voice profile saved.");
-    onSaved(
-      next.name,
-      next.moods.find((voiceMood) => voiceMood.id === selected)?.mood ?? "",
-    );
+    onSaved(next, selected);
   }
 
   async function run(action: () => Promise<void>) {

@@ -1,4 +1,5 @@
 import io
+from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
@@ -26,17 +27,28 @@ class AudioRecipe(BaseModel):
     gain_db: float = Field(default=0, ge=-60, le=24)
 
 
+@dataclass(frozen=True)
+class DecodedWav:
+    samples: np.ndarray
+    rate: int
+
+
+@dataclass(frozen=True)
+class WavUpload:
+    data: bytes
+    decoded: DecodedWav
+
+
 class VoiceAudioEditor:
     @staticmethod
-    def read_upload(filename: str, source: BinaryIO) -> bytes:
+    def read_upload(filename: str, source: BinaryIO) -> WavUpload:
         data = source.read(MAX_WAV_BYTES + 1)
         if Path(filename).suffix.lower() != ".wav" or len(data) > MAX_WAV_BYTES:
             raise ValueError("Upload a WAV file no larger than 32 MiB.")
-        VoiceAudioEditor.render(io.BytesIO(data), AudioRecipe())
-        return data
+        return WavUpload(data, VoiceAudioEditor._decode(io.BytesIO(data)))
 
     @staticmethod
-    def render(source: Path | io.BytesIO, recipe: AudioRecipe) -> bytes | None:
+    def _decode(source: Path | io.BytesIO) -> DecodedWav:
         try:
             with sf.SoundFile(source) as wav:
                 if (
@@ -55,6 +67,18 @@ class VoiceAudioEditor:
             raise ValueError("Could not read the reference WAV.") from exc
         if not len(audio) or not np.isfinite(audio).all():
             raise ValueError("The WAV has no usable audio.")
+        return DecodedWav(audio, rate)
+
+    @staticmethod
+    def render(
+        source: Path | io.BytesIO | DecodedWav, recipe: AudioRecipe
+    ) -> bytes | None:
+        decoded = (
+            source
+            if isinstance(source, DecodedWav)
+            else VoiceAudioEditor._decode(source)
+        )
+        audio, rate = decoded.samples, decoded.rate
         if recipe == AudioRecipe():
             return None
         start = round(recipe.start * rate)

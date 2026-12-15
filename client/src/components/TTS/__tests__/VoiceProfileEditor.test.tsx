@@ -15,7 +15,6 @@ vi.mock("../WaveformEditor", () => ({ default: () => <div>Waveform</div> }));
 describe("VoiceProfileEditor", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(api.fetchProfiles).mockResolvedValue([]);
     vi.stubGlobal(
       "URL",
       Object.assign(class extends URL {}, {
@@ -31,7 +30,7 @@ describe("VoiceProfileEditor", () => {
 
   it("loads the selected mood and can switch to adding a new voice", async () => {
     const recipe = { start: 0, end: null, cuts: [], gain_db: 0 };
-    vi.mocked(api.fetchProfiles).mockResolvedValue([
+    const profiles = [
       {
         id: "profile",
         name: "Yui",
@@ -40,11 +39,12 @@ describe("VoiceProfileEditor", () => {
           { id: "happy", mood: "Happy", transcript: "Happy words", recipe },
         ],
       },
-    ]);
+    ];
     render(
       <VoiceProfileEditor
-        initialName="Yui"
-        initialMood="Happy"
+        profiles={profiles}
+        initialProfileId="profile"
+        initialMoodId="happy"
         onSaved={vi.fn()}
       />,
     );
@@ -71,7 +71,7 @@ describe("VoiceProfileEditor", () => {
         },
       ],
     });
-    render(<VoiceProfileEditor onSaved={onSaved} />);
+    render(<VoiceProfileEditor profiles={[]} onSaved={onSaved} />);
     const save = await screen.findByRole("button", {
       name: "Save voice profile",
     });
@@ -91,7 +91,12 @@ describe("VoiceProfileEditor", () => {
       target: { files: [wav] },
     });
     fireEvent.submit(save.closest("form")!);
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith("Yui", "Calm"));
+    await waitFor(() =>
+      expect(onSaved).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "profile", name: "Yui" }),
+        "voiceMood",
+      ),
+    );
     const [form] = vi.mocked(api.saveVoiceProfile).mock.calls[0];
     expect([
       form.get("name"),
