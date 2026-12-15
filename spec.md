@@ -49,9 +49,12 @@ settings in YAML are rejected at startup with their replacement nested paths.
   venv when available, without provisioning tools or packages.
   `make help` lists the local and Docker launch options and the optional
   Mac-native MLX sidecars.
-- **Voice profiles**: `data/voices/` at repo root (gitignored) stores
-  mood transcripts, original WAVs and edited reference WAVs. Generated
-  MP3s land in `output/` and are served at `/api/speech/output/`.
+- **Voice profiles**: each `VoiceProfile` has one or more `VoiceMood`s,
+  and each mood has a required reference audio WAV and transcript.
+  `data/voices/` at repo root (gitignored; `TTS_VOICES_DIR` or YAML
+  `tts.voices_dir` overrides it) holds the `voices.json` manifest and each
+  mood's original and edited reference WAVs. Generated MP3s land in
+  `output/` and are served at `/api/speech/output/`.
 
 ## Contributing
 Install the prerequisites in the README, run `make setup`, then

@@ -226,13 +226,23 @@ TTS uses the MLX audio sidecar regardless of the chat provider, except in
 download on first use. Open **TTS** (`/tts`) and choose a mode:
 
 - **Generate Voice:** Choose a language, describe the voice you want, and
-  enter the text. Click **Generate MP3**. No dataset is needed.
-- **Voice Clone:** Select the **Add voice profile** (+) icon, or use the pencil
-  to add or edit a mood for an existing profile. Upload reference audio (WAV),
-  drag the waveform ends to trim, or select and remove a section in the middle.
-  Use **Original** or **Edited** to listen, adjust the clip volume as needed, and
-  enter the transcript of the edited audio before saving.
-  You can edit profiles without running the audio sidecar.
+  enter the text. Click **Generate MP3**. No voice profile is needed.
+- **Voice Clone:** Clone from a voice profile. A profile has one or more
+  moods, and each mood needs its own reference audio (an uncompressed mono or
+  stereo WAV up to 3 minutes and 32 MiB) and its transcript. Next to
+  **Voice profile**, click **Add voice profile** (+) to create a profile and
+  its first mood, or **Edit voice profile** (pencil) to rename the selected
+  profile or add or edit one of its moods.
+
+  In the editor, upload the WAV, drag the waveform ends to trim, or drag
+  across a section in the middle and click **Remove selection**. Choose
+  **Original** or **Edited** and click **Play** to listen, and adjust
+  **Clip volume** as needed. **Undo**, **Revert to saved** and the
+  **Restore** buttons for removed sections undo audio edits. Type the words
+  heard in the edited clip as the transcript, then save the mood. Edits are
+  always rendered from the uploaded WAV, so they never stack, and a volume
+  that would clip cannot be saved. You can edit profiles without running the
+  audio sidecar.
 
   Use recordings you have permission to clone. Select the profile, mood and
   language, enter new text, then click **Clone Voice**.
@@ -240,7 +250,8 @@ download on first use. Open **TTS** (`/tts`) and choose a mode:
 The editor stores recordings, transcripts and edits in the gitignored
 `data/voices/` directory by default. Back up this directory to keep your
 profiles. Set `TTS_VOICES_DIR` (or YAML `tts.voices_dir`) to use a different
-directory for a local API. On the first local TTS-enabled startup without
+directory for a local API; a relative path is resolved from the repo root.
+On the first local TTS-enabled startup without
 `voices.json`, existing `my_dataset/train.jsonl` entries and their WAVs
 are copied into the new directory without changing the legacy dataset.
 
