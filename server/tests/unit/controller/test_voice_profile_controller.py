@@ -30,7 +30,13 @@ def test_create_profile_validates_upload_and_passes_it_to_repository(repo):
 
     read.assert_called_once_with("ref.wav", upload.file)
     repo.save_mood.assert_called_once_with(
-        None, None, name="Yui", mood="Calm", transcript="Hello", upload=validated
+        None,
+        None,
+        name="Yui",
+        mood="Calm",
+        transcript="Hello",
+        upload=validated,
+        recipe=None,
     )
     assert result is repo.save_mood.return_value
 
@@ -46,7 +52,7 @@ def test_update_rejects_malformed_recipe_without_saving(repo):
     repo.save_mood.assert_not_called()
 
 
-def test_missing_sample_audio_becomes_not_found(repo):
+def test_missing_mood_audio_becomes_not_found(repo):
     repo.get_mood.side_effect = ProfileNotFound("Voice mood not found.")
     with pytest.raises(HTTPException) as error:
         controller.mood_audio("profile", "voice_mood")

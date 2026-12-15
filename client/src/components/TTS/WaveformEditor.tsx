@@ -1,14 +1,30 @@
-import { PointerEvent, useEffect, useRef, useState } from "react";
-import { AudioRecipe } from "../../api/speech";
+import {
+  KeyboardEvent,
+  PointerEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { AudioRecipe, EMPTY_RECIPE, TimeRange } from "../../api/speech";
+import {
+  editRanges,
+  mergeCuts,
+  peakOfRanges,
+  wavSampleRate,
+} from "./audioEdits";
 import styles from "./VoiceProfileEditor.module.css";
 
 const WIDTH = 600;
 const HEIGHT = 96;
-
-const seconds = (value: number) => `${value.toFixed(2)} s`;
+const seconds = (value: number) => value.toFixed(2);
 
 interface Waveform {
   duration: number;
+  rate: number;
+  channels: Float32Array[];
   path: string;
 }
 
@@ -32,315 +48,573 @@ function readWaveform(audio: AudioBuffer): Waveform {
     }
     return `M${x} ${((1 - Math.min(1, max)) * HEIGHT) / 2}V${((1 - Math.max(-1, min)) * HEIGHT) / 2}`;
   }).join("");
-  return { path, duration: audio.duration };
-}
-
-function editedDuration(recipe: AudioRecipe, duration: number) {
-  if (!duration) return undefined;
-  const end = recipe.end ?? duration;
-  if (recipe.start >= end || end > duration) return undefined;
-  let cursor = recipe.start;
-  let length = 0;
-  for (const cut of [...recipe.cuts].sort((a, b) => a.start - b.start)) {
-    if (cut.start < cursor || cut.end <= cut.start || cut.end > end)
-      return undefined;
-    length += cut.start - cursor;
-    cursor = cut.end;
-  }
-  return length + end - cursor;
+  return { path, duration: audio.duration, rate: audio.sampleRate, channels };
 }
 
 interface Props {
   source: string;
   recipe: AudioRecipe;
   onChange: (value: AudioRecipe) => void;
-  editing?: boolean;
-  label?: string;
+  onValid: (valid: boolean) => void;
+  savedRecipe: AudioRecipe;
+  renderAudio: (recipe: AudioRecipe, signal: AbortSignal) => Promise<Blob>;
 }
+
+type Edge = "start" | "end";
 
 export default function WaveformEditor({
   source,
   recipe,
   onChange,
-  editing = true,
-  label = "Original audio",
+  onValid,
+  savedRecipe,
+  renderAudio,
 }: Props) {
   const [wave, setWave] = useState<Waveform>();
-  const [error, setError] = useState("");
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
+  const [selection, setSelection] = useState<TimeRange>();
+  const [drag, setDrag] = useState<{ edge: Edge; at: number }>();
+  const [mode, setMode] = useState<"Original" | "Edited">("Edited");
+  const [history, setHistory] = useState<AudioRecipe[]>([]);
+  const [feedback, setFeedback] = useState("");
+  const [announcement, setAnnouncement] = useState("");
+  const [ready, setReady] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
-  const anchor = useRef<number>();
+  const [selectionPlayback, setSelectionPlayback] = useState(false);
+  const plot = useRef<HTMLDivElement>(null);
   const player = useRef<HTMLAudioElement>(null);
+  const anchor = useRef<number>();
+  const pending = useRef<AbortController>();
+  const objectUrl = useRef<string>();
+  const selectionEnd = useRef<number>();
+  const gainBefore = useRef<AudioRecipe>();
+  const hatch = useId();
+  const duration = wave?.duration ?? 0;
+  const rate = wave?.rate ?? 1;
+  const ranges = useMemo(
+    () => editRanges(recipe, duration, rate),
+    [recipe, duration, rate],
+  );
+  const peak = useMemo(
+    () => wave && peakOfRanges(wave.channels, ranges.kept, rate),
+    [wave, ranges, rate],
+  );
+  const clipping = peak !== undefined && peak * 10 ** (recipe.gain_db / 20) > 1;
+  const valid = !!wave && Number(seconds(ranges.duration)) > 0 && !clipping;
+  const unchanged = JSON.stringify(recipe) === JSON.stringify(EMPTY_RECIPE);
 
+  useEffect(() => onValid(valid), [valid, onValid]);
   useEffect(() => {
-    setWave(undefined);
-    setError("");
-    setTime(0);
     if (!source) return;
     const controller = new AbortController();
     async function load() {
       const response = await fetch(source, { signal: controller.signal });
       if (!response.ok) throw new Error();
       const data = await response.arrayBuffer();
-      const context = new AudioContext();
-      try {
-        const waveform = readWaveform(await context.decodeAudioData(data));
-        if (!controller.signal.aborted) setWave(waveform);
-      } finally {
-        await context.close();
-      }
+      const sampleRate = wavSampleRate(data);
+      const context = new OfflineAudioContext(1, 1, sampleRate);
+      const decoded = await context.decodeAudioData(data);
+      if (!controller.signal.aborted) setWave(readWaveform(decoded));
     }
-    load().catch(() => {
+    void load().catch(() => {
       if (!controller.signal.aborted)
-        setError("Could not display the WAV waveform.");
+        setFeedback("Could not display the WAV waveform.");
     });
     return () => controller.abort();
   }, [source]);
 
-  const duration = wave?.duration ?? 0;
-  const keptEnd = recipe.end ?? duration;
-  const estimated = editedDuration(recipe, duration);
-  const position = (seconds: number) =>
-    duration ? (seconds * WIDTH) / duration : 0;
-  const eventTime = (event: PointerEvent<SVGSVGElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
+  useLayoutEffect(() => {
+    const audio = player.current;
+    setReady(false);
+    setPlaying(false);
+    setTime(0);
+    setSelectionPlayback(false);
+    return () => {
+      pending.current?.abort();
+      if (audio?.hasAttribute("src")) {
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+      }
+      if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+      objectUrl.current = undefined;
+      selectionEnd.current = undefined;
+    };
+  }, [recipe, source, mode]);
+
+  async function play(range?: TimeRange) {
+    const audio = player.current;
+    if (!audio) return;
+    if (!range && playing) {
+      audio.pause();
+      return;
+    }
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setFeedback("");
+    setReady(true);
+    try {
+      selectionEnd.current = range?.end;
+      setSelectionPlayback(!!range);
+      if (range || mode === "Original" || unchanged) {
+        if (audio.getAttribute("src") !== source) audio.src = source;
+        if (range) audio.currentTime = range.start;
+        else if (selectionPlayback) audio.currentTime = 0;
+      } else if (objectUrl.current) {
+        if (audio.getAttribute("src") !== objectUrl.current)
+          audio.src = objectUrl.current;
+      } else {
+        const blob = await renderAudio(recipe, controller.signal);
+        if (controller.signal.aborted) return;
+        if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+        objectUrl.current = URL.createObjectURL(blob);
+        audio.src = objectUrl.current;
+      }
+      await audio.play();
+    } catch (failure) {
+      if (!controller.signal.aborted)
+        setFeedback(
+          failure instanceof Error
+            ? failure.message
+            : "Could not play reference audio.",
+        );
+    } finally {
+      if (!controller.signal.aborted) setReady(false);
+    }
+  }
+
+  function commit(next: AudioRecipe, record = true) {
+    if (Number(seconds(editRanges(next, duration, rate).duration)) === 0) {
+      setFeedback("Leave some audio after trimming and cutting.");
+      return false;
+    }
+    if (JSON.stringify(next) === JSON.stringify(recipe)) return false;
+    if (record) setHistory((previous) => [...previous, recipe]);
+    setFeedback("");
+    setAnnouncement("");
+    onChange(next);
+    return true;
+  }
+
+  function finishGain() {
+    const before = gainBefore.current;
+    gainBefore.current = undefined;
+    if (before && before.gain_db !== recipe.gain_db) {
+      setHistory((previous) => [...previous, before]);
+    }
+  }
+
+  function undo() {
+    const previous = history[history.length - 1];
+    if (!previous) return;
+    setHistory(history.slice(0, -1));
+    setFeedback("");
+    setAnnouncement("");
+    onChange(previous);
+  }
+
+  function shortcut(event: KeyboardEvent) {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === "z" &&
+      !(
+        event.target instanceof HTMLElement &&
+        event.target.matches("input, textarea, [contenteditable]")
+      )
+    ) {
+      event.preventDefault();
+      undo();
+    }
+  }
+
+  function timeAt(event: PointerEvent) {
+    const box = plot.current?.getBoundingClientRect();
+    if (!box?.width) return 0;
+    const at = ((event.clientX - box.left) * duration) / box.width;
+    return Math.round(Math.max(0, Math.min(duration, at)) * rate) / rate;
+  }
+
+  function trim(edge: Edge, at: number) {
+    if (!Number.isFinite(at) || at < 0 || at > duration + 0.5 / rate) {
+      setFeedback("Enter a time within the original audio.");
+      return;
+    }
+    commit({ ...recipe, [edge]: edge === "end" && at >= duration ? null : at });
+  }
+
+  function removeSelection() {
+    if (!selection) return;
+    const next = { ...recipe, cuts: mergeCuts([...recipe.cuts, selection]) };
+    const removed = ranges.duration - editRanges(next, duration, rate).duration;
+    if (removed <= 0) {
+      setFeedback("That section is already removed.");
+      return;
+    }
+    if (next.cuts.length > 100) {
+      setFeedback("Remove up to 100 separate sections.");
+      return;
+    }
+    if (commit(next)) {
+      setSelection(undefined);
+      setAnnouncement(
+        `Removed ${seconds(removed)} s. The two sides now play together.`,
+      );
+    }
+  }
+
+  const x = (at: number) => (duration ? (at * WIDTH) / duration : 0);
+  const handle = (edge: Edge) => {
+    const at =
+      drag?.edge === edge
+        ? drag.at
+        : edge === "start"
+          ? recipe.start
+          : (recipe.end ?? duration);
     return (
-      Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) *
-      duration
+      <button
+        type="button"
+        role="slider"
+        aria-label={edge === "start" ? "Trim start" : "Trim end"}
+        aria-valuemin={0}
+        aria-valuemax={duration}
+        aria-valuenow={at}
+        aria-valuetext={`${seconds(at)} s`}
+        className={styles.trimHandle}
+        data-edge={edge}
+        style={{ left: `${(x(at) * 100) / WIDTH}%` }}
+        onPointerDown={(event) =>
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId))
+            setDrag({ edge, at: timeAt(event) });
+        }}
+        onPointerUp={(event) => {
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+          trim(edge, timeAt(event));
+          setDrag(undefined);
+        }}
+        onPointerCancel={() => setDrag(undefined)}
+        onKeyDown={(event) => {
+          const direction = ["ArrowLeft", "ArrowDown"].includes(event.key)
+            ? -1
+            : ["ArrowUp", "ArrowRight"].includes(event.key)
+              ? 1
+              : 0;
+          if (!direction) return;
+          event.preventDefault();
+          trim(
+            edge,
+            Math.max(
+              0,
+              Math.min(
+                duration,
+                at + direction * (event.shiftKey ? 0.5 : 0.05),
+              ),
+            ),
+          );
+        }}
+      >
+        <span aria-hidden="true">⋮</span>
+      </button>
     );
   };
-  const select = (point: number) => {
-    if (anchor.current === undefined) return;
-    setStart(Math.min(point, anchor.current).toFixed(4));
-    setEnd(Math.max(point, anchor.current).toFixed(4));
-  };
-  const left = Number(start);
-  const right = Number(end);
-  const selected = start !== "" && end !== "" && left >= 0 && right > left;
-  const trimLeft = () =>
-    onChange({
-      ...recipe,
-      start: left,
-      cuts: recipe.cuts
-        .filter((cut) => cut.end > left)
-        .map((cut) => ({ ...cut, start: Math.max(cut.start, left) })),
-    });
-  const trimRight = () =>
-    onChange({
-      ...recipe,
-      end: right,
-      cuts: recipe.cuts
-        .filter((cut) => cut.start < right)
-        .map((cut) => ({ ...cut, end: Math.min(cut.end, right) })),
-    });
 
   return (
-    <div className={styles.waveform}>
-      {source && <h4>{label}</h4>}
-      {source && (
+    <section
+      className={styles.waveform}
+      aria-label="Waveform editor"
+      onKeyDown={shortcut}
+    >
+      <div className={styles.row}>
+        {(["Original", "Edited"] as const).map((item) => (
+          <button
+            key={item}
+            type="button"
+            aria-pressed={mode === item}
+            onClick={() => setMode(item)}
+          >
+            {item}
+          </button>
+        ))}
+        <button
+          type="button"
+          aria-label={playing ? "Pause" : `Play ${mode.toLowerCase()}`}
+          disabled={
+            ready || (!playing && (!wave || (mode === "Edited" && !valid)))
+          }
+          onClick={() => void play()}
+        >
+          {playing ? "Pause" : ready ? "Preparing audio…" : "Play"}
+        </button>
+        <span>
+          {seconds(time)} s{selectionPlayback ? " · Original selection" : ""}
+        </span>
+      </div>
+      <audio
+        ref={player}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onTimeUpdate={(event) => {
+          const audio = event.currentTarget;
+          if (
+            selectionEnd.current !== undefined &&
+            audio.currentTime >= selectionEnd.current
+          )
+            audio.pause();
+          setTime(audio.currentTime);
+        }}
+      />
+      {wave && (
         <>
-          <audio
-            ref={player}
-            controls
-            src={source}
-            aria-label={label}
-            onTimeUpdate={(event) => setTime(event.currentTarget.currentTime)}
-          />
-          {error && <p role="status">{error}</p>}
-          {wave && (
+          <div ref={plot} className={styles.plotArea}>
             <svg
-              aria-label={`${label} waveform`}
               role="img"
+              aria-label="Reference audio waveform"
               className={styles.plot}
               viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
               preserveAspectRatio="none"
               onPointerDown={(event) => {
-                if (!editing) return;
-                anchor.current = eventTime(event);
+                anchor.current = timeAt(event);
+                setSelection(undefined);
                 event.currentTarget.setPointerCapture(event.pointerId);
-                select(anchor.current);
               }}
-              onPointerMove={(event) => select(eventTime(event))}
+              onPointerMove={(event) => {
+                if (anchor.current === undefined) return;
+                const at = timeAt(event);
+                setSelection({
+                  start: Math.min(at, anchor.current),
+                  end: Math.max(at, anchor.current),
+                });
+              }}
+              onPointerUp={() => {
+                anchor.current = undefined;
+              }}
               onPointerCancel={() => {
                 anchor.current = undefined;
-              }}
-              onPointerUp={(event) => {
-                if (!editing || anchor.current === undefined) return;
-                const point = eventTime(event);
-                select(point);
-                if (
-                  Math.abs(point - anchor.current) < duration / WIDTH &&
-                  player.current
-                ) {
-                  player.current.currentTime = point;
-                }
-                anchor.current = undefined;
+                setSelection(undefined);
               }}
             >
+              <defs>
+                <pattern
+                  id={hatch}
+                  width="8"
+                  height="8"
+                  patternUnits="userSpaceOnUse"
+                  patternTransform="rotate(40)"
+                >
+                  <rect width="8" height="8" fill="#fbeae4" />
+                  <path d="M0 0V8" stroke="#a84732" strokeWidth="3" />
+                </pattern>
+              </defs>
               <path d={wave.path} stroke="#216b4c" />
-              {[
-                { start: 0, end: recipe.start },
-                { start: recipe.end ?? duration, end: duration },
-                ...recipe.cuts,
-              ].map((range, index) => (
+              <rect
+                width={x(drag?.edge === "start" ? drag.at : recipe.start)}
+                height={HEIGHT}
+                fill="#25382f"
+                opacity=".25"
+              />
+              <rect
+                x={x(drag?.edge === "end" ? drag.at : (recipe.end ?? duration))}
+                width={WIDTH}
+                height={HEIGHT}
+                fill="#25382f"
+                opacity=".25"
+              />
+              {ranges.removed.map((cut) => (
                 <rect
-                  key={index}
-                  x={position(range.start)}
-                  y="0"
-                  width={Math.max(0, position(range.end - range.start))}
+                  key={cut.start}
+                  x={x(cut.start)}
+                  width={x(cut.end - cut.start)}
                   height={HEIGHT}
-                  fill="#d97a69"
-                  opacity=".4"
+                  fill={`url(#${hatch})`}
                 />
               ))}
-              {editing && selected && (
+              {selection && (
                 <rect
-                  x={position(left)}
-                  y="0"
-                  width={position(right - left)}
+                  x={x(selection.start)}
+                  width={x(selection.end - selection.start)}
                   height={HEIGHT}
-                  fill="#4b94d3"
-                  opacity=".35"
+                  fill="#3277b7"
+                  opacity=".45"
                 />
               )}
-              <line
-                x1={position(time)}
-                x2={position(time)}
-                y1="0"
-                y2={HEIGHT}
-                stroke="#152d23"
-              />
             </svg>
-          )}
-        </>
-      )}
-      {editing && (
-        <>
+            {handle("start")}
+            {handle("end")}
+          </div>
           <p className={styles.hint}>
-            Drag to select a range, or enter its start and end times below.
+            Drag the ends to trim. To remove a section in the middle, drag
+            across it, then choose Remove selection.
           </p>
           <div className={styles.row}>
-            <label>
-              Selection start (s)
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={start}
-                onChange={(event) => setStart(event.target.value)}
-              />
-            </label>
-            <label>
-              Selection end (s)
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={end}
-                onChange={(event) => setEnd(event.target.value)}
-              />
-            </label>
-          </div>
-          <div className={styles.row}>
             <button
               type="button"
-              disabled={start === "" || left < 0}
-              onClick={trimLeft}
+              disabled={ready || !selection || selection.start >= selection.end}
+              onClick={() => void play(selection)}
             >
-              Trim left
+              Play selection
             </button>
             <button
               type="button"
-              disabled={end === "" || right <= 0}
-              onClick={trimRight}
+              disabled={!selection || selection.start >= selection.end}
+              onClick={removeSelection}
             >
-              Trim right
+              Remove selection
             </button>
-            <button
-              type="button"
-              disabled={!selected}
-              onClick={() =>
-                onChange({
-                  ...recipe,
-                  cuts: [...recipe.cuts, { start: left, end: right }],
-                })
-              }
-            >
-              Cut selection
+            <button type="button" disabled={!history.length} onClick={undo}>
+              Undo
             </button>
           </div>
-          <div className={styles.row}>
-            <label>
-              Gain (dB)
-              <input
-                type="number"
-                min="-60"
-                max="24"
-                step="0.1"
-                value={recipe.gain_db}
-                onChange={(event) =>
-                  onChange({ ...recipe, gain_db: Number(event.target.value) })
-                }
-              />
-            </label>
-            <button
-              type="button"
-              onClick={() =>
-                onChange({ start: 0, end: null, cuts: [], gain_db: 0 })
-              }
-            >
-              Reset edits
-            </button>
-          </div>
-          <dl className={styles.summary}>
-            <div>
-              <dt>Keep range</dt>
-              <dd>
-                {seconds(recipe.start)} –{" "}
-                {recipe.end === null && !duration ? "end" : seconds(keptEnd)}
-              </dd>
-            </div>
-            {estimated !== undefined && (
-              <div>
-                <dt>Est. duration</dt>
-                <dd>{seconds(estimated)}</dd>
-              </div>
-            )}
-            <div>
-              <dt>Gain</dt>
-              <dd>
-                {recipe.gain_db > 0 ? "+" : ""}
-                {recipe.gain_db} dB
-              </dd>
-            </div>
-          </dl>
+          <p className={styles.hint}>
+            {seconds(ranges.duration)} s after edits · {seconds(duration)} s
+            original
+          </p>
+          <p role="status" className={styles.hint}>
+            {announcement}
+          </p>
           {!!recipe.cuts.length && (
-            <ul className={styles.cuts} aria-label="Cuts">
-              {recipe.cuts.map((cut, index) => {
-                const range = `${seconds(cut.start)} – ${seconds(cut.end)}`;
-                return (
-                  <li key={index}>
-                    <button
-                      type="button"
-                      className={styles.cut}
-                      aria-label={`Remove cut ${range}`}
-                      onClick={() =>
-                        onChange({
-                          ...recipe,
-                          cuts: recipe.cuts.filter((_, i) => i !== index),
-                        })
-                      }
-                    >
-                      {range} <span aria-hidden="true">×</span>
-                    </button>
-                  </li>
-                );
-              })}
+            <ul className={styles.cuts} aria-label="Removed sections">
+              {recipe.cuts.map((cut) => (
+                <li key={cut.start}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      commit({
+                        ...recipe,
+                        cuts: recipe.cuts.filter((item) => item !== cut),
+                      })
+                    }
+                  >
+                    Restore {seconds(cut.start)} to {seconds(cut.end)} s
+                  </button>
+                </li>
+              ))}
             </ul>
           )}
+          <details className={styles.precise}>
+            <summary>Set exact times</summary>
+            <div className={styles.row}>
+              {(["start", "end"] as const).map((edge) => {
+                const value =
+                  edge === "start" ? recipe.start : (recipe.end ?? duration);
+                return (
+                  <label key={edge}>
+                    Trim {edge} (s)
+                    <input
+                      key={value}
+                      defaultValue={Number(value.toFixed(6))}
+                      type="number"
+                      min="0"
+                      max={duration}
+                      step="any"
+                      onBlur={(event) => {
+                        const next = event.currentTarget.valueAsNumber;
+                        if (
+                          Math.abs(next - value) > 0.5 / rate ||
+                          !Number.isFinite(next)
+                        )
+                          trim(edge, next);
+                        event.currentTarget.value = String(
+                          Number(value.toFixed(6)),
+                        );
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          event.currentTarget.blur();
+                        }
+                      }}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+            <div className={styles.row}>
+              {(["start", "end"] as const).map((edge) => (
+                <label key={edge}>
+                  Selection {edge} (s)
+                  <input
+                    type="number"
+                    min="0"
+                    max={duration}
+                    step="any"
+                    value={selection?.[edge] ?? ""}
+                    onChange={(event) => {
+                      const at = event.currentTarget.valueAsNumber;
+                      setSelection(
+                        Number.isFinite(at)
+                          ? {
+                              start: selection?.start ?? 0,
+                              end: selection?.end ?? duration,
+                              [edge]:
+                                Math.round(
+                                  Math.max(0, Math.min(duration, at)) * rate,
+                                ) / rate,
+                            }
+                          : undefined,
+                      );
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+          </details>
+          <label className={styles.gain}>
+            Clip volume (dB){" "}
+            <output aria-hidden="true">
+              {recipe.gain_db > 0 ? "+" : ""}
+              {recipe.gain_db} dB
+            </output>
+            <input
+              type="range"
+              aria-label="Clip volume (dB)"
+              min="-12"
+              max="12"
+              step="0.1"
+              value={Math.max(-12, Math.min(12, recipe.gain_db))}
+              onPointerDown={() => {
+                gainBefore.current = recipe;
+              }}
+              onPointerUp={finishGain}
+              onPointerCancel={finishGain}
+              onBlur={finishGain}
+              onChange={(event) =>
+                commit(
+                  { ...recipe, gain_db: event.currentTarget.valueAsNumber },
+                  !gainBefore.current,
+                )
+              }
+            />
+          </label>
+          {(recipe.gain_db < -12 || recipe.gain_db > 12) && (
+            <p className={styles.hint}>
+              Saved volume is outside the slider range and stays unchanged until
+              you move the slider.
+            </p>
+          )}
+          {clipping && (
+            <p role="alert" className={styles.warning}>
+              Volume is too high and will distort. Lower it to save.
+            </p>
+          )}
+          <button
+            type="button"
+            disabled={JSON.stringify(savedRecipe) === JSON.stringify(recipe)}
+            onClick={() => commit(savedRecipe)}
+          >
+            Revert to saved
+          </button>
         </>
       )}
-    </div>
+      {feedback && (
+        <p role="alert" className={styles.warning}>
+          {feedback}
+        </p>
+      )}
+    </section>
   );
 }

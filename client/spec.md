@@ -49,7 +49,7 @@ capabilities request fails.
 | `VideoPlayer` | Streams video + styled subtitles; saves words as Anki cards | `GET /api/video/stream/{src}`, `POST /api/video/subtitles/{src}`, `GET /api/anki/configs/{id}`, `POST /api/anki/decks/{id}/cards` |
 | `AnkiCard` | Anki deck/model browser and config editor | `GET/POST /api/anki/*` |
 | `Chat` | LLM conversation UI | `POST /api/llm/generate` |
-| `TTS` | Clone from a voice profile and mood or design a voice via prompts; play and download generated clips. The edit and add icons beside the Voice profile selector open a dialog for the selected mood or a new voice profile. Close with Escape or the close button to return focus to the trigger. In the dialog, edit the transcript and reference audio, trim or cut waveform ranges, adjust gain, review the edit summary, and preview before saving. | `/api/speech/{languages,profiles,generate}` |
+| `TTS` | Clone from a voice profile and mood or design a voice via prompts; play and download generated clips. The edit and add icons open a dialog to upload, edit, listen, transcribe, and save a mood in one pass. Drag or keyboard-adjust trim handles, select and remove a middle section, restore cuts, or adjust volume. The single player switches between Original and Edited and renders edits on Play. Undo and Revert to saved affect audio; closing or switching a dirty mood asks before discarding. | `/api/speech/{languages,profiles,generate}` |
 
 ## API Layer (`src/api/`)
 - `src/api/client.ts` provides the shared axios instance (`httpClient`),

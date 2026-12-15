@@ -1,6 +1,5 @@
 import io
 import json
-import wave
 
 import numpy as np
 import soundfile as sf
@@ -9,20 +8,31 @@ from app.service.speech import tts_service
 from app.service.speech.voice_profile_repository import VoiceProfileRepository
 
 
-def wav():
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as out:
-        out.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
-        out.writeframes(np.full(8000, 8192, dtype="<i2").tobytes())
-    return buf.getvalue()
-
-
-def test_upload_edit_and_clone(client, monkeypatch, tmp_path):
-    monkeypatch.setattr(tts_service.tts_config, "voices_dir", tmp_path)
-    monkeypatch.setattr(
-        tts_service.tts_config, "legacy_dataset", tmp_path / "absent.jsonl"
+def test_draft_preview_matches_created_mood(client, voice_store, wav):
+    url = "/api/speech/profiles"
+    files = {"wav": ("source.wav", wav(), "audio/wav")}
+    recipe = '{"start":0.25,"end":0.75,"cuts":[{"start":0.1,"end":0.35},{"start":0.9,"end":1}]}'
+    preview = client.post(f"{url}/preview", data={"recipe": recipe}, files=files)
+    assert preview.status_code == 200, preview.text
+    assert client.get(url).json() == []
+    form = {"mood": "Calm", "transcript": "Hello", "recipe": recipe}
+    created = client.post(url, data={"name": "Yui", **form}, files=files)
+    assert created.status_code == 201, created.text
+    profile = created.json()
+    added = client.post(
+        f"{url}/{profile['id']}/moods", data={**form, "mood": "Happy"}, files=files
     )
-    monkeypatch.setattr(tts_service.tts_config, "reference_root", None)
+    assert added.status_code == 201, added.text
+    for mood in added.json()["moods"]:
+        assert mood["recipe"]["cuts"] == json.loads(recipe)["cuts"]
+        assert (
+            client.get(f"{url}/{profile['id']}/moods/{mood['id']}/audio").content
+            == preview.content
+        )
+    assert len(sf.read(io.BytesIO(preview.content))[0]) == 3200
+
+
+def test_upload_edit_and_clone(client, monkeypatch, tmp_path, voice_store, wav):
     monkeypatch.setattr(tts_service, "OUTPUT_DIR", tmp_path)
     sent = []
     monkeypatch.setattr(
@@ -36,7 +46,7 @@ def test_upload_edit_and_clone(client, monkeypatch, tmp_path):
     )
     assert result.status_code == 201, result.text
     profile = result.json()
-    directory = tmp_path / profile["id"] / profile["moods"][0]["id"]
+    directory = voice_store / profile["id"] / profile["moods"][0]["id"]
     assert (directory / "original.wav").read_bytes() == wav()
     assert (directory / "reference.wav").read_bytes() == wav()
     path = f"{url}/{profile['id']}/moods/{profile['moods'][0]['id']}"
@@ -80,11 +90,8 @@ def test_upload_edit_and_clone(client, monkeypatch, tmp_path):
         assert rendered_file.read() == preview.content
 
 
-def test_replacement_is_decoded_once_per_request(client, monkeypatch, tmp_path):
-    monkeypatch.setattr(tts_service.tts_config, "voices_dir", tmp_path)
-    monkeypatch.setattr(
-        tts_service.tts_config, "legacy_dataset", tmp_path / "absent.jsonl"
-    )
+def test_replacement_is_decoded_once_per_request(client, monkeypatch, voice_store, wav):
+    files = {"wav": ("source.wav", wav(), "audio/wav")}
     original_sound_file = sf.SoundFile
     decodes = []
 
@@ -95,7 +102,6 @@ def test_replacement_is_decoded_once_per_request(client, monkeypatch, tmp_path):
 
     monkeypatch.setattr(sf, "SoundFile", counted_sound_file)
     url = "/api/speech/profiles"
-    files = {"wav": ("source.wav", wav(), "audio/wav")}
     form = {"mood": "Calm", "transcript": "words"}
     created = client.post(url, data={"name": "Yui", **form}, files=files)
     assert created.status_code == 201
@@ -114,13 +120,9 @@ def test_replacement_is_decoded_once_per_request(client, monkeypatch, tmp_path):
     assert client.get(f"{path}/audio").content == preview.content
 
 
-def test_legacy_sample_is_editable_without_overwriting_the_dataset(
-    client, monkeypatch, tmp_path
+def test_legacy_mood_is_editable_without_overwriting_the_dataset(
+    client, tmp_path, voice_store, wav
 ):
-    monkeypatch.setattr(tts_service.tts_config, "voices_dir", tmp_path / "voices")
-    monkeypatch.setattr(
-        tts_service.tts_config, "legacy_dataset", tmp_path / "train.jsonl"
-    )
     entry = {"name": "Ken", "label": "Happy", "text": "こんにちは", "audio": "ken.wav"}
     source = tmp_path / "ken.wav"
     source.write_bytes(wav())
@@ -128,7 +130,7 @@ def test_legacy_sample_is_editable_without_overwriting_the_dataset(
     index.write_text(json.dumps(entry) + "\n")
     repo = VoiceProfileRepository.configured()
     repo.initialize()
-    manifest = tmp_path / "voices" / "voices.json"
+    manifest = voice_store / "voices.json"
     initial = manifest.read_bytes()
     assert json.loads(initial)[0]["name"] == "Ken"
     repo.initialize()
@@ -149,13 +151,9 @@ def test_legacy_sample_is_editable_without_overwriting_the_dataset(
     assert json.loads(index.read_text()) == entry
 
 
-def test_new_profiles_require_real_wav(client, monkeypatch, tmp_path):
-    monkeypatch.setattr(tts_service.tts_config, "voices_dir", tmp_path)
-    monkeypatch.setattr(
-        tts_service.tts_config, "legacy_dataset", tmp_path / "absent.jsonl"
-    )
+def test_new_profiles_require_real_wav(client, voice_store):
     VoiceProfileRepository.configured().initialize()
-    assert json.loads((tmp_path / "voices.json").read_text()) == []
+    assert json.loads((voice_store / "voices.json").read_text()) == []
     data = {"name": "Yui", "mood": "Calm", "transcript": "hello"}
     assert client.post("/api/speech/profiles", data=data).status_code == 422
     invalid = client.post(
@@ -163,3 +161,29 @@ def test_new_profiles_require_real_wav(client, monkeypatch, tmp_path):
     )
     assert invalid.status_code == 400
     assert client.get("/api/speech/profiles").json() == []
+
+
+def test_list_voice_profiles_returns_migrated_moods(client, voice_store, wav):
+    entries = [
+        {"name": "Yui", "label": "happy", "audio": "yui_happy.wav"},
+        {"name": "Yui", "label": "calm", "audio": "yui_calm.wav"},
+        {"name": "Ken", "label": "calm", "audio": "ken_calm.wav"},
+    ]
+    root = voice_store.parent
+    (root / "train.jsonl").write_text(
+        "\n".join(json.dumps(entry) for entry in entries) + "\n"
+    )
+    for entry in entries:
+        (root / entry["audio"]).write_bytes(wav([0.0]))
+    response = client.get("/api/speech/profiles")
+    assert response.status_code == 200
+    assert {
+        profile["name"]: sorted(mood["mood"] for mood in profile["moods"])
+        for profile in response.json()
+    } == {"Ken": ["calm"], "Yui": ["calm", "happy"]}
+
+
+def test_voice_profiles_without_legacy_entries_is_empty(client, voice_store):
+    response = client.get("/api/speech/profiles")
+    assert response.status_code == 200
+    assert response.json() == []

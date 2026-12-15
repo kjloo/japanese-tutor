@@ -177,6 +177,15 @@
   background: #14332270;
 }
 
+@media (max-width: 28rem) {
+  .voiceDialog {
+    scroll-padding: 7rem 0 4.5rem;
+  }
+  html:has(.voiceDialog[open]) {
+    overflow: hidden;
+  }
+}
+
 .voiceDialogHeader {
   position: sticky;
   top: 0;

@@ -4,7 +4,7 @@ from pathlib import Path
 from threading import RLock
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import BaseModel, Field
 
 from app.module.logging_module import logger
 from app.module.tts_module import tts_config
@@ -34,9 +34,7 @@ class StoredMood(VoiceMood):
 
 
 class StoredProfile(VoiceProfile):
-    moods: list[StoredMood] = Field(
-        default_factory=list, validation_alias=AliasChoices("moods", "samples")
-    )
+    moods: list[StoredMood] = Field(default_factory=list)
 
 
 class ProfileNotFound(LookupError):
@@ -169,17 +167,25 @@ class VoiceProfileRepository:
     def list(self) -> list[StoredProfile]:
         return sorted(self._read_manifest().values(), key=lambda p: p.name)
 
-    def get(self, profile_id: str) -> StoredProfile:
-        profile = self._read_manifest().get(profile_id)
+    @staticmethod
+    def _profile(profiles: dict[str, StoredProfile], profile_id: str) -> StoredProfile:
+        profile = profiles.get(profile_id)
         if profile is None:
             raise ProfileNotFound("Voice profile not found.")
         return profile
 
-    def get_mood(self, profile_id: str, mood_id: str) -> StoredMood:
-        for voice_mood in self.get(profile_id).moods:
+    def get(self, profile_id: str) -> StoredProfile:
+        return self._profile(self._read_manifest(), profile_id)
+
+    @staticmethod
+    def _find_mood(profile: StoredProfile, mood_id: str) -> StoredMood:
+        for voice_mood in profile.moods:
             if voice_mood.id == mood_id:
                 return voice_mood
         raise ProfileNotFound("Voice mood not found.")
+
+    def get_mood(self, profile_id: str, mood_id: str) -> StoredMood:
+        return self._find_mood(self.get(profile_id), mood_id)
 
     def audio_path(self, voice_mood: StoredMood, original: bool = False) -> Path:
         try:
@@ -230,9 +236,7 @@ class VoiceProfileRepository:
     def rename(self, profile_id: str, name: str) -> VoiceProfile:
         with self._lock:
             profiles = self._read_manifest()
-            profile = profiles.get(profile_id)
-            if profile is None:
-                raise ProfileNotFound("Voice profile not found.")
+            profile = self._profile(profiles, profile_id)
             profile.name = self._unique_name(name, profile.id, profiles)
             self._write_manifest(profiles)
             return profile
@@ -257,19 +261,8 @@ class VoiceProfileRepository:
                     name=self._unique_name(name or "", identifier, profiles),
                 )
             else:
-                profile = profiles.get(profile_id)
-                if profile is None:
-                    raise ProfileNotFound("Voice profile not found.")
-            current = next(
-                (
-                    voice_mood
-                    for voice_mood in profile.moods
-                    if voice_mood.id == mood_id
-                ),
-                None,
-            )
-            if mood_id is not None and current is None:
-                raise ProfileNotFound("Voice mood not found.")
+                profile = self._profile(profiles, profile_id)
+            current = self._find_mood(profile, mood_id) if mood_id is not None else None
             mood = self._required(mood, "Mood", 100)
             transcript = self._required(transcript, "Reference transcript", 10000)
             if any(

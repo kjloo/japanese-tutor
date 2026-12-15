@@ -172,16 +172,18 @@ sidecar when TTS routes are enabled.
 | Method and relative path | Behavior |
 | --- | --- |
 | `GET /` | List voice profiles |
-| `POST /` | Create a voice profile and first mood with multipart `name`, `mood`, `transcript`, and `wav` |
+| `POST /` | Create a voice profile and first mood with multipart `name`, `mood`, `transcript`, `wav`, and optional JSON-string `recipe` |
+| `POST /preview` | Render a draft reference WAV from multipart `wav` and JSON-string `recipe`, without saving |
 | `GET /{profile_id}` | Read a voice profile and its moods |
 | `PUT /{profile_id}` | Rename a profile with JSON `{"name": "..."}` |
-| `POST /{profile_id}/moods` | Add a mood with multipart `mood`, `transcript`, and `wav` |
+| `POST /{profile_id}/moods` | Add a mood with multipart `mood`, `transcript`, `wav`, and optional JSON-string `recipe` |
 | `PUT /{profile_id}/moods/{mood_id}` | Update the multipart `mood`, `transcript`, optional replacement `wav`, and optional JSON-string `recipe` |
 | `GET /{profile_id}/moods/{mood_id}/audio` | Play the saved reference audio; use `?original=true` for the original WAV |
 | `POST /{profile_id}/moods/{mood_id}/preview` | Return a rendered WAV for the multipart `recipe` and optional replacement `wav`, without saving |
 
 Recipes specify `start` and optional `end` in seconds, a list of interior
-`cuts` with start/end times in the original WAV, and `gain_db`. Edits
+`cuts` with start/end times in the original WAV, and `gain_db`. Cuts apply
+only where they intersect the kept trim range, but retain their original times. Edits
 preserve the source, sample rate and channel count, and reject gain that
 would clip. The clone endpoint uses the saved WAV and reference transcript.
 The local API stores `voices.json` and per-mood `original.wav` and

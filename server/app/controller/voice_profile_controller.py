@@ -63,15 +63,38 @@ def list_profiles():
 
 
 @profile_routes.post("", status_code=201, response_model=VoiceProfile)
-def create_profile(name: FormText, mood: FormText, transcript: FormText, wav: WavFile):
+def create_profile(
+    name: FormText,
+    mood: FormText,
+    transcript: FormText,
+    wav: WavFile,
+    recipe: Annotated[str | None, Form()] = None,
+):
     with profile_repository() as repo:
+        audio = AudioForm.parse(wav, recipe)
         return repo.save_mood(
             None,
             None,
             name=name,
             mood=mood,
             transcript=transcript,
-            upload=AudioForm.parse(wav).upload,
+            upload=audio.upload,
+            recipe=audio.recipe,
+        )
+
+
+def audio_response(reference: bytes | Path):
+    if isinstance(reference, Path):
+        return FileResponse(reference, media_type="audio/wav")
+    return Response(reference, media_type="audio/wav")
+
+
+@profile_routes.post("/preview")
+def preview_draft(recipe: FormText, wav: WavFile):
+    with profile_repository() as repo:
+        audio = AudioForm.parse(wav, recipe)
+        return audio_response(
+            repo.prepare_audio(None, audio.recipe or AudioRecipe(), audio.upload)
         )
 
 
@@ -90,14 +113,22 @@ def rename_profile(profile_id: str, payload: ProfileName):
 @profile_routes.post(
     "/{profile_id}/moods", status_code=201, response_model=VoiceProfile
 )
-def create_mood(profile_id: str, mood: FormText, transcript: FormText, wav: WavFile):
+def create_mood(
+    profile_id: str,
+    mood: FormText,
+    transcript: FormText,
+    wav: WavFile,
+    recipe: Annotated[str | None, Form()] = None,
+):
     with profile_repository() as repo:
+        audio = AudioForm.parse(wav, recipe)
         return repo.save_mood(
             profile_id,
             None,
             mood=mood,
             transcript=transcript,
-            upload=AudioForm.parse(wav).upload,
+            upload=audio.upload,
+            recipe=audio.recipe,
         )
 
 
@@ -146,6 +177,4 @@ def preview_mood(
         reference = repo.prepare_audio(
             voice_mood, audio.recipe or AudioRecipe(), audio.upload
         )
-        if isinstance(reference, Path):
-            return FileResponse(reference, media_type="audio/wav")
-        return Response(reference, media_type="audio/wav")
+        return audio_response(reference)

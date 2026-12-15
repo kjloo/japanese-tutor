@@ -6,15 +6,35 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useEffect } from "react";
 import * as api from "../../../api/speech";
 import VoiceProfileEditor from "../VoiceProfileEditor";
 
-vi.mock("../../../api/speech");
-vi.mock("../WaveformEditor", () => ({ default: () => <div>Waveform</div> }));
+vi.mock("../../../api/speech", async (importOriginal) => ({
+  ...(await importOriginal<typeof api>()),
+  saveVoiceProfile: vi.fn(),
+  voiceMoodAudio: vi.fn(() => "/mood.wav"),
+}));
+vi.mock("../WaveformEditor", () => ({
+  default: function MockWaveform({
+    onValid,
+  }: {
+    onValid: (value: boolean) => void;
+  }) {
+    useEffect(() => onValid(true), [onValid]);
+    return <div>Waveform</div>;
+  },
+}));
 
 describe("VoiceProfileEditor", () => {
   beforeEach(() => {
-    vi.resetAllMocks();
+    vi.clearAllMocks();
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
     vi.stubGlobal(
       "URL",
       Object.assign(class extends URL {}, {
@@ -51,10 +71,22 @@ describe("VoiceProfileEditor", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("Transcript")).toHaveValue("Happy words"),
     );
-    expect(screen.getByLabelText("Saved mood")).toHaveValue("happy");
+    expect(screen.getByLabelText("Moods")).toHaveValue("happy");
+    fireEvent.change(screen.getByLabelText("Transcript"), {
+      target: { value: "Edited words" },
+    });
+    fireEvent.change(screen.getByLabelText("Moods"), {
+      target: { value: "calm" },
+    });
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
+      "Discard unsaved changes to Happy?",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.getByLabelText("Transcript")).toHaveValue("Edited words");
     fireEvent.click(screen.getByRole("button", { name: "Add voice profile" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(screen.getByLabelText("Profile name")).toHaveValue("");
-    expect(screen.queryByLabelText("Saved mood")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Moods")).not.toBeInTheDocument();
   });
 
   it("creates a voice profile with its first WAV, transcript and mood", async () => {
@@ -73,23 +105,24 @@ describe("VoiceProfileEditor", () => {
     });
     render(<VoiceProfileEditor profiles={[]} onSaved={onSaved} />);
     const save = await screen.findByRole("button", {
-      name: "Save voice profile",
+      name: "Create voice profile",
     });
-    await waitFor(() => expect(save).toBeEnabled());
+    expect(save).toBeDisabled();
     expect(screen.getByText(/No voice profiles yet/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Profile name"), {
       target: { value: "Yui" },
     });
-    fireEvent.change(screen.getByLabelText("Mood"), {
+    fireEvent.change(screen.getByLabelText("Mood name"), {
       target: { value: "Calm" },
     });
     fireEvent.change(screen.getByLabelText("Transcript"), {
       target: { value: "こんにちは" },
     });
     const wav = new File(["wav"], "voice.wav", { type: "audio/wav" });
-    fireEvent.change(screen.getByLabelText("Reference audio (WAV)"), {
+    fireEvent.change(screen.getByLabelText("Upload WAV"), {
       target: { files: [wav] },
     });
+    await waitFor(() => expect(save).toBeEnabled());
     fireEvent.submit(save.closest("form")!);
     await waitFor(() =>
       expect(onSaved).toHaveBeenCalledWith(

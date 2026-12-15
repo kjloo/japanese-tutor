@@ -13,15 +13,10 @@ from app.service.speech.voice_audio_editor import (
 RATE = 16000
 
 
-def wav(samples):
-    source = io.BytesIO()
-    sf.write(source, samples, RATE, format="WAV", subtype="PCM_16")
-    source.seek(0)
-    return source
-
-
 @pytest.mark.parametrize("factor", [0.5, 2])
-def test_render_trims_cuts_and_adjusts_gain_without_changing_rate_or_channels(factor):
+def test_render_trims_cuts_and_adjusts_gain_without_changing_rate_or_channels(
+    factor, wav
+):
     frames = np.arange(12) / 64
     stereo = np.column_stack((frames, -frames / 2))
     recipe = AudioRecipe(
@@ -34,7 +29,7 @@ def test_render_trims_cuts_and_adjusts_gain_without_changing_rate_or_channels(fa
         gain_db=20 * np.log10(factor),
     )
 
-    result = VoiceAudioEditor.render(wav(stereo), recipe)
+    result = VoiceAudioEditor.render(io.BytesIO(wav(stereo, RATE)), recipe)
 
     with sf.SoundFile(io.BytesIO(result)) as output:
         assert (output.samplerate, output.channels, output.subtype) == (
@@ -46,9 +41,11 @@ def test_render_trims_cuts_and_adjusts_gain_without_changing_rate_or_channels(fa
         np.testing.assert_allclose(output.read(always_2d=True), expected, atol=1e-8)
 
 
-def test_render_rejects_clipping_in_either_channel():
+def test_render_rejects_clipping_in_either_channel(wav):
     with pytest.raises(ValueError, match="clip"):
-        VoiceAudioEditor.render(wav([[0.25, -0.75]]), AudioRecipe(gain_db=6))
+        VoiceAudioEditor.render(
+            io.BytesIO(wav([[0.25, -0.75]], RATE)), AudioRecipe(gain_db=6)
+        )
 
 
 @pytest.mark.parametrize(
@@ -67,6 +64,6 @@ def test_render_rejects_clipping_in_either_channel():
         ),
     ],
 )
-def test_render_rejects_invalid_edit_ranges(recipe, message):
+def test_render_rejects_invalid_edit_ranges(recipe, message, wav):
     with pytest.raises(ValueError, match=message):
-        VoiceAudioEditor.render(wav([0.25, 0.5]), recipe)
+        VoiceAudioEditor.render(io.BytesIO(wav([0.25, 0.5], RATE)), recipe)

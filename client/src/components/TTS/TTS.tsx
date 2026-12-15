@@ -71,6 +71,7 @@ const TTS: FunctionComponent = () => {
   }>();
   const dialog = useRef<HTMLDialogElement>(null);
   const dialogClose = useRef<HTMLButtonElement>(null);
+  const closeEditorRequest = useRef<(() => void) | null>(null);
   const editorTrigger = useRef<HTMLButtonElement>();
 
   useEffect(() => {
@@ -410,12 +411,17 @@ const TTS: FunctionComponent = () => {
               aria-labelledby="voice-dialog-title"
               onCancel={(event) => {
                 event.preventDefault();
-                closeProfiles();
+                if (closeEditorRequest.current) closeEditorRequest.current();
+                else closeProfiles();
               }}
             >
               <header className={styles.voiceDialogHeader}>
                 <div>
-                  <h2 id="voice-dialog-title">Voice profiles</h2>
+                  <h2 id="voice-dialog-title">
+                    {editorVoice.profileId
+                      ? `Edit ${profiles.find((profile) => profile.id === editorVoice.profileId)?.name ?? "voice profile"}`
+                      : "New voice profile"}
+                  </h2>
                   <p>Manage the recordings and moods used for voice cloning.</p>
                 </div>
                 <button
@@ -423,7 +429,11 @@ const TTS: FunctionComponent = () => {
                   type="button"
                   className={styles.dialogClose}
                   aria-label="Close voice profiles"
-                  onClick={closeProfiles}
+                  onClick={() => {
+                    if (closeEditorRequest.current)
+                      closeEditorRequest.current();
+                    else closeProfiles();
+                  }}
                 >
                   <FontAwesomeIcon icon={faXmark} />
                 </button>
@@ -433,6 +443,8 @@ const TTS: FunctionComponent = () => {
                 initialProfileId={editorVoice.profileId}
                 initialMoodId={editorVoice.moodId}
                 onSaved={updateProfile}
+                closeRequest={closeEditorRequest}
+                onClose={closeProfiles}
               />
             </dialog>
           )}

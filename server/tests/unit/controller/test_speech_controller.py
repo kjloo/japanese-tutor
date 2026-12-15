@@ -60,7 +60,7 @@ def test_generate_speech_generate_requires_instruct(client):
 @pytest.mark.usefixtures("client")
 @patch("app.controller.speech_controller.tts_service.generate_speech")
 def test_generate_speech_bad_reference(mock_generate, client):
-    # Unknown dataset reference surfaces as a 400
+    # Unknown voice profile or mood surfaces as a 400
     mock_generate.side_effect = ValueError("No reference found for name 'X'")
 
     payload = {

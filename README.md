@@ -227,11 +227,11 @@ download on first use. Open **TTS** (`/tts`) and choose a mode:
 
 - **Generate Voice:** Choose a language, describe the voice you want, and
   enter the text. Click **Generate MP3**. No dataset is needed.
-- **Voice Clone:** Select the **Add voice profile** (+) icon, enter a profile name,
-  mood and exact transcript, upload reference audio (WAV), and save. Select an
-  existing voice profile and click the pencil icon to add or edit moods. Select a mood to play its original
-  WAV, trim either end, cut interior regions, or adjust gain. Preview your
-  changes before saving. Update the transcript if you cut spoken words.
+- **Voice Clone:** Select the **Add voice profile** (+) icon, or use the pencil
+  to add or edit a mood for an existing profile. Upload reference audio (WAV),
+  drag the waveform ends to trim, or select and remove a section in the middle.
+  Use **Original** or **Edited** to listen, adjust the clip volume as needed, and
+  enter the transcript of the edited audio before saving.
   You can edit profiles without running the audio sidecar.
 
   Use recordings you have permission to clone. Select the profile, mood and

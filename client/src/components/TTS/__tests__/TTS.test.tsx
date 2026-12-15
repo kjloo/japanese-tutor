@@ -99,7 +99,7 @@ it("opens on the selected voice and mood, then restores focus on close", async (
   trigger.focus();
   fireEvent.click(trigger);
 
-  const dialog = screen.getByRole("dialog", { name: "Voice profiles" });
+  const dialog = screen.getByRole("dialog", { name: "Edit Yui" });
   expect(within(dialog).getByText("yui/Happy")).toBeInTheDocument();
   expect(
     within(dialog).getByRole("button", { name: "Close voice profiles" }),

@@ -87,13 +87,18 @@ class VoiceAudioEditor:
             raise ValueError("Trim boundaries must leave audio within the WAV.")
         spans = []
         cursor = start
+        previous_end = 0
         for cut in sorted(recipe.cuts, key=lambda c: c.start):
             left = round(cut.start * rate)
             right = round(cut.end * rate)
-            if not cursor <= left < right <= end:
+            if not previous_end <= left < right <= len(audio):
                 raise ValueError(
-                    "Cuts must not overlap or extend outside the trimmed audio."
+                    "Cuts must not overlap or extend outside the source audio."
                 )
+            previous_end = right
+            left, right = max(left, start), min(right, end)
+            if left >= right:
+                continue
             spans.append(audio[cursor:left])
             cursor = right
         spans.append(audio[cursor:end])

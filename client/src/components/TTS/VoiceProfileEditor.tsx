@@ -1,6 +1,13 @@
-import { FormEvent, useEffect, useState } from "react";
+import {
+  FormEvent,
+  MutableRefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   AudioRecipe,
+  EMPTY_RECIPE,
   previewVoiceMood,
   renameVoiceProfile,
   saveVoiceProfile,
@@ -10,8 +17,6 @@ import {
 } from "../../api/speech";
 import WaveformEditor from "./WaveformEditor";
 import styles from "./VoiceProfileEditor.module.css";
-
-const emptyRecipe: AudioRecipe = { start: 0, end: null, cuts: [], gain_db: 0 };
 
 function useAudioUrl(audio: Blob | undefined) {
   const [url, setUrl] = useState("");
@@ -32,11 +37,15 @@ export default function VoiceProfileEditor({
   onSaved,
   initialProfileId = "",
   initialMoodId = "",
+  closeRequest,
+  onClose,
 }: {
   profiles: VoiceProfile[];
   onSaved: (profile: VoiceProfile, moodId: string) => void;
   initialProfileId?: string;
   initialMoodId?: string;
+  closeRequest?: MutableRefObject<(() => void) | null>;
+  onClose?: () => void;
 }) {
   const initialProfile = profiles.find((item) => item.id === initialProfileId);
   const initialMood =
@@ -49,31 +58,69 @@ export default function VoiceProfileEditor({
   const [transcript, setTranscript] = useState(initialMood?.transcript ?? "");
   const [wav, setWav] = useState<File>();
   const [recipe, setRecipe] = useState<AudioRecipe>(
-    initialMood?.recipe ?? emptyRecipe,
+    initialMood?.recipe ?? EMPTY_RECIPE,
   );
-  const [preview, setPreview] = useState<Blob>();
+  const [valid, setValid] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+  const confirmation = useRef<HTMLDialogElement>(null);
+  const keepEditing = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [sourceRevision, setSourceRevision] = useState(0);
   const [fileRevision, setFileRevision] = useState(0);
   const uploadUrl = useAudioUrl(wav);
-  const previewUrl = useAudioUrl(preview);
   const profile = profiles.find((item) => item.id === profileId);
+  const saved = profile?.moods.find((item) => item.id === moodId);
+  const savedRecipe = wav ? EMPTY_RECIPE : (saved?.recipe ?? EMPTY_RECIPE);
+  const dirty =
+    !!wav ||
+    mood !== (saved?.mood ?? "") ||
+    transcript !== (saved?.transcript ?? "") ||
+    (!profile && !!name) ||
+    JSON.stringify(recipe) !== JSON.stringify(savedRecipe) ||
+    (renaming && name !== profile?.name);
   const source =
     uploadUrl ||
     (moodId
       ? `${voiceMoodAudio(profileId, moodId)}&revision=${sourceRevision}`
       : "");
 
+  function guard(action: () => void) {
+    if (busy) return;
+    if (dirty) setPendingAction(() => action);
+    else action();
+  }
+
+  useEffect(() => {
+    if (!closeRequest || !onClose) return;
+    closeRequest.current = () => guard(onClose);
+    return () => {
+      closeRequest.current = null;
+    };
+  });
+
+  useEffect(() => {
+    if (!pendingAction) return;
+    if (!confirmation.current?.open) confirmation.current?.showModal();
+    keepEditing.current?.focus();
+  }, [pendingAction]);
+
+  function finishConfirmation(discard: boolean) {
+    confirmation.current?.close();
+    setPendingAction(null);
+    if (discard) pendingAction?.();
+  }
+
   function selectMood(id: string, parent?: VoiceProfile) {
     const voiceMood = parent?.moods.find((item) => item.id === id);
     setMoodId(id);
     setMood(voiceMood?.mood ?? "");
     setTranscript(voiceMood?.transcript ?? "");
-    setRecipe(voiceMood?.recipe ?? emptyRecipe);
+    setRecipe(voiceMood?.recipe ?? EMPTY_RECIPE);
     setWav(undefined);
-    setPreview(undefined);
+    setValid(false);
     setError("");
     setNotice("");
     setFileRevision((value) => value + 1);
@@ -83,6 +130,7 @@ export default function VoiceProfileEditor({
     const next = profiles.find((item) => item.id === id);
     setProfileId(id);
     setName(next?.name ?? "");
+    setRenaming(false);
     selectMood(next?.moods[0]?.id ?? "", next);
   }
 
@@ -91,7 +139,9 @@ export default function VoiceProfileEditor({
     setName(next.name);
     selectMood(selected, next);
     setSourceRevision((value) => value + 1);
-    setNotice("Voice profile saved.");
+    setNotice(
+      `${next.moods.find((item) => item.id === selected)?.mood ?? mood.trim()} saved`,
+    );
     onSaved(next, selected);
   }
 
@@ -112,17 +162,18 @@ export default function VoiceProfileEditor({
     }
   }
 
-  function audioForm() {
+  function audioForm(value: AudioRecipe) {
     const form = new FormData();
     if (wav) form.set("wav", wav);
-    if (moodId) form.set("recipe", JSON.stringify(recipe));
+    form.set("recipe", JSON.stringify(value));
     return form;
   }
 
   function save(event: FormEvent) {
     event.preventDefault();
+    if (!valid) return;
     void run(async () => {
-      const form = audioForm();
+      const form = audioForm(recipe);
       form.set("mood", mood.trim());
       form.set("transcript", transcript.trim());
       if (!profileId) form.set("name", name.trim());
@@ -147,7 +198,7 @@ export default function VoiceProfileEditor({
       )}
       <form onSubmit={save}>
         <fieldset disabled={busy}>
-          <div className={styles.columns}>
+          <div className={profile ? styles.columns : styles.singleColumn}>
             <section
               className={styles.section}
               aria-labelledby="profile-details"
@@ -159,7 +210,10 @@ export default function VoiceProfileEditor({
                     Voice profile
                     <select
                       value={profileId}
-                      onChange={(event) => selectProfile(event.target.value)}
+                      onChange={(event) => {
+                        const id = event.target.value;
+                        guard(() => selectProfile(id));
+                      }}
                     >
                       <option value="" disabled>
                         New voice profile
@@ -175,61 +229,91 @@ export default function VoiceProfileEditor({
                     <button
                       type="button"
                       className={styles.secondary}
-                      onClick={() => selectProfile("")}
+                      onClick={() => guard(() => selectProfile(""))}
                     >
                       Add voice profile
                     </button>
                   )}
                 </div>
               )}
-              <div className={styles.row}>
-                <label>
-                  Profile name
-                  <input
-                    required
-                    maxLength={100}
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                  />
-                </label>
-                {profile && (
+              {(!profile || renaming) && (
+                <div className={styles.row}>
+                  <label>
+                    Profile name
+                    <input
+                      required={!profile}
+                      maxLength={100}
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                    />
+                  </label>
+                  {profile && (
+                    <button
+                      type="button"
+                      className={styles.secondary}
+                      disabled={!name.trim() || name.trim() === profile.name}
+                      onClick={() =>
+                        void run(async () => {
+                          const next = await renameVoiceProfile(
+                            profileId,
+                            name.trim(),
+                          );
+                          setName(next.name);
+                          setRenaming(false);
+                          onSaved(next, moodId);
+                        })
+                      }
+                    >
+                      Save profile name
+                    </button>
+                  )}
+                </div>
+              )}
+              {profile && !renaming && (
+                <button
+                  type="button"
+                  className={styles.secondary}
+                  onClick={() => {
+                    setName(profile.name);
+                    setRenaming(true);
+                  }}
+                >
+                  Rename profile
+                </button>
+              )}
+              {profile && (
+                <div className={styles.row}>
+                  <label>
+                    Moods
+                    <select
+                      value={moodId}
+                      onChange={(event) => {
+                        const id = event.target.value;
+                        guard(() => selectMood(id, profile));
+                      }}
+                    >
+                      <option value="" disabled>
+                        New mood
+                      </option>
+                      {profile.moods.map((voiceMood) => (
+                        <option key={voiceMood.id} value={voiceMood.id}>
+                          {voiceMood.mood}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <button
                     type="button"
                     className={styles.secondary}
-                    disabled={!name.trim() || name.trim() === profile.name}
-                    onClick={() =>
-                      void run(async () =>
-                        saveResult(
-                          await renameVoiceProfile(profileId, name.trim()),
-                          moodId,
-                        ),
-                      )
-                    }
+                    disabled={!moodId}
+                    onClick={() => guard(() => selectMood("", profile))}
                   >
-                    Rename profile
+                    Add mood
                   </button>
-                )}
-              </div>
-              {profile && (
-                <label>
-                  Saved mood
-                  <select
-                    value={moodId}
-                    onChange={(event) =>
-                      selectMood(event.target.value, profile)
-                    }
-                  >
-                    <option value="">Add a mood</option>
-                    {profile.moods.map((voiceMood) => (
-                      <option key={voiceMood.id} value={voiceMood.id}>
-                        {voiceMood.mood}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                </div>
               )}
               <label>
-                Mood
+                Mood name
                 <input
                   required
                   maxLength={100}
@@ -240,12 +324,16 @@ export default function VoiceProfileEditor({
               <label>
                 Transcript
                 <textarea
+                  aria-describedby="transcript-tip"
                   required
                   maxLength={10000}
                   value={transcript}
                   onChange={(event) => setTranscript(event.target.value)}
                 />
               </label>
+              <p id="transcript-tip" className={styles.hint}>
+                Type the words heard in the edited clip.
+              </p>
             </section>
             <section
               className={styles.section}
@@ -253,7 +341,7 @@ export default function VoiceProfileEditor({
             >
               <h3 id="reference-audio">Reference audio</h3>
               <label>
-                Reference audio (WAV)
+                {moodId ? "Replace WAV" : "Upload WAV"}
                 <input
                   type="file"
                   key={fileRevision}
@@ -263,12 +351,10 @@ export default function VoiceProfileEditor({
                     setWav(event.target.files?.[0]);
                     setRecipe(
                       event.target.files?.length
-                        ? emptyRecipe
-                        : (profile?.moods.find(
-                            (voiceMood) => voiceMood.id === moodId,
-                          )?.recipe ?? emptyRecipe),
+                        ? EMPTY_RECIPE
+                        : (saved?.recipe ?? EMPTY_RECIPE),
                     );
-                    setPreview(undefined);
+                    setValid(false);
                   }}
                 />
               </label>
@@ -278,63 +364,70 @@ export default function VoiceProfileEditor({
                   clip as its transcript.
                 </p>
               )}
-              {(moodId || wav) && (
+              {source && (
                 <WaveformEditor
-                  key={source}
+                  key={`${source}:${fileRevision}`}
                   source={source}
                   recipe={recipe}
-                  onChange={(value) => {
-                    setRecipe(value);
-                    setPreview(undefined);
-                  }}
-                  editing={!!moodId}
-                />
-              )}
-              {moodId && (
-                <p className={styles.callout}>
-                  <strong>Transcript tip:</strong> If you cut spoken words,
-                  update the transcript to match the edited audio.
-                </p>
-              )}
-              {previewUrl && (
-                <WaveformEditor
-                  source={previewUrl}
-                  recipe={emptyRecipe}
-                  onChange={() => undefined}
-                  label="Edited preview"
-                  editing={false}
+                  savedRecipe={savedRecipe}
+                  onChange={setRecipe}
+                  onValid={setValid}
+                  renderAudio={(value, signal) =>
+                    previewVoiceMood(
+                      profileId,
+                      moodId,
+                      audioForm(value),
+                      signal,
+                    )
+                  }
                 />
               )}
             </section>
           </div>
           <div className={styles.actions}>
-            {moodId && (
-              <button
-                type="button"
-                className={styles.secondary}
-                onClick={() =>
-                  void run(async () =>
-                    setPreview(
-                      await previewVoiceMood(profileId, moodId, audioForm()),
-                    ),
-                  )
-                }
-              >
-                Preview edits
-              </button>
-            )}
-            <button type="submit">
+            <button type="submit" disabled={!valid}>
               {moodId
                 ? "Save mood"
                 : profileId
                   ? "Add mood"
-                  : "Save voice profile"}
+                  : "Create voice profile"}
             </button>
           </div>
         </fieldset>
       </form>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
+      {pendingAction && (
+        <dialog
+          ref={confirmation}
+          className={styles.confirmation}
+          role="alertdialog"
+          aria-labelledby="discard-draft-title"
+          onCancel={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            finishConfirmation(false);
+          }}
+        >
+          <h3 id="discard-draft-title">
+            Discard unsaved changes to{" "}
+            {saved?.mood || mood.trim() || "this mood"}?
+          </h3>
+          <div className={styles.row}>
+            <button
+              ref={keepEditing}
+              type="button"
+              className={styles.secondary}
+              onClick={() => finishConfirmation(false)}
+            >
+              Keep editing
+            </button>
+            <button type="button" onClick={() => finishConfirmation(true)}>
+              Discard changes
+            </button>
+          </div>
+        </dialog>
+      )}
     </section>
   );
 }

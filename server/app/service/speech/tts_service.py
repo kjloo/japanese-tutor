@@ -44,7 +44,7 @@ def generate_speech(payload: dict) -> dict:
 
     Two modes are supported:
 
-    - ``clone``: Clone a dataset voice using its reference audio and transcript.
+    - ``clone``: Clone a voice profile mood using its reference audio and transcript.
     - ``generate``: Create a new voice from a natural-language description.
 
     Expected payload:

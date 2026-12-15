@@ -88,33 +88,6 @@ def test_legacy_import_copies_once_without_modifying_source(repo):
     assert source.read_bytes() == b"legacy wav"
 
 
-def test_reads_existing_manifests_with_the_older_samples_key(repo):
-    repo.initialize()
-    repo.index.write_text(
-        json.dumps(
-            [
-                {
-                    "id": "yui",
-                    "name": "Yui",
-                    "samples": [
-                        {
-                            "id": "calm",
-                            "mood": "Calm",
-                            "transcript": "Hello",
-                            "original": "yui/calm/original.wav",
-                            "reference": "yui/calm/reference.wav",
-                        }
-                    ],
-                }
-            ]
-        )
-    )
-
-    assert repo.get_mood("yui", "calm").transcript == "Hello"
-    repo.rename("yui", "Renamed")
-    assert json.loads(repo.index.read_text())[0]["moods"][0]["id"] == "calm"
-
-
 @pytest.mark.parametrize("escape", ["traversal", "absolute", "symlink"])
 def test_audio_path_rejects_paths_outside_voice_root(repo, escape):
     repo.root.mkdir()

@@ -1,4 +1,4 @@
-import { ApiError, createDomainClient, fetchBlob, toApiError } from "../client";
+import { ApiError, createDomainClient, fetchBlob } from "../client";
 
 const speechClient = createDomainClient("speech");
 
@@ -13,6 +13,13 @@ export interface AudioRecipe {
   cuts: TimeRange[];
   gain_db: number;
 }
+
+export const EMPTY_RECIPE: AudioRecipe = {
+  start: 0,
+  end: null,
+  cuts: [],
+  gain_db: 0,
+};
 
 export interface VoiceMood {
   id: string;
@@ -61,34 +68,17 @@ export function voiceMoodAudio(profile: string, voiceMood: string): string {
   return `${speechClient.url(moodPath(profile, voiceMood) + "/audio")}?original=true`;
 }
 
-export async function previewVoiceMood(
+export function previewVoiceMood(
   profile: string,
   voiceMood: string,
   form: FormData,
+  signal?: AbortSignal,
 ): Promise<Blob> {
-  try {
-    return await speechClient.post<Blob>(
-      moodPath(profile, voiceMood) + "/preview",
-      form,
-      { responseType: "blob" },
-    );
-  } catch (error) {
-    const failure = toApiError(error);
-    if (
-      failure.cause &&
-      typeof failure.cause === "object" &&
-      "response" in failure.cause
-    ) {
-      const data = (failure.cause.response as { data?: unknown } | undefined)
-        ?.data;
-      if (data instanceof Blob && data.type.includes("json")) {
-        const { error: message } = await new Response(data).json();
-        if (typeof message === "string")
-          throw new ApiError(message, { status: failure.status });
-      }
-    }
-    throw failure;
-  }
+  return speechClient.post<Blob>(
+    voiceMood ? moodPath(profile, voiceMood) + "/preview" : "profiles/preview",
+    form,
+    { responseType: "blob", ...(signal ? { signal } : {}) },
+  );
 }
 
 export interface GenerateSpeechPayload {
