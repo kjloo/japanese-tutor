@@ -28,7 +28,7 @@ help: ## 📖 Show commands plus the local/Docker quickstart
 	@echo "    2. make setup                prepare local data and install dependencies"
 	@echo "    3. make dev                  run the local API and UI with MongoDB in Docker"
 	@echo "    UI: http://localhost:5173; API: http://localhost:8000."
-	@echo "    Missing prerequisites? Run make doctor."
+	@echo "    Run make doctor for setup checks and the next step for each issue."
 	@echo ""
 	@echo "  Optional native Mac services (Apple Silicon): MLX sidecars only."
 	@echo "    Run make sidecar/run (chat) and optionally make tts-sidecar/run in separate terminals."
@@ -44,29 +44,9 @@ help: ## 📖 Show commands plus the local/Docker quickstart
 
 setup: server/prepare client/ensure ## 📦 Prepare local data and install server/client dependencies as needed
 
-doctor: ## 🩺 Check local tools, Docker Compose, and dependency environments
-	@check() { if "$$2"; then printf 'OK   %s\n' "$$1"; else printf 'FIX  %s: %s\n' "$$1" "$$3"; fi; }; \
-	python_ok() { $(MAKE) -s check-python >/dev/null 2>&1; }; \
-	node_ok() { $(MAKE) -s check-node >/dev/null 2>&1; }; \
-	server_ok() { $(server_ready); }; \
-	client_ok() { $(client_ready); }; \
-	mlx_ok() { $(mlx_ready); }; \
-	ffmpeg_ok() { command -v ffmpeg >/dev/null; }; \
-	direnv_ok() { command -v direnv >/dev/null; }; \
-	compose_ok() { $(COMPOSE) version >/dev/null 2>&1 && docker info >/dev/null 2>&1; }; \
-	check 'Python 3.13' python_ok 'Install Python 3.13 (macOS: brew install python@3.13); put it on PATH or set PYTHON=/path/to/python3.13.'; \
-	check 'Node.js 24+ and npm' node_ok 'Install Node.js 24 with npm and put both on PATH (see README).'; \
-	check 'FFmpeg' ffmpeg_ok 'Install FFmpeg (macOS: brew install ffmpeg; Ubuntu: sudo apt install ffmpeg).'; \
-	check 'direnv (optional)' direnv_ok 'Install direnv and enable its shell hook, then run direnv allow.'; \
-	check 'Docker and Compose' compose_ok 'Install Docker with Compose and start Docker before running MongoDB.'; \
-	check 'Server venv' server_ok 'Run make server/setup.'; \
-	check 'Client node_modules' client_ok 'Run make client/setup.'; \
-	if [ "$$(uname -s)/$$(uname -m)" = Darwin/arm64 ]; then \
-		echo 'OK   Apple Silicon macOS'; \
-		check 'Optional MLX venv' mlx_ok 'Run make sidecar/setup or make sidecar/run.'; \
-	else \
-		echo 'SKIP MLX: requires Apple Silicon macOS.'; \
-	fi
+doctor_make = $(MAKE)
+doctor: ## 🩺 Diagnose tooling, project setup, services, and optional Mac-native MLX
+	@MAKEFLAGS= MFLAGS= MAKEOVERRIDES= bash scripts/doctor.sh "$(doctor_make)" "$(PYTHON)"
 
 check-python: ## Check for a Python 3.13 interpreter
 	@$(PYTHON) -c 'import sys; sys.exit(sys.version_info[:2] != (3, 13))' 2>/dev/null || { \
@@ -241,7 +221,7 @@ sidecar/ready: ## Check whether the shared MLX venv is current
 	@$(mlx_ready)
 
 sidecar/check-platform: ## Check that this shell is running natively on Apple Silicon macOS
-	@test "$$(uname -s)/$$(uname -m)" = Darwin/arm64 || { echo "MLX sidecars require an arm64 shell on Apple Silicon macOS." >&2; exit 1; }
+	@test "$$(uname -s)/$$(uname -m)" = Darwin/arm64 || { echo "MLX sidecars require an arm64 shell on Apple Silicon macOS. See make doctor." >&2; exit 1; }
 
 sidecar/ensure: sidecar/check-platform ## Install optional MLX dependencies only if missing or outdated
 	@{ $(mlx_ready); } || $(MAKE) sidecar/setup

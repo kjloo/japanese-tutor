@@ -53,7 +53,13 @@ make dev
 
 If the dictionaries weren't downloaded at clone time, run `git lfs pull`.
 Set `PYTHON=/path/to/python3.13` if `python3.13` isn't on your PATH.
-Use `make doctor` to check tools, Docker, and dependency environments.
+Run `make doctor` for a read-only setup report. It groups tooling, project
+files and dependencies, MongoDB and app ports, and optional Mac-native MLX
+checks. Follow the next step on any `[✗]` or `[FAIL]` line and rerun the
+command. `[!]` or `[WARN]` flags advisory items (for example, MongoDB is
+stopped before the first launch or the optional `.env` is absent). Only
+required failures make the command exit nonzero. Port checks report
+listeners, not app health.
 
 Open **http://localhost:5173** (API docs: http://localhost:8000/docs).
 Ctrl-C stops the foreground web processes. For a detached stack, use

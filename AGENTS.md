@@ -22,9 +22,12 @@ platform prerequisites and Git LFS setup.
 ### Manual dependencies
 ```bash
 direnv allow          # optionally load .env and activate Make's venv; never installs dependencies
-make doctor           # check tools and dependencies without installing anything
+make doctor           # report tooling, project, service, and optional MLX status with next steps
 make hooks/install    # optionally install the pre-commit hook after setup
 ```
+
+`make doctor` is read-only. Required failures exit nonzero; optional
+configuration and services not yet started are advisory.
 
 ## Running the Project
 
