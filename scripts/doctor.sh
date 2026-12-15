@@ -2,6 +2,10 @@
 
 make_cmd=$1
 python_cmd=$2
+python_arg=
+if [[ $python_cmd != python3.13 ]]; then
+    printf -v python_arg ' %q' "PYTHON=$python_cmd"
+fi
 platform=$(uname -s)
 arch=$(uname -m)
 failures=0
@@ -84,7 +88,7 @@ sidecar_port() {
     port_status "$2"
     case $? in
         0) report OK "$1: listener on :$2" ;;
-        1) report WARN "$1: not listening on :$2" "If needed, run make $3." ;;
+        1) report WARN "$1: not listening on :$2" "If needed, run make $3$python_arg." ;;
         2) report SKIP "$1 (:$2): no listener tool" "Run $install lsof to check ports." ;;
     esac
 }
@@ -104,7 +108,7 @@ check FAIL 'Git' "Run $install git." git --version
 check FAIL 'Git LFS' "Run $install git-lfs, then git lfs install." git lfs version
 if ! command -v direnv >/dev/null 2>&1; then
     report WARN 'direnv (optional) is not installed' "Run $install direnv, enable the shell hook, then run direnv allow."
-elif ! direnv status 2>/dev/null | grep -q '^Found RC allowed true$'; then
+elif ! direnv status 2>/dev/null | grep -Eq '^Found RC allowed (true|0)$'; then
     report WARN 'direnv (optional) has not approved .envrc' 'Run direnv allow from the checkout.'
 elif [[ ${DIRENV_DIR:-} != "-$PWD" ]]; then
     report WARN 'direnv (optional) has not loaded .envrc' 'Add eval "$(direnv hook bash)" (or use zsh) to your shell startup file, then open a new shell.'
@@ -131,8 +135,8 @@ fi
 
 printf '\nProject\n'
 check FAIL 'Git LFS dictionaries' 'Run git lfs install && git lfs pull.' archives_ready
-check FAIL 'Shared data directories and server links' 'Run make server/prepare. If it reports conflicting media directories, follow its instructions.' data_ready
-check FAIL 'Server venv is current with requirements.txt' 'Run make server/setup.' make_check server/ready
+check FAIL 'Shared data directories and server links' "Run make server/prepare$python_arg. If it reports conflicting media directories, follow its instructions." data_ready
+check FAIL 'Server venv is current with requirements.txt' "Run make server/setup$python_arg." make_check server/ready
 check FAIL 'Client dependencies are current with the lockfile' 'Run make client/setup.' make_check client/ready
 check WARN '.env is present (optional)' 'Run cp -n .env.example .env if you need overrides; otherwise use the defaults.' test -f .env
 
@@ -142,7 +146,7 @@ if ! "$docker_ready"; then
 elif ! mongo_id=$(docker compose ps -q mongodb 2>/dev/null); then
     report FAIL 'MongoDB: Compose status unavailable' 'Run docker compose ps mongodb to see the error.'
 elif [[ -z $mongo_id ]]; then
-    report WARN 'MongoDB is not running' 'Run make infra/up to start MongoDB, or make dev for the stack.'
+    report WARN 'MongoDB is not running' "Run make infra/up to start MongoDB, or make dev$python_arg for the stack."
 elif [[ $(docker inspect --format '{{.State.Health.Status}}' "$mongo_id" 2>/dev/null) == healthy ]]; then
     report OK 'MongoDB is running and healthy'
 else
@@ -154,11 +158,11 @@ app_port 'Vite port' 5173
 printf '\nMac-native (optional MLX sidecars)\n'
 if [[ $platform == Darwin && $arch == arm64 ]]; then
     report OK 'Apple Silicon macOS (arm64 shell)'
-    check WARN 'MLX venv is current with requirements-mlx.txt' 'Run make sidecar/setup.' make_check sidecar/ready
+    check WARN 'MLX venv is current with requirements-mlx.txt' "Run make sidecar/setup$python_arg." make_check sidecar/ready
     sidecar_port 'MLX chat' 8080 sidecar/run
     sidecar_port 'MLX audio' 8081 tts-sidecar/run
 elif [[ $platform == Darwin && $(sysctl -n hw.optional.arm64 2>/dev/null) == 1 ]]; then
-    report WARN 'Apple Silicon detected; shell is not arm64' 'Run arch -arm64 zsh, then make doctor.'
+    report WARN 'Apple Silicon detected; shell is not arm64' "Run arch -arm64 zsh, then make doctor$python_arg."
 else
     report SKIP 'Apple Silicon MLX venv and sidecars: N/A on this platform'
 fi
@@ -168,11 +172,11 @@ issue_label=issues
 if (( issues == 1 )); then issue_label=issue; fi
 printf '\n%d %s found (%d required, %d advisory).\n' "$issues" "$issue_label" "$failures" "$warnings"
 if (( failures )); then
-    printf 'Next: %s Then rerun make doctor.\n' "$first_failure"
+    printf 'Next: %s Then rerun make doctor%s.\n' "$first_failure" "$python_arg"
     exit 1
 fi
 if (( warnings )); then
-    printf 'Next: make dev when ready; review the advisory steps above.\n'
+    printf 'Next: make dev%s when ready; review the advisory steps above.\n' "$python_arg"
 else
-    printf 'Next: make dev (or keep using your running stack).\n'
+    printf 'Next: make dev%s (or keep using your running stack).\n' "$python_arg"
 fi
