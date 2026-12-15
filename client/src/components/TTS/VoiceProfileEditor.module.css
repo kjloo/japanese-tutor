@@ -142,17 +142,37 @@
 .waveform .trimHandle {
   position: absolute;
   top: 0;
+  display: grid;
+  place-items: center;
   height: 100%;
-  width: 1.65rem;
+  width: 44px;
   padding: 0;
+  border: 0;
   transform: translateX(-50%);
-  background: #24653b;
+  background: transparent;
   color: white;
   cursor: ew-resize;
   touch-action: none;
 }
 .waveform .trimHandle:hover {
+  background: transparent;
+}
+.trimHandle::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 50%;
+  width: 12px;
+  transform: translateX(-50%);
+  border-radius: 0.25rem;
+  background: #24653b;
+}
+.trimHandle:hover::before {
   background: #185230;
+}
+.trimHandle span {
+  position: relative;
+  pointer-events: none;
 }
 .precise {
   margin-block: 0.75rem;
@@ -214,9 +234,6 @@
   }
   .plotArea {
     margin-inline: 1.4rem;
-  }
-  .waveform .trimHandle {
-    width: 2.75rem;
   }
   .actions {
     position: sticky;
