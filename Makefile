@@ -7,18 +7,60 @@ MLX_HOST ?= 127.0.0.1
 APP_USER ?= $(shell id -u):$(shell id -g)
 UVICORN := "$(VENV)/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app $(if $(wildcard .env),--env-file ../.env)
 COMPOSE := docker compose
+LOG_DIR := $(CURDIR)/logs
 
-.PHONY: help setup data/setup dev run stop infra/up build docker/build docker/run docker/stop docker/logs
-.PHONY: server/setup server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
-.PHONY: client/setup client/run client/test client/lint client/format client/clean
-.PHONY: sidecar/setup sidecar/run tts-sidecar/run hooks/install quality format clean
+# Stamp files let run/test/lint targets bootstrap their own setup only when
+# dependency inputs changed (or the venv/node_modules were removed).
+SERVER_STAMP := $(VENV)/.setup-stamp
+CLIENT_STAMP := client/node_modules/.setup-stamp
+MLX_STAMP := $(MLX_VENV)/.setup-stamp
 
-help: ## Show available commands
-	@awk '/^[a-zA-Z_\/.-]+:.*## / { split($$0, a, "## "); sub(/:.*/, "", a[1]); printf "  %-24s %s\n", a[1], a[2] }' Makefile
+.PHONY: help setup doctor check-python check-node check-tools data/setup dev run stop infra/up build docker/build docker/run docker/stop docker/logs
+.PHONY: server/setup server/ready server/ensure server/prepare server/serve server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
+.PHONY: client/setup client/ready client/ensure client/run client/test client/lint client/format client/clean
+.PHONY: sidecar/setup sidecar/ready sidecar/check-platform sidecar/ensure sidecar/run tts-sidecar/run hooks/install quality format clean
 
-setup: server/setup client/setup ## Install dependencies for local development
+help: ## 📖 Show commands plus the local/Docker quickstart
+	@echo ""
+	@echo "  Quickstart: macOS or Linux (Docker Compose runs MongoDB)"
+	@echo "    Start Docker first. See README for prerequisites."
+	@echo "    1. direnv allow              optional: load .env and activate the venv"
+	@echo "    2. make setup                prepare local data and install dependencies"
+	@echo "    3. make dev                  run the local API and UI with MongoDB in Docker"
+	@echo "    UI: http://localhost:5173; API: http://localhost:8000."
+	@echo "    Run make doctor for setup checks and the next step for each issue."
+	@echo ""
+	@echo "  Optional native Mac services (Apple Silicon): MLX sidecars only."
+	@echo "    Run make sidecar/run (chat) and optionally make tts-sidecar/run in separate terminals."
+	@echo "    Start the app with make dev LLM_PROVIDER=mlx."
+	@echo ""
+	@echo "  Run in Docker (bundled UI + API):"
+	@echo "    make docker/run             http://localhost:8000"
+	@echo "    make docker/logs            follow logs   make docker/stop   stop"
+	@echo ""
+	@awk '/^##@/ { printf "\n%s\n", substr($$0, 5); next } /^[a-zA-Z_\/.-]+:.*## / { split($$0, a, "## "); sub(/:.*/, "", a[1]); printf "  %-24s %s\n", a[1], a[2] }' Makefile
 
-data/setup: ## Check Git LFS dictionaries and prepare shared input/output
+##@ 🚀 Getting started
+
+setup: server/prepare client/ensure ## 📦 Prepare local data and install server/client dependencies as needed
+
+doctor_make = $(MAKE)
+doctor: ## 🩺 Diagnose tooling, project setup, services, and optional Mac-native MLX
+	@MAKEFLAGS= MFLAGS= MAKEOVERRIDES= bash scripts/doctor.sh "$(doctor_make)" "$(PYTHON)"
+
+check-python: ## Check for a Python 3.13 interpreter
+	@$(PYTHON) -c 'import sys; sys.exit(sys.version_info[:2] != (3, 13))' 2>/dev/null || { \
+		echo 'Install Python 3.13 or set PYTHON=/path/to/python3.13. See make doctor.' >&2; exit 1; }
+
+check-node: ## Check for Node.js 24+ and npm
+	@test "$$(node -p 'Number(process.versions.node.split(".")[0]) >= 24' 2>/dev/null)" = true && command -v npm >/dev/null || { \
+		echo 'Install Node.js 24 with npm and put both on PATH. See make doctor.' >&2; exit 1; }
+
+# Host binaries the local app needs at runtime (Docker images bundle their own).
+check-tools: ## Check for FFmpeg, needed by the local API
+	@command -v ffmpeg >/dev/null || { echo 'Install FFmpeg before running the app. See make doctor.' >&2; exit 1; }
+
+data/setup: ## 📚 Check Git LFS dictionaries and prepare shared input/output
 	@for archive in dictionaries/unidic-3.10.zip dictionaries/jmdict_english.zip; do \
 		if [ "$$(head -c 2 "$$archive" 2>/dev/null)" != PK ]; then \
 			echo "Missing dictionary: $$archive. Run git lfs install && git lfs pull." >&2; \
@@ -28,10 +70,11 @@ data/setup: ## Check Git LFS dictionaries and prepare shared input/output
 	mkdir -p input output my_dataset
 	@test -e .ignorelist.json || printf '[]\n' > .ignorelist.json
 
-dev: infra/up ## Run the local web stack with hot reload (Ctrl-C to stop the web processes)
+dev: server/prepare client/ensure check-tools ## 🔥 Run the local web stack with hot reload (Ctrl-C to stop the web processes)
+	@$(MAKE) infra/up
 	@$(MAKE) -j2 server/serve client/run
 
-run: ## Run the local web stack in the background (logs in .direnv/run)
+run: server/prepare client/ensure check-tools ## 🌙 Run the local web stack in the background (logs in logs/)
 	@for pidfile in .direnv/run/server.pid .direnv/run/client.pid; do \
 		if [ -f "$$pidfile" ] && kill -0 "$$(cat "$$pidfile")" 2>/dev/null; then \
 			echo "The local web stack is already running. Run make stop before restarting it." >&2; \
@@ -39,12 +82,12 @@ run: ## Run the local web stack in the background (logs in .direnv/run)
 		fi; \
 	done
 	@$(MAKE) infra/up
-	@mkdir -p .direnv/run
-	@cd server && { nohup $(UVICORN) > ../.direnv/run/server.log 2>&1 < /dev/null & echo $$! > ../.direnv/run/server.pid; }
-	@cd client && { nohup ./node_modules/.bin/vite > ../.direnv/run/client.log 2>&1 < /dev/null & echo $$! > ../.direnv/run/client.pid; }
+	@mkdir -p .direnv/run "$(LOG_DIR)"
+	@cd server && { nohup $(UVICORN) > "$(LOG_DIR)/server.log" 2>&1 < /dev/null & echo $$! > ../.direnv/run/server.pid; }
+	@cd client && { nohup ./node_modules/.bin/vite > "$(LOG_DIR)/client.log" 2>&1 < /dev/null & echo $$! > ../.direnv/run/client.pid; }
 	@echo "Web: http://localhost:5173 (make stop to shut down)"
 
-stop: ## Stop background web processes and Compose services
+stop: ## 🛑 Stop background web processes and Compose services
 	@for pidfile in .direnv/run/*.pid; do \
 		[ -f "$$pidfile" ] || continue; \
 		kill "$$(cat "$$pidfile")" 2>/dev/null || true; \
@@ -52,104 +95,158 @@ stop: ## Stop background web processes and Compose services
 	done
 	$(COMPOSE) down
 
-infra/up: ## Start MongoDB alone and wait for it to be healthy
+##@ 🗄️  Infra & Docker
+
+infra/up: ## 🗄️  Start MongoDB with Compose and wait for it to be healthy
 	$(COMPOSE) up -d --wait --wait-timeout 60 mongodb
 
-build: docker/build ## Alias for docker/build
+build: docker/build ## 🔨 Alias for docker/build
 
-docker/build: ## Build the bundled web image for the current CPU architecture
+docker/build: ## 🏗️  Build the bundled web image for the current CPU architecture
 	$(COMPOSE) build
 
-docker/run: data/setup ## Build and start the web app + MongoDB in Docker
+docker/run: data/setup ## 🐳 Build and start the web app + MongoDB in Docker
 	APP_USER="$(APP_USER)" $(COMPOSE) up --build -d --wait --wait-timeout 180
 
-docker/logs: ## Follow Docker Compose logs
+docker/logs: ## 📜 Follow Docker Compose logs
 	$(COMPOSE) logs -f
 
-docker/stop: ## Stop Docker Compose (keeps MongoDB data)
+docker/stop: ## ⏹️  Stop Docker Compose (keeps MongoDB data)
 	$(COMPOSE) down
 
-server/setup: data/setup ## Create the Python 3.13 environment and install server dependencies
-	@command -v ffmpeg >/dev/null || { echo "Install ffmpeg before running setup." >&2; exit 1; }
+##@ 🖥️  Server
+
+venv_here = test -x "$(1)/bin/pip" && head -n 3 "$(1)/bin/pip" | grep -qF "$(1)/bin/python"
+
+server_ready = $(call venv_here,$(VENV)) && test -x "$(VENV)/bin/python" && test -x "$(VENV)/bin/uvicorn" \
+		&& test -x "$(VENV)/bin/pytest" && test -x "$(VENV)/bin/ruff" && test -x "$(VENV)/bin/black" \
+		&& test -f "$(SERVER_STAMP)" && ! test requirements.txt -nt "$(SERVER_STAMP)"
+
+server/ready: ## Check whether the server venv is current
+	@$(server_ready)
+
+server/ensure: ## Install server dependencies only if missing or outdated
+	@{ $(server_ready); } || $(MAKE) server/setup
+
+server/setup: check-python ## 🐍 Create the Python 3.13 environment and install server dependencies
+	@if [ -d "$(VENV)" ] && ! { $(call venv_here,$(VENV)); }; then rm -rf "$(VENV)"; fi
+	@rm -f "$(SERVER_STAMP)"
+	$(PYTHON) -m venv "$(VENV)"
+	"$(VENV)/bin/pip" install -r requirements.txt
+	@touch "$(SERVER_STAMP)"
+
+server/prepare: server/ensure ## Prepare data directories and links for the local API and tests
+	@$(MAKE) data/setup
 	@if [ -d server/input ] && [ ! -L server/input ] && ! [ input -ef server/input ]; then \
 		if ! rmdir server/input 2>/dev/null; then \
 			if ! rmdir input 2>/dev/null; then \
-				echo "Both input/ and legacy server/input/ contain data. Move any media you want to keep into input/, then remove the empty server/input/ directory and rerun make server/setup." >&2; \
+				echo "Both input/ and legacy server/input/ contain data. Consolidate media in input/, remove the empty server/input/, then rerun make server/prepare." >&2; \
 				exit 1; \
 			fi; \
 			ln -s server/input input || exit 1; \
 		fi; \
 	fi
-	$(PYTHON) -m venv "$(VENV)"
-	"$(VENV)/bin/pip" install -r requirements.txt
 	@for path in input output dictionaries .ignorelist.json; do \
-		[ -e "server/$$path" ] || [ -L "server/$$path" ] || ln -s "../$$path" "server/$$path"; \
+		[ -e "server/$$path" ] || [ -L "server/$$path" ] || ln -s "../$$path" "server/$$path" || exit 1; \
 	done
 
-server/run: infra/up ## Run the local API with MongoDB and hot reload
+server/run: server/prepare check-tools ## ⚡ Run the local API with MongoDB and hot reload on :8000
+	@$(MAKE) infra/up
 	@$(MAKE) server/serve
 
-.PHONY: server/serve
-server/serve:
+server/serve: ## Run the prepared local API without checking or starting MongoDB
 	cd server && $(UVICORN)
 
-server/test: ## Run all server tests (integration needs Docker); ARGS=... passes pytest args
+server/test: server/prepare ## 🧪 Run all server tests (integration needs Docker); ARGS=... passes pytest args
 	cd server && "$(VENV)/bin/pytest" -vv $(ARGS)
 
-server/test/unit: ## Run server unit tests (one test file per app/ file, no Docker)
+server/test/unit: server/prepare ## 🧪 Run server unit tests (one test file per app/ file, no Docker)
 	cd server && "$(VENV)/bin/pytest" -vv tests/unit $(ARGS)
 
-server/test/functional: ## Run server functional tests (several modules together, no Docker)
+server/test/functional: server/prepare ## 🧪 Run server functional tests (several modules together, no Docker)
 	cd server && "$(VENV)/bin/pytest" -vv tests/functional $(ARGS)
 
-server/test/integration: ## Run server integration tests (real MongoDB, needs Docker)
+server/test/integration: server/prepare ## 🧪 Run server integration tests (real MongoDB, needs Docker)
 	cd server && "$(VENV)/bin/pytest" -vv tests/integration $(ARGS)
 
-server/lint: ## Lint and auto-fix server code (Ruff)
+server/lint: server/ensure ## 🔍 Lint and auto-fix server code (Ruff)
 	cd server && PATH="$(VENV)/bin:$$PATH" ruff check . --fix
 
-server/format: ## Format server code (Black)
+server/format: server/ensure ## 🧹 Format server code (Black)
 	cd server && "$(VENV)/bin/black" .
 
-server/clean: ## Remove server test caches
+server/clean: ## 🗑️  Remove server test caches
 	find server/app server/tests -type d -name "__pycache__" -prune -exec rm -rf {} +
 	rm -rf server/.pytest_cache server/.ruff_cache
 
-client/setup: ## Install locked client dependencies
-	cd client && npm ci
+##@ 🎨 Client
 
-client/run: ## Run the local Vite client at http://localhost:5173
+client_ready = test -x client/node_modules/.bin/vite && test -x client/node_modules/.bin/vitest \
+		&& test -x client/node_modules/.bin/eslint && test -x client/node_modules/.bin/prettier \
+		&& test -f "$(CLIENT_STAMP)" && ! test client/package-lock.json -nt "$(CLIENT_STAMP)" \
+		&& ! test client/package.json -nt "$(CLIENT_STAMP)"
+
+client/ready: ## Check whether the locked client dependencies are current
+	@$(client_ready)
+
+client/ensure: check-node ## Install client dependencies only if missing or outdated
+	@{ $(client_ready); } || $(MAKE) client/setup
+
+client/setup: check-node ## 📦 Install locked client dependencies
+	cd client && npm ci
+	@touch "$(CLIENT_STAMP)"
+
+client/run: client/ensure ## ⚡ Run the local Vite client at http://localhost:5173
 	cd client && npm run dev
 
-client/test: ## Run client tests
+client/test: client/ensure ## 🧪 Run client tests
 	cd client && npm test
 
-client/lint: ## Lint and auto-fix client code (ESLint)
+client/lint: client/ensure ## 🔍 Lint and auto-fix client code (ESLint)
 	cd client && npm run lint
 
-client/format: ## Format client code (Prettier)
+client/format: client/ensure ## 🧹 Format client code (Prettier)
 	cd client && npm run format
 
-client/clean: ## Remove client dependencies and build output
+client/clean: ## 🗑️  Remove client dependencies and build output
 	rm -rf client/node_modules client/dist
 
-sidecar/setup: ## Install optional MLX sidecars (Apple Silicon macOS only)
-	@test "$$(uname -s)/$$(uname -m)" = Darwin/arm64 || { echo "MLX sidecars require Apple Silicon macOS." >&2; exit 1; }
+##@ 🧠 MLX sidecars (Apple Silicon only)
+
+mlx_ready = $(call venv_here,$(MLX_VENV)) && test -x "$(MLX_VENV)/bin/python" && test -x "$(MLX_VENV)/bin/mlx_lm.server" \
+		&& test -x "$(MLX_VENV)/bin/mlx_audio.server" && test -f "$(MLX_STAMP)" \
+		&& ! test requirements-mlx.txt -nt "$(MLX_STAMP)"
+
+sidecar/ready: ## Check whether the shared MLX venv is current
+	@$(mlx_ready)
+
+sidecar/check-platform: ## Check that this shell is running natively on Apple Silicon macOS
+	@test "$$(uname -s)/$$(uname -m)" = Darwin/arm64 || { echo "MLX sidecars require an arm64 shell on Apple Silicon macOS. See make doctor." >&2; exit 1; }
+
+sidecar/ensure: sidecar/check-platform ## Install optional MLX dependencies only if missing or outdated
+	@{ $(mlx_ready); } || $(MAKE) sidecar/setup
+
+sidecar/setup: sidecar/check-platform check-python ## 🧠 Install optional MLX sidecars (Apple Silicon macOS only)
+	@if [ -d "$(MLX_VENV)" ] && ! { $(call venv_here,$(MLX_VENV)); }; then rm -rf "$(MLX_VENV)"; fi
+	@rm -f "$(MLX_STAMP)"
 	$(PYTHON) -m venv "$(MLX_VENV)"
 	"$(MLX_VENV)/bin/pip" install -r requirements-mlx.txt
+	@touch "$(MLX_STAMP)"
 
-sidecar/run: ## Run the optional MLX chat sidecar on port 8080 (foreground)
+sidecar/run: sidecar/ensure ## 💬 Run the optional MLX chat sidecar on :8080 (foreground)
 	"$(MLX_VENV)/bin/mlx_lm.server" --model mlx-community/Qwen3.5-9B-MLX-4bit --host "$(MLX_HOST)"
 
-tts-sidecar/run: ## Run the optional MLX speech sidecar on port 8081 (foreground)
+tts-sidecar/run: sidecar/ensure ## 🔊 Run the optional MLX speech sidecar on :8081 (foreground)
 	"$(MLX_VENV)/bin/mlx_audio.server" --host "$(MLX_HOST)" --port 8081
 
-hooks/install: ## Install the Git pre-commit hook after make setup
+##@ 🧰 Quality & misc
+
+hooks/install: ## 🪝 Install the Git pre-commit hook after make setup
 	pre-commit install
 
-quality: ## Run all pre-commit linting and formatting hooks
+quality: ## ✅ Run all pre-commit linting and formatting hooks
 	pre-commit run --all-files
 
-format: server/format client/format ## Format server and client code
+format: server/format client/format ## 🧹 Format server and client code
 
-clean: server/clean client/clean ## Remove test caches, client dependencies and build output
+clean: server/clean client/clean ## 🗑️  Remove test caches, client dependencies and build output

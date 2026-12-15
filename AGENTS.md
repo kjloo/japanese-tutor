@@ -15,14 +15,19 @@ text-to-speech generation:
 ## Project Setup
 
 ### `make setup`
-Installs server (`.direnv/python-3.13` venv) and client (`node_modules`)
-dependencies. See the README for platform prerequisites and Git LFS setup.
+Prepares shared directories and installs server (`.direnv/python-3.13` venv)
+and client (`node_modules`) dependencies as needed. See the README for
+platform prerequisites and Git LFS setup.
 
 ### Manual dependencies
 ```bash
-direnv allow          # optionally load .env and activate Make's venv
+direnv allow          # optionally load .env and activate Make's venv; never installs dependencies
+make doctor           # report tooling, project, service, and optional MLX status with next steps
 make hooks/install    # optionally install the pre-commit hook after setup
 ```
+
+`make doctor` is read-only. Required failures exit nonzero; optional
+configuration and services not yet started are advisory.
 
 ## Running the Project
 
@@ -46,11 +51,16 @@ for model and endpoint overrides. Only TTS requires the MLX audio sidecar.
 ### Full stack
 ```bash
 make dev          # attached, hot reload — MongoDB + Uvicorn + Vite
-make run          # detached — same services, logs in .direnv/run/
+make run          # detached — same services, logs in logs/
 make stop         # stop detached web processes and Compose
 make docker/run   # bundled UI/API + MongoDB in Docker
 make docker/stop  # stop Compose, keeping MongoDB data
 ```
+
+In this repo, “native on Mac” means only the optional Apple Silicon MLX
+sidecars. The API and UI share the same local workflow on macOS and Linux,
+with MongoDB managed by Docker Compose. To use MLX, run
+`make dev LLM_PROVIDER=mlx` and `make sidecar/run` in separate terminals.
 
 ### Individually
 ```bash

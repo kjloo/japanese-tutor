@@ -6,17 +6,16 @@ you do not need a model, API key, or Apple Silicon for the core app.
 
 ## Quickstart
 
-**Requirements for both paths:** Git with Git LFS, Make, and a running
-Docker Engine or Docker Desktop with Compose 2.24+. Install Git LFS and run
-`git lfs install` once before cloning. The dictionary downloads are about
-510 MB.
+**Requirements:** Git with Git LFS and Make. Run `git lfs install` once
+before cloning. The dictionary downloads are about 510 MB.
 
 Word-frequency-only mode is the default. No configuration, model servers,
 or API keys are needed, and Chat and TTS are disabled in the UI and API.
 If you've already configured a provider, pass `LLM_PROVIDER=none` on
 the launch command to use word-frequency-only mode instead.
 
-**Fastest setup — Docker** (UI, API, and MongoDB; no host Python or Node):
+**Fastest setup — Docker** (UI, API, and MongoDB; no host Python or Node).
+Requires a running Docker Engine or Docker Desktop with Compose 2.24+.
 
 ```sh
 git clone https://github.com/kjloo/japanese-tutor.git
@@ -28,26 +27,52 @@ make docker/run
 Open **http://localhost:8000**. Stop with `make docker/stop`; it keeps MongoDB
 data.
 
-**Local development on macOS or Linux** (hot-reloading UI and API, MongoDB in
-Docker): also install Python **3.13**, Node.js **24** with npm, FFmpeg, and
-C/C++ build tools. On Ubuntu, install `build-essential` and `ffmpeg` alongside
-the shared requirements and use a version manager for Python and Node if
-needed. On macOS, use Xcode Command Line Tools and install `git-lfs`, `ffmpeg`,
-`python@3.13`, and `node@24` with Homebrew. Put `python3.13` and `node` on your
-PATH; if necessary, pass `PYTHON=/path/to/python3.13` to Make.
+**Local development on macOS or Linux.** The API and UI run on your host;
+Docker Compose runs MongoDB on both platforms. Install and start Docker
+with Compose 2.24+, and install Python **3.13**, Node.js **24** with npm,
+FFmpeg, and C/C++ build tools.
+
+On macOS, install the Xcode Command Line Tools and use Homebrew:
+
+```sh
+brew install git-lfs python@3.13 node@24 ffmpeg direnv
+export PATH="$(brew --prefix node@24)/bin:$PATH"
+```
+
+Add the Node PATH setting to your shell startup file. On Ubuntu, install
+`build-essential` and `ffmpeg`; use a version manager for Python and Node
+if needed. If you use direnv, enable its [shell hook](https://direnv.net/docs/hook.html).
 
 ```sh
 git clone https://github.com/kjloo/japanese-tutor.git
 cd japanese-tutor
-git lfs pull
+direnv allow   # trust this checkout; optional, never installs dependencies
 make setup
 make dev
 ```
 
+If the dictionaries weren't downloaded at clone time, run `git lfs pull`.
+Set `PYTHON=/path/to/python3.13` if `python3.13` isn't on your PATH.
+Run `make doctor` for a read-only setup report. It groups tooling, project
+files and dependencies, MongoDB and app ports, and optional Mac-native MLX
+checks. Follow the next step on any `[✗]` or `[FAIL]` line and rerun the
+command. `[!]` or `[WARN]` flags advisory items (for example, MongoDB is
+stopped before the first launch or the optional `.env` is absent). Only
+required failures make the command exit nonzero. Port checks report
+listeners, not app health.
+
 Open **http://localhost:5173** (API docs: http://localhost:8000/docs).
-Ctrl-C stops the web processes; `make stop` also stops MongoDB. For a
-detached stack, use `make run` and `make stop`; logs are in `.direnv/run/`.
+Ctrl-C stops the foreground web processes. For a detached stack, use
+`make run` and `make stop`; logs are in `logs/`. `make stop` also stops
+MongoDB.
 The first API start extracts UniDic and can take longer.
+
+**Optional native Mac services (Apple Silicon): MLX sidecars only.** Start
+the app with `make dev LLM_PROVIDER=mlx` and run `make sidecar/run` and,
+optionally, `make tts-sidecar/run` in separate terminals. The sidecars
+install their shared MLX environment on first use; run `make sidecar/setup`
+first if you plan to launch both at once on a fresh checkout. The API,
+UI, and Compose-managed MongoDB use the same workflow on macOS and Linux.
 
 ## Run individual pieces
 
@@ -55,8 +80,8 @@ From the repo root, after fetching the dictionaries where required:
 
 | What you need | Commands | Result |
 | --- | --- | --- |
-| API without the UI | `make server/setup`, then `make server/run` | API on `127.0.0.1:8000`, with MongoDB started by Compose. No Node needed. |
-| Vite UI only | `make client/setup`, then `make client/run` | UI on `localhost:5173`; API and WebSocket requests proxy to `127.0.0.1:8000`. An API at that address is still needed for app features. |
+| API without the UI | `make server/run` | API on `127.0.0.1:8000`, with MongoDB started by Compose. No Node needed. |
+| Vite UI only | `make client/run` | UI on `localhost:5173`; API and WebSocket requests proxy to `127.0.0.1:8000`. An API at that address is still needed for app features. |
 | MongoDB only | `make infra/up` | Starts only MongoDB, on `127.0.0.1:27017` by default. No Python, Node, or dictionaries needed. |
 | Container image only | `make docker/build` | Builds the bundled UI/API image without starting services. There is no separate client container. |
 
@@ -95,7 +120,7 @@ the app image.
 - For older local checkouts, setup links an empty root `input/` to a
   populated `server/input/` rather than moving media. If both contain media,
   consolidate it in the root `input/`, remove the now-empty legacy
-  directory, and rerun `make server/setup`.
+  directory, and rerun `make setup`.
 
 ## Use the features
 
@@ -145,7 +170,7 @@ app uses `none`. No configuration file needs to be copied.
 | Mode | Local command | Setup |
 | --- | --- | --- |
 | Word frequency only | `make dev LLM_PROVIDER=none` | No model server or API key. Mining stays available; the Chat and TTS UI and API are disabled. |
-| MLX | `make dev LLM_PROVIDER=mlx` | On Apple Silicon macOS, run `make sidecar/setup` and `make sidecar/run`. Override with `LLM_SERVER_URL` (default `http://localhost:8080/v1`) or `LLM_MODEL_NAME`. |
+| MLX | `make dev LLM_PROVIDER=mlx` | On Apple Silicon macOS, run `make sidecar/run`. Override with `LLM_SERVER_URL` (default `http://localhost:8080/v1`) or `LLM_MODEL_NAME`. |
 | Ollama | `make dev LLM_PROVIDER=ollama` | Start Ollama and run `ollama pull qwen3:8b`. Set `OLLAMA_MODEL` for a different pulled tag, or `OLLAMA_SERVER_URL` for a different server (default `http://localhost:11434/v1`). |
 | OpenRouter | `make dev LLM_PROVIDER=openrouter` | Put `OPENROUTER_API_KEY` in `.env` and choose a model with `OPENROUTER_MODEL`. Set `OPENROUTER_BASE_URL` only to override `https://openrouter.ai/api/v1`. |
 
@@ -173,7 +198,6 @@ that the selected model will generate a reply.
 On an Apple Silicon Mac with macOS 14 or newer, run:
 
 ```sh
-make sidecar/setup
 make sidecar/run
 ```
 
@@ -197,8 +221,7 @@ rather than relying on the repository's default model ID.
 ### Text-to-speech (TTS)
 
 TTS uses the MLX audio sidecar regardless of the chat provider, except in
-`none` mode, which disables both TTS and Chat. On Apple Silicon macOS, run
-`make sidecar/setup` once, then keep
+`none` mode, which disables both TTS and Chat. On Apple Silicon macOS, keep
 `make tts-sidecar/run` running on port `8081`. The Qwen3-TTS models can
 download on first use. Open **TTS** (`/tts`) and choose a mode:
 
@@ -243,8 +266,10 @@ The full server suite uses Docker for integration tests; see
 Optionally, install `pre-commit` and run `make hooks/install`. Hooks run
 Ruff, Black, ESLint, and Prettier on matching staged files; re-stage any
 auto-fixes. `make quality` runs those hooks against all tracked files.
-If you use direnv, `direnv allow` lets it load `.env` and activate the
-Make-managed venv without installing anything on directory entry.
+If you use direnv, `direnv allow` loads `.env` and activates the
+Make-managed venv when present. It never installs anything. Component
+run, test and lint targets install missing or outdated dependencies
+through Make; use `make doctor` to check without installing.
 
 See the [project specification](spec.md) for the architecture and
 [AGENTS.md](AGENTS.md) for contributing conventions.
