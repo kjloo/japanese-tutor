@@ -4,10 +4,8 @@ PYTHON ?= python3.13
 VENV := $(CURDIR)/.direnv/python-3.13
 MLX_VENV := $(CURDIR)/.direnv/mlx
 MLX_HOST ?= 127.0.0.1
-MONGO_MODE ?= compose
 APP_USER ?= $(shell id -u):$(shell id -g)
-NATIVE_MONGO = "$(VENV)/bin/python" "$(CURDIR)/server/app/module/config/native_mongo.py" "$(CURDIR)/.env"
-UVICORN = $(if $(filter native,$(MONGO_MODE)),$(NATIVE_MONGO)) "$(VENV)/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app $(if $(filter-out native,$(MONGO_MODE)),$(if $(wildcard .env),--env-file ../.env))
+UVICORN := "$(VENV)/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app $(if $(wildcard .env),--env-file ../.env)
 COMPOSE := docker compose
 LOG_DIR := $(CURDIR)/logs
 
@@ -24,16 +22,17 @@ MLX_STAMP := $(MLX_VENV)/.setup-stamp
 
 help: ## 📖 Show commands plus the local/Docker quickstart
 	@echo ""
-	@echo "  Quickstart: Apple Silicon macOS, no Docker (see README for Homebrew prerequisites)"
+	@echo "  Quickstart: macOS or Linux (Docker Compose runs MongoDB)"
+	@echo "    Start Docker first. See README for prerequisites."
 	@echo "    1. direnv allow              optional: load .env and activate the venv"
 	@echo "    2. make setup                prepare local data and install dependencies"
-	@echo "    3. brew services start mongodb-community@8.0"
-	@echo "    4. make dev MONGO_MODE=native LLM_PROVIDER=mlx"
-	@echo "    In a separate terminal: make sidecar/run (chat); make tts-sidecar/run (optional TTS)."
+	@echo "    3. make dev                  run the local API and UI with MongoDB in Docker"
 	@echo "    UI: http://localhost:5173; API: http://localhost:8000."
-	@echo "    Missing prerequisites? Run make doctor MONGO_MODE=native."
+	@echo "    Missing prerequisites? Run make doctor."
 	@echo ""
-	@echo "  Local API + UI with MongoDB in Docker (Linux or macOS): make dev"
+	@echo "  Optional native Mac services (Apple Silicon): MLX sidecars only."
+	@echo "    Run make sidecar/run (chat) and optionally make tts-sidecar/run in separate terminals."
+	@echo "    Start the app with make dev LLM_PROVIDER=mlx."
 	@echo ""
 	@echo "  Run in Docker (bundled UI + API):"
 	@echo "    make docker/run             http://localhost:8000"
@@ -45,7 +44,7 @@ help: ## 📖 Show commands plus the local/Docker quickstart
 
 setup: server/prepare client/ensure ## 📦 Prepare local data and install server/client dependencies as needed
 
-doctor: ## 🩺 Check local tools and dependency environments; use MONGO_MODE=native for Docker-free dev
+doctor: ## 🩺 Check local tools, Docker Compose, and dependency environments
 	@check() { if "$$2"; then printf 'OK   %s\n' "$$1"; else printf 'FIX  %s: %s\n' "$$1" "$$3"; fi; }; \
 	python_ok() { $(MAKE) -s check-python >/dev/null 2>&1; }; \
 	node_ok() { $(MAKE) -s check-node >/dev/null 2>&1; }; \
@@ -55,16 +54,11 @@ doctor: ## 🩺 Check local tools and dependency environments; use MONGO_MODE=na
 	ffmpeg_ok() { command -v ffmpeg >/dev/null; }; \
 	direnv_ok() { command -v direnv >/dev/null; }; \
 	compose_ok() { $(COMPOSE) version >/dev/null 2>&1 && docker info >/dev/null 2>&1; }; \
-	mongosh_ok() { command -v mongosh >/dev/null; }; \
 	check 'Python 3.13' python_ok 'Install Python 3.13 (macOS: brew install python@3.13); put it on PATH or set PYTHON=/path/to/python3.13.'; \
 	check 'Node.js 24+ and npm' node_ok 'Install Node.js 24 with npm and put both on PATH (see README).'; \
 	check 'FFmpeg' ffmpeg_ok 'Install FFmpeg (macOS: brew install ffmpeg; Ubuntu: sudo apt install ffmpeg).'; \
 	check 'direnv (optional)' direnv_ok 'Install direnv and enable its shell hook, then run direnv allow.'; \
-	case "$(MONGO_MODE)" in \
-		native) check 'mongosh' mongosh_ok 'Install MongoDB 8.0 and mongosh (see README).';; \
-		compose) check 'Docker and Compose' compose_ok 'Install Docker with Compose and start the Docker daemon, or use MONGO_MODE=native.';; \
-		*) echo 'FIX  MONGO_MODE: use compose or native.';; \
-	esac; \
+	check 'Docker and Compose' compose_ok 'Install Docker with Compose and start Docker before running MongoDB.'; \
 	check 'Server venv' server_ok 'Run make server/setup.'; \
 	check 'Client node_modules' client_ok 'Run make client/setup.'; \
 	if [ "$$(uname -s)/$$(uname -m)" = Darwin/arm64 ]; then \
@@ -119,17 +113,12 @@ stop: ## 🛑 Stop background web processes and Compose services
 		kill "$$(cat "$$pidfile")" 2>/dev/null || true; \
 		rm -f "$$pidfile"; \
 	done
-	@if [ "$(MONGO_MODE)" = compose ]; then $(COMPOSE) down; fi
+	$(COMPOSE) down
 
 ##@ 🗄️  Infra & Docker
 
-infra/up: $(if $(filter native,$(MONGO_MODE)),server/ensure) ## 🗄️  Start MongoDB with Compose, or check your running server with MONGO_MODE=native
-	@case "$(MONGO_MODE)" in \
-		compose) $(COMPOSE) up -d --wait --wait-timeout 60 mongodb ;; \
-		native) $(NATIVE_MONGO) --probe >/dev/null || { \
-				echo 'Start native MongoDB and ensure mongosh is on PATH (macOS: brew services start mongodb-community@8.0).' >&2; exit 1; } ;; \
-		*) echo 'MONGO_MODE must be compose or native.' >&2; exit 1 ;; \
-	esac
+infra/up: ## 🗄️  Start MongoDB with Compose and wait for it to be healthy
+	$(COMPOSE) up -d --wait --wait-timeout 60 mongodb
 
 build: docker/build ## 🔨 Alias for docker/build
 

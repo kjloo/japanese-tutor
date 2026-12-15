@@ -27,56 +27,46 @@ make docker/run
 Open **http://localhost:8000**. Stop with `make docker/stop`; it keeps MongoDB
 data.
 
-**Apple Silicon Mac — all services locally, no Docker.** Install the Xcode
-Command Line Tools and the following tools with Homebrew:
+**Local development on macOS or Linux.** The API and UI run on your host;
+Docker Compose runs MongoDB on both platforms. Install and start Docker
+with Compose 2.24+, and install Python **3.13**, Node.js **24** with npm,
+FFmpeg, and C/C++ build tools.
+
+On macOS, install the Xcode Command Line Tools and use Homebrew:
 
 ```sh
-brew tap mongodb/brew
-brew install git-lfs python@3.13 node@24 ffmpeg direnv mongodb-community@8.0
+brew install git-lfs python@3.13 node@24 ffmpeg direnv
 export PATH="$(brew --prefix node@24)/bin:$PATH"
-brew services start mongodb-community@8.0
 ```
 
-Add the Node PATH setting and the [direnv shell hook](https://direnv.net/docs/hook.html)
-to your shell startup file. Run `git lfs install` before cloning so Git
-downloads the dictionaries as part of checkout.
+Add the Node PATH setting to your shell startup file. On Ubuntu, install
+`build-essential` and `ffmpeg`; use a version manager for Python and Node
+if needed. If you use direnv, enable its [shell hook](https://direnv.net/docs/hook.html).
 
 ```sh
 git clone https://github.com/kjloo/japanese-tutor.git
 cd japanese-tutor
 direnv allow   # trust this checkout; optional, never installs dependencies
 make setup
-make dev MONGO_MODE=native LLM_PROVIDER=mlx
+make dev
 ```
 
-Run `make sidecar/run` in a separate terminal for chat and, optionally,
-`make tts-sidecar/run` in another for audio. These targets install the shared
-MLX environment on first use; run `make sidecar/setup` first if you intend to
-launch both sidecars at once on a fresh checkout. Omit `LLM_PROVIDER=mlx`
-if you only want vocabulary mining and no model servers.
-
-Native mode expects MongoDB listening on loopback with the Homebrew
-default of no authentication. Keep that database bound to loopback.
-For a different endpoint or an authenticated database, set `MONGO_HOST`,
-`MONGO_PORT`, `MONGO_USER`, and `MONGO_PASSWORD` as needed in the root
-`.env`, even without direnv. Exported variables and Make command-line
-assignments take precedence over `.env`.
-Use `make doctor MONGO_MODE=native` to diagnose missing tools or stale dependencies.
-
-**Local UI/API with MongoDB in Docker (Linux or macOS).** Install Python
-**3.13**, Node.js **24** with npm, FFmpeg, C/C++ build tools, Git LFS, and
-Docker with Compose. On Ubuntu, install `build-essential` and `ffmpeg`;
-use a version manager for Python and Node if needed. After cloning and
-entering the repo, run `make setup` and `make dev`. If you didn't use Git LFS
-at clone time, run `git lfs pull`. Set `PYTHON=/path/to/python3.13` if
-`python3.13` isn't on your PATH.
+If the dictionaries weren't downloaded at clone time, run `git lfs pull`.
+Set `PYTHON=/path/to/python3.13` if `python3.13` isn't on your PATH.
+Use `make doctor` to check tools, Docker, and dependency environments.
 
 Open **http://localhost:5173** (API docs: http://localhost:8000/docs).
 Ctrl-C stops the foreground web processes. For a detached stack, use
-`make run` and `make stop` with the same `MONGO_MODE`; logs are in `logs/`.
-In Compose mode, `make stop` also stops MongoDB. In native mode, stop
-MongoDB separately with `brew services stop mongodb-community@8.0`.
+`make run` and `make stop`; logs are in `logs/`. `make stop` also stops
+MongoDB.
 The first API start extracts UniDic and can take longer.
+
+**Optional native Mac services (Apple Silicon): MLX sidecars only.** Start
+the app with `make dev LLM_PROVIDER=mlx` and run `make sidecar/run` and,
+optionally, `make tts-sidecar/run` in separate terminals. The sidecars
+install their shared MLX environment on first use; run `make sidecar/setup`
+first if you plan to launch both at once on a fresh checkout. The API,
+UI, and Compose-managed MongoDB use the same workflow on macOS and Linux.
 
 ## Run individual pieces
 
@@ -84,7 +74,7 @@ From the repo root, after fetching the dictionaries where required:
 
 | What you need | Commands | Result |
 | --- | --- | --- |
-| API without the UI | `make server/run` or `make server/run MONGO_MODE=native` | API on `127.0.0.1:8000`, with MongoDB started by Compose or already running natively. No Node needed. |
+| API without the UI | `make server/run` | API on `127.0.0.1:8000`, with MongoDB started by Compose. No Node needed. |
 | Vite UI only | `make client/run` | UI on `localhost:5173`; API and WebSocket requests proxy to `127.0.0.1:8000`. An API at that address is still needed for app features. |
 | MongoDB only | `make infra/up` | Starts only MongoDB, on `127.0.0.1:27017` by default. No Python, Node, or dictionaries needed. |
 | Container image only | `make docker/build` | Builds the bundled UI/API image without starting services. There is no separate client container. |
@@ -174,7 +164,7 @@ app uses `none`. No configuration file needs to be copied.
 | Mode | Local command | Setup |
 | --- | --- | --- |
 | Word frequency only | `make dev LLM_PROVIDER=none` | No model server or API key. Mining stays available; the Chat and TTS UI and API are disabled. |
-| MLX | `make dev LLM_PROVIDER=mlx` | On Apple Silicon macOS, run `make sidecar/run`. Add `MONGO_MODE=native` to `make dev` for a Docker-free setup. Override with `LLM_SERVER_URL` (default `http://localhost:8080/v1`) or `LLM_MODEL_NAME`. |
+| MLX | `make dev LLM_PROVIDER=mlx` | On Apple Silicon macOS, run `make sidecar/run`. Override with `LLM_SERVER_URL` (default `http://localhost:8080/v1`) or `LLM_MODEL_NAME`. |
 | Ollama | `make dev LLM_PROVIDER=ollama` | Start Ollama and run `ollama pull qwen3:8b`. Set `OLLAMA_MODEL` for a different pulled tag, or `OLLAMA_SERVER_URL` for a different server (default `http://localhost:11434/v1`). |
 | OpenRouter | `make dev LLM_PROVIDER=openrouter` | Put `OPENROUTER_API_KEY` in `.env` and choose a model with `OPENROUTER_MODEL`. Set `OPENROUTER_BASE_URL` only to override `https://openrouter.ai/api/v1`. |
 

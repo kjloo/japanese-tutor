@@ -54,10 +54,10 @@ make docker/run   # bundled UI/API + MongoDB in Docker
 make docker/stop  # stop Compose, keeping MongoDB data
 ```
 
-For Docker-free Mac development, start native MongoDB with
-`brew services start mongodb-community@8.0`, then run
-`make dev MONGO_MODE=native LLM_PROVIDER=mlx` and `make sidecar/run`
-in separate terminals. Use `make doctor MONGO_MODE=native` for diagnostics.
+In this repo, “native on Mac” means only the optional Apple Silicon MLX
+sidecars. The API and UI share the same local workflow on macOS and Linux,
+with MongoDB managed by Docker Compose. To use MLX, run
+`make dev LLM_PROVIDER=mlx` and `make sidecar/run` in separate terminals.
 
 ### Individually
 ```bash
