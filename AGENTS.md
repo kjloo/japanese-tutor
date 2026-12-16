@@ -23,6 +23,7 @@ platform prerequisites and Git LFS setup.
 ```bash
 direnv allow          # optionally load .env and activate Make's venv; never installs dependencies
 make doctor           # report tooling, project, service, and optional MLX status with next steps
+make voices/import    # copy legacy my_dataset/train.jsonl voices into data/voices (rerunnable; never modifies my_dataset/)
 make hooks/install    # optionally install the pre-commit hook after setup
 ```
 

@@ -131,3 +131,70 @@ def test_legacy_import_does_not_read_outside_dataset(repo):
 
     read.assert_not_called()
     assert repo.list() == []
+
+
+def _write_legacy(repo, *entries):
+    repo.legacy_dataset.parent.mkdir(exist_ok=True)
+    for entry in entries:
+        repo.legacy_dataset.with_name(entry["audio"]).write_bytes(
+            entry["audio"].encode()
+        )
+    text = "".join(json.dumps(entry) + "\n" for entry in entries)
+    repo.legacy_dataset.write_text(text, encoding="utf-8")
+    return text
+
+
+def test_import_legacy_adds_only_missing_moods_and_is_idempotent(repo):
+    calm = {"name": "Yui", "label": "Calm", "text": "Hello", "audio": "calm.wav"}
+    happy = {"name": "Yui", "label": "Happy", "text": "Yay", "audio": "happy.wav"}
+    ken = {"name": "Ken", "label": "Calm", "text": "Hi", "audio": "ken.wav"}
+    mina = {"name": "Mina", "label": "Calm", "text": "Hey", "audio": "mina.wav"}
+    _write_legacy(repo, calm)
+
+    with patch(
+        "app.service.speech.voice_profile_repository.VoiceAudioEditor.read_upload",
+        side_effect=lambda _, file: WavUpload(file.read(), sentinel.decoded),
+    ) as read:
+        repo.initialize()
+        (yui,) = repo.list()
+        repo.rename(yui.id, "Yui Renamed")
+        repo.save_mood(yui.id, yui.moods[0].id, mood="Soft", transcript="Hello edited")
+        with patch(
+            "app.service.speech.voice_profile_repository.VoiceAudioEditor.render",
+            return_value=None,
+        ):
+            mina_id = repo.save_mood(
+                None,
+                None,
+                name="Mina",
+                mood="Calm",
+                transcript="Mine",
+                upload=WavUpload(b"mine", sentinel.decoded),
+            ).id
+        legacy = _write_legacy(repo, calm, happy, ken, mina)
+
+        assert repo.import_legacy() == 2
+        assert repo.import_legacy() == 0
+        assert read.call_count == 3
+
+    profiles = {profile.name: profile for profile in repo.list()}
+    assert sorted(profiles) == ["Ken", "Mina", "Yui Renamed"]
+    assert [m.mood for m in profiles["Yui Renamed"].moods] == ["Soft", "Happy"]
+    assert profiles["Yui Renamed"].moods[0].transcript == "Hello edited"
+    assert profiles["Mina"].id == mina_id
+    assert [m.transcript for m in profiles["Mina"].moods] == ["Mine"]
+    happy_mood = profiles["Yui Renamed"].moods[1]
+    assert (repo.root / happy_mood.reference).read_bytes() == b"happy.wav"
+    assert repo.legacy_dataset.read_text(encoding="utf-8") == legacy
+
+
+def test_import_legacy_without_manifest_creates_it(repo):
+    _write_legacy(repo, {"name": "Yui", "label": "Calm", "audio": "calm.wav"})
+
+    with patch(
+        "app.service.speech.voice_profile_repository.VoiceAudioEditor.read_upload",
+        side_effect=lambda _, file: WavUpload(file.read(), sentinel.decoded),
+    ):
+        assert repo.import_legacy() == 1
+
+    assert [profile.name for profile in repo.list()] == ["Yui"]
