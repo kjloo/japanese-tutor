@@ -94,7 +94,12 @@ def test_configured_provider_serves_chat(
         assert request["model"] == model
         assert request["messages"][0]["role"] == "system"
         assert "Qwen3-TTS VoiceDesign" in request["messages"][0]["content"]
-        assert request["messages"][1] == {"role": "user", "content": "日本に行くぞ！"}
+        user_message = request["messages"][1]
+        assert user_message["role"] == "user"
+        assert "日本に行くぞ！" in user_message["content"]
+        assert user_message["content"].endswith(
+            "Return only the voice description in English."
+        )
 
         get.side_effect = requests.ConnectionError
         post.side_effect = requests.ConnectionError

@@ -142,13 +142,15 @@ Generates text from the configured LLM provider (MLX sidecar, Ollama, or OpenRou
 
 ### POST /api/llm/voice-description
 Suggests a one-time Qwen3-TTS VoiceDesign description for the text to
-speak. The server supplies the VoiceDesign instructions; the text is
-the only user prompt. This uses the same LLM gateway and provider
-configuration as chat, including the MLX sidecar; new LLM providers
-are integrated there without changing this endpoint. No audio is generated.
+speak. The server requests an English-only description in both the system
+and user messages. If the result contains CJK characters, it retries once
+with a correction and returns an error if they persist. This uses the same
+LLM gateway and provider configuration as chat, including the MLX sidecar;
+new LLM providers are integrated there without changing this endpoint.
+No audio is generated.
 
 - **Body**: `{"text": string}` (must contain non-whitespace text)
-- **Response**: `{"description": string}`, `400` on invalid text, `500` on provider failure or empty output
+- **Response**: `{"description": string}`, `400` on invalid text, `500` on provider failure, empty output, or CJK characters after retry
 
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,

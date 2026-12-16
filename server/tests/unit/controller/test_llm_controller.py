@@ -78,7 +78,8 @@ def test_suggest_voice_description_uses_sentence_and_voice_design_prompt(
     assert response.json() == {"description": "An excited, energetic, lively voice."}
     mock_generate.assert_called_once()
     call = mock_generate.call_args.kwargs
-    assert call["prompt"] == "日本に行くぞ！"
+    assert "日本に行くぞ！" in call["prompt"]
+    assert call["prompt"].endswith("Return only the voice description in English.")
     assert "Qwen3-TTS VoiceDesign" in call["system_prompt"]
     assert "Ignore the sentence" not in call["system_prompt"]
 
@@ -101,3 +102,18 @@ def test_suggest_voice_description_rejects_missing_output(
 
     assert response.status_code == 500
     assert response.json() == {"error": "Could not suggest a voice description"}
+
+
+@patch("app.service.llm.llm_service.llm_gateway.generate")
+def test_suggest_voice_description_errors_after_failed_correction(
+    mock_generate, client
+):
+    mock_generate.side_effect = ["低沉而紧张的声音。", "A nervous voice (緊張)."]
+
+    response = client.post(
+        "/api/llm/voice-description", json={"text": "足音が近づいてくる……怖いよ。"}
+    )
+
+    assert response.status_code == 500
+    assert response.json() == {"error": "Could not suggest a voice description"}
+    assert mock_generate.call_count == 2
