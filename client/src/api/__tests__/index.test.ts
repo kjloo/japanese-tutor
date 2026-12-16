@@ -10,7 +10,7 @@ describe("api barrel exports", () => {
     expect(typeof api.fetchInputs).toBe("function");
     expect(typeof api.generateLlmResponse).toBe("function");
     expect(typeof api.fetchLanguages).toBe("function");
-    expect(typeof api.fetchCharacters).toBe("function");
+    expect(typeof api.fetchProfiles).toBe("function");
     expect(typeof api.generateSpeech).toBe("function");
     expect(typeof api.fetchCapabilities).toBe("function");
     expect(typeof api.getVideoStreamUrl).toBe("function");

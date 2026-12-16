@@ -1,4 +1,7 @@
 .card {
+  --tts-action-bg: #edf7ef;
+  --tts-action-border: #c5dfca;
+  --tts-action-hover-bg: #dcefe0;
   background: white;
   padding: 2em;
   border-radius: 0.75em;
@@ -122,15 +125,88 @@
   color: #c62828;
 }
 
-/* Speaker row with dice button */
-.speakerRow {
+/* Voice profile row */
+.profileRow {
   display: flex;
   gap: 0.5em;
   align-items: center;
 }
 
-.speakerRow .select {
+.profileRow .select {
   flex: 1;
+  min-width: 0;
+}
+
+.profileAction,
+.dialogClose {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  margin: 0;
+  background: var(--tts-action-bg);
+  border: 1px solid var(--tts-action-border);
+  color: #24653b;
+}
+
+.profileAction:hover,
+.dialogClose:hover {
+  background: var(--tts-action-hover-bg);
+}
+.profileAction:disabled {
+  background: #f4f7f4;
+  color: #789181;
+}
+
+.voiceDialog {
+  width: min(48rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid #bbd7c1;
+  border-radius: 0.85rem;
+  color: #23362a;
+  background: #fbfdfb;
+  box-shadow: 0 1rem 3rem #102e213b;
+  font-family: system-ui, sans-serif;
+}
+
+.voiceDialog::backdrop {
+  background: #14332270;
+}
+
+@media (max-width: 28rem) {
+  .voiceDialog {
+    scroll-padding: 7rem 0 4.5rem;
+  }
+  html:has(.voiceDialog[open]) {
+    overflow: hidden;
+  }
+}
+
+.voiceDialogHeader {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid #d6e7d9;
+  background: var(--tts-action-bg);
+}
+
+.voiceDialogHeader h2 {
+  margin: 0 0 0.25rem;
+  color: #21583b;
+}
+.voiceDialogHeader p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #42634c;
 }
 
 .iconButton {

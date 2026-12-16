@@ -226,26 +226,41 @@ TTS uses the MLX audio sidecar regardless of the chat provider, except in
 download on first use. Open **TTS** (`/tts`) and choose a mode:
 
 - **Generate Voice:** Choose a language, describe the voice you want, and
-  enter the text. Click **Generate MP3**. No dataset is needed.
-- **Voice Clone:** Create `my_dataset/train.jsonl` in the repo root and put
-  your reference WAVs under `my_dataset/`. Add one JSON object per line,
-  with a speaker `name`, clip `label`, relative `audio` path, and exact
-  `text` transcript. For example, put `reference.wav` under
-  `my_dataset/speaker/` with this entry:
+  enter the text. Click **Generate MP3**. No voice profile is needed.
+- **Voice Clone:** Clone from a voice profile. A profile has one or more
+  moods, and each mood needs its own reference audio (an uncompressed mono or
+  stereo WAV up to 3 minutes and 32 MiB) and its transcript. Next to
+  **Voice profile**, click **Add voice profile** (+) to create a profile and
+  its first mood, or **Edit voice profile** (pencil) to rename the selected
+  profile or add or edit one of its moods.
 
-  ```json
-  {"name":"Example speaker","label":"greeting","audio":"speaker/reference.wav","text":"こんにちは。"}
-  ```
+  In the editor, upload the WAV, drag the waveform ends to trim, or drag
+  across a section in the middle and click **Remove selection**. Choose
+  **Original** or **Edited** and click **Play** to listen, and adjust
+  **Clip volume** as needed. **Undo**, **Revert to saved** and the
+  **Restore** buttons for removed sections undo audio edits. Type the words
+  heard in the edited clip as the transcript, then save the mood. Edits are
+  always rendered from the uploaded WAV, so they never stack, and a volume
+  that would clip cannot be saved. You can edit profiles without running the
+  audio sidecar.
 
-  Use recordings you have permission to clone. Select the speaker, reference,
-  and language, enter new text, then click **Clone Voice**. The dataset
-  directory is gitignored and is not supplied by the repo.
+  Use recordings you have permission to clone. Select the profile, mood and
+  language, enter new text, then click **Clone Voice**.
+
+The editor stores recordings, transcripts and edits in the gitignored
+`data/voices/` directory by default. Back up this directory to keep your
+profiles. Set `TTS_VOICES_DIR` (or YAML `tts.voices_dir`) to use a different
+directory for a local API; a relative path is resolved from the repo root.
+On the first local TTS-enabled startup without
+`voices.json`, existing `my_dataset/train.jsonl` entries and their WAVs
+are copied into the new directory without changing the legacy dataset.
 
 Play the result in the TTS tab or find the MP3 in `output/`. If the API
-runs in Docker, it reads the mounted dataset but the sidecar must be able to
-open the WAV at the **host** path. If the sidecar has its own copy of the
-dataset, mirror the relative WAV paths and set `DOCKER_TTS_REFERENCE_ROOT`
-to its absolute dataset directory (use `TTS_REFERENCE_ROOT` with a local API).
+runs in Docker, it writes profiles to the `data/voices/` bind mount. The
+sidecar opens WAVs at the host path, which Make sets to the checkout's
+`data/voices/` directory. If the sidecar uses another location, mirror
+the relative paths and set `DOCKER_TTS_REFERENCE_ROOT` to its absolute
+voice directory (use `TTS_REFERENCE_ROOT` with a local API).
 
 For a remote TTS sidecar, set `TTS_SERVER_URL` for the local API or
 `DOCKER_TTS_SERVER_URL` for Compose (default:

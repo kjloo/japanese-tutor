@@ -2,9 +2,83 @@ import { ApiError, createDomainClient, fetchBlob } from "../client";
 
 const speechClient = createDomainClient("speech");
 
-export interface TTSCharacter {
+export interface TimeRange {
+  start: number;
+  end: number;
+}
+
+export interface AudioRecipe {
+  start: number;
+  end: number | null;
+  cuts: TimeRange[];
+  gain_db: number;
+}
+
+export const EMPTY_RECIPE: AudioRecipe = {
+  start: 0,
+  end: null,
+  cuts: [],
+  gain_db: 0,
+};
+
+export interface VoiceMood {
+  id: string;
+  mood: string;
+  transcript: string;
+  recipe: AudioRecipe;
+}
+
+export interface VoiceProfile {
+  id: string;
   name: string;
-  refs: string[];
+  moods: VoiceMood[];
+}
+
+function moodPath(profile: string, voiceMood?: string): string {
+  return `profiles/${encodeURIComponent(profile)}/moods${voiceMood ? `/${encodeURIComponent(voiceMood)}` : ""}`;
+}
+
+export function fetchProfiles(): Promise<VoiceProfile[]> {
+  return speechClient.get("profiles");
+}
+
+export function saveVoiceProfile(form: FormData): Promise<VoiceProfile> {
+  return speechClient.post("profiles", form);
+}
+
+export function renameVoiceProfile(
+  id: string,
+  name: string,
+): Promise<VoiceProfile> {
+  return speechClient.put(`profiles/${encodeURIComponent(id)}`, { name });
+}
+
+export function saveVoiceMood(
+  profile: string,
+  voiceMood: string,
+  form: FormData,
+): Promise<VoiceProfile> {
+  const path = moodPath(profile, voiceMood);
+  return voiceMood
+    ? speechClient.put(path, form)
+    : speechClient.post(path, form);
+}
+
+export function voiceMoodAudio(profile: string, voiceMood: string): string {
+  return `${speechClient.url(moodPath(profile, voiceMood) + "/audio")}?original=true`;
+}
+
+export function previewVoiceMood(
+  profile: string,
+  voiceMood: string,
+  form: FormData,
+  signal?: AbortSignal,
+): Promise<Blob> {
+  return speechClient.post<Blob>(
+    voiceMood ? moodPath(profile, voiceMood) + "/preview" : "profiles/preview",
+    form,
+    { responseType: "blob", ...(signal ? { signal } : {}) },
+  );
 }
 
 export interface GenerateSpeechPayload {
@@ -43,17 +117,6 @@ export async function fetchLanguages(): Promise<string[]> {
   try {
     const data = await speechClient.get<{ languages?: string[] }>("languages");
     return data.languages ?? [];
-  } catch {
-    return [];
-  }
-}
-
-export async function fetchCharacters(): Promise<TTSCharacter[]> {
-  try {
-    const data = await speechClient.get<{ characters?: TTSCharacter[] }>(
-      "characters",
-    );
-    return data.characters ?? [];
   } catch {
     return [];
   }

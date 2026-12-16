@@ -101,7 +101,18 @@ async function runRequest<T>(request: () => Promise<{ data: T }>): Promise<T> {
     const response = await request();
     return response.data;
   } catch (error: unknown) {
-    throw toApiError(error);
+    const failure = toApiError(error);
+    const data = axios.isAxiosError(error) ? error.response?.data : undefined;
+    if (data instanceof Blob && data.type.includes("json")) {
+      const body: unknown = await new Response(data).json().catch(() => null);
+      if (isRecord(body) && typeof body.error === "string") {
+        throw new ApiError(body.error, {
+          status: failure.status,
+          cause: error,
+        });
+      }
+    }
+    throw failure;
   }
 }
 

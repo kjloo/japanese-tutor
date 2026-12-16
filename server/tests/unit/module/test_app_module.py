@@ -46,7 +46,7 @@ def test_none_mode_only_serves_mining(tmp_path, monkeypatch):
             "/tts",
             "/api/llm/status",
             "/api/speech/status",
-            "/api/speech/characters",
+            "/api/speech/profiles",
             "/api/speech/languages",
             "/api/speech/output/clip.mp3",
         ):

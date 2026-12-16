@@ -60,7 +60,7 @@ def test_generate_speech_generate_requires_instruct(client):
 @pytest.mark.usefixtures("client")
 @patch("app.controller.speech_controller.tts_service.generate_speech")
 def test_generate_speech_bad_reference(mock_generate, client):
-    # Unknown dataset reference surfaces as a 400
+    # Unknown voice profile or mood surfaces as a 400
     mock_generate.side_effect = ValueError("No reference found for name 'X'")
 
     payload = {
@@ -107,21 +107,6 @@ def test_get_status_route(mock_status, client):
     data = response.json()
     assert data["provider"] == "mlx-audio"
     assert data["available"] is True
-
-
-@pytest.mark.usefixtures("client")
-@patch("app.controller.speech_controller.DatasetService.get_available_labels_for_name")
-@patch("app.controller.speech_controller.DatasetService.get_character_names")
-def test_get_characters_route(mock_names, mock_labels, client):
-    mock_names.return_value = ["Fiora"]
-    mock_labels.return_value = ["normal", "happy"]
-
-    response = client.get("/api/speech/characters")
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "characters": [{"name": "Fiora", "refs": ["normal", "happy"]}]
-    }
 
 
 @pytest.mark.usefixtures("client")

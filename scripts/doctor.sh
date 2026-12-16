@@ -52,7 +52,7 @@ make_check() { "$make_cmd" -s --no-print-directory "PYTHON=$python_cmd" "$1"; }
 
 data_ready() {
     local path
-    [[ -d input && -d output && -d my_dataset && -f .ignorelist.json ]] || return 1
+    [[ -d input && -d output && -d data/voices && -f .ignorelist.json ]] || return 1
     for path in input output dictionaries .ignorelist.json; do
         [[ "server/$path" -ef "$path" ]] || return 1
     done

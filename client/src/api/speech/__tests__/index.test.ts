@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axios from "axios";
 import { ApiError, httpClient } from "../../client";
 import {
-  fetchCharacters,
+  fetchProfiles,
   fetchLanguages,
   fetchSpeechStatus,
   generateSpeech,
+  previewVoiceMood,
+  saveVoiceMood,
 } from "../index";
 
 describe("api/speech", () => {
@@ -19,6 +21,34 @@ describe("api/speech", () => {
     vi.restoreAllMocks();
   });
 
+  it("sends multipart voiceMood updates and requests WAV previews as blobs", async () => {
+    const form = new FormData();
+    form.set("recipe", '{"gain_db":-6}');
+    const put = vi
+      .spyOn(httpClient, "put")
+      .mockResolvedValueOnce({ data: { id: "voice" } });
+    const wav = new Blob(["audio"], { type: "audio/wav" });
+    const post = vi
+      .spyOn(httpClient, "post")
+      .mockResolvedValueOnce({ data: wav });
+    await expect(saveVoiceMood("voice", "voiceMood", form)).resolves.toEqual({
+      id: "voice",
+    });
+    expect(put).toHaveBeenCalledWith(
+      "/api/speech/profiles/voice/moods/voiceMood",
+      form,
+      undefined,
+    );
+    await expect(previewVoiceMood("voice", "voiceMood", form)).resolves.toBe(
+      wav,
+    );
+    expect(post).toHaveBeenCalledWith(
+      "/api/speech/profiles/voice/moods/voiceMood/preview",
+      form,
+      { responseType: "blob" },
+    );
+  });
+
   it("fetches languages from /api/speech/languages and falls back to [] on error", async () => {
     const getSpy = vi
       .spyOn(httpClient, "get")
@@ -30,16 +60,16 @@ describe("api/speech", () => {
     expect(await fetchLanguages()).toEqual([]);
   });
 
-  it("fetches characters from /api/speech/characters and falls back to [] on error", async () => {
-    const characters = [{ name: "Fiora", refs: ["normal", "happy"] }];
+  it("fetches voice profiles and surfaces request errors", async () => {
+    const profiles = [{ id: "profile", name: "Fiora", moods: [] }];
     const getSpy = vi
       .spyOn(httpClient, "get")
-      .mockResolvedValueOnce({ data: { characters } })
+      .mockResolvedValueOnce({ data: profiles })
       .mockRejectedValueOnce(new Error("HTTP 500"));
 
-    expect(await fetchCharacters()).toEqual(characters);
-    expect(getSpy).toHaveBeenCalledWith("/api/speech/characters", undefined);
-    expect(await fetchCharacters()).toEqual([]);
+    expect(await fetchProfiles()).toEqual(profiles);
+    expect(getSpy).toHaveBeenCalledWith("/api/speech/profiles", undefined);
+    await expect(fetchProfiles()).rejects.toThrow("HTTP 500");
   });
 
   it("fetches status from /api/speech/status", async () => {

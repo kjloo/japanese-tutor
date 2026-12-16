@@ -148,7 +148,8 @@ Saves the MP3 under `server/output/` and returns a playable URL.
 - **Body**:
   - `text` (string, required), `lang` (string, required)
   - `mode` (`"clone"` | `"generate"` — inferred from `name`+`ref` if omitted)
-  - clone: `name` + `ref` (character name and ref label from `my_dataset/`)
+  - clone: `name` + `ref` (`VoiceProfile` name and `VoiceMood` mood);
+    an unknown profile or mood is a `400`
   - generate: `instruct` (voice description)
   - optional `filename`, `instruct` (clone style hint), and sampling
     params `temperature`, `top_k`, `top_p`, `repetition_penalty`,
@@ -157,17 +158,52 @@ Saves the MP3 under `server/output/` and returns a playable URL.
 - **Status**: `400` on validation failure, `500` on provider failure
 
 When `TTS_REFERENCE_ROOT` is set, clone requests use reference paths
-relative to the dataset, rooted at that directory on the sidecar host.
+relative to the voices directory, rooted at that directory on the sidecar host.
 
 ### GET /api/speech/status
 - **Response**: `{"provider": string, "available": bool, "model": string}` —
   health-checks the TTS sidecar.
 
-### GET /api/speech/characters
-All TTS clone characters and their available reference clips from
-`my_dataset/`.
+### Voice profiles (`/api/speech/profiles`)
 
-- **Response**: `{"characters": [{"name": string, "refs": string[]}]}`
+A `VoiceProfile` has an `id`, a `name` and a list of `moods`. Each
+`VoiceMood` has an `id`, a `mood` label, a `transcript` of its reference
+audio, and an edit `recipe`. Every route that returns a profile returns
+this shape; stored file paths are not exposed. Profile names are unique,
+as are mood labels within a profile (1–100 characters each); transcripts
+are 1–10,000 characters. A reference audio upload must be a `.wav` file of
+at most 32 MiB holding uncompressed (PCM or float) mono or stereo audio up
+to 3 minutes. Validation failures return `400`; unknown profiles, moods or
+WAVs return `404`. These routes work without the MLX sidecar when TTS
+routes are enabled.
+
+| Method and relative path | Behavior |
+| --- | --- |
+| `GET /` | List voice profiles, sorted by name |
+| `POST /` | Create a voice profile and first mood with multipart `name`, `mood`, `transcript`, `wav`, and optional JSON-string `recipe` |
+| `POST /preview` | Render a draft reference WAV from multipart `wav` and JSON-string `recipe`, without saving |
+| `GET /{profile_id}` | Read a voice profile and its moods |
+| `PUT /{profile_id}` | Rename a profile with JSON `{"name": "..."}` |
+| `POST /{profile_id}/moods` | Add a mood with multipart `mood`, `transcript`, `wav`, and optional JSON-string `recipe` |
+| `PUT /{profile_id}/moods/{mood_id}` | Update the multipart `mood`, `transcript`, optional replacement `wav`, and optional JSON-string `recipe` |
+| `GET /{profile_id}/moods/{mood_id}/audio` | Play the saved reference audio; use `?original=true` for the original WAV |
+| `POST /{profile_id}/moods/{mood_id}/preview` | Return a rendered WAV for the multipart `recipe` and optional replacement `wav`, without saving |
+
+Recipes specify `start` and optional `end` in seconds, a list of interior
+`cuts` (up to 100, non-overlapping) with start/end times in the original
+WAV, and `gain_db` (-60 to +24). Cuts apply only where they intersect the
+kept trim range, but retain their original times. Every render starts from
+the mood's `original.wav` (or the replacement upload), so edits never stack.
+Renders keep the sample rate and channel count, are written as float WAV,
+and reject gain that would clip; an empty recipe stores the source WAV
+unchanged as `reference.wav`. The clone endpoint uses the mood's
+`reference.wav` and transcript.
+The local API stores `voices.json` and per-mood `original.wav` and
+`reference.wav` under `TTS_VOICES_DIR` (YAML `tts.voices_dir`; default
+`data/voices/`). When the manifest is absent, local startup copies valid
+legacy `my_dataset/train.jsonl` entries and WAVs without modifying them;
+otherwise a new installation starts with an empty manifest. Docker uses
+the writable `./data/voices:/data/voices` bind mount.
 
 ### GET /api/speech/languages
 - **Response**: `{"languages": string[]}` — languages supported by the

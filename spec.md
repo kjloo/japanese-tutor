@@ -5,7 +5,7 @@ Japanese Freq is a Japanese word-frequency analyzer: it parses subtitle and
 video sources with MeCab, tracks known/unknown words (MongoDB ignore list +
 Anki sync), restyles subtitles around new words, and offers LLM chat for
 study help. It also includes a text-to-speech tab (Qwen3-TTS via MLX on
-Apple Silicon) supporting voice cloning from a local dataset and voice
+Apple Silicon) supporting voice cloning from local voice profiles and voice
 design from prompt descriptions, with MP3 output.
 
 Startup defaults to `none`: word-frequency and mining features, with chat
@@ -49,9 +49,12 @@ settings in YAML are rejected at startup with their replacement nested paths.
   venv when available, without provisioning tools or packages.
   `make help` lists the local and Docker launch options and the optional
   Mac-native MLX sidecars.
-- **TTS dataset**: `my_dataset/` at repo root (gitignored) — character
-  wavs + `train.jsonl`. Generated MP3s land in `output/` and are
-  served at `/api/speech/output/`.
+- **Voice profiles**: each `VoiceProfile` has one or more `VoiceMood`s,
+  and each mood has a required reference audio WAV and transcript.
+  `data/voices/` at repo root (gitignored; `TTS_VOICES_DIR` or YAML
+  `tts.voices_dir` overrides it) holds the `voices.json` manifest and each
+  mood's original and edited reference WAVs. Generated MP3s land in
+  `output/` and are served at `/api/speech/output/`.
 
 ## Contributing
 Install the prerequisites in the README, run `make setup`, then

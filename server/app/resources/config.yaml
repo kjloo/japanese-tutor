@@ -26,6 +26,7 @@ llm:
   max_tokens: 2000
   timeout: 120
 tts:
+  voices_dir: data/voices
   # mlx-audio sidecar server (mlx_audio.server)
   server_url: "http://localhost:8081/v1"
   clone_model: "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"

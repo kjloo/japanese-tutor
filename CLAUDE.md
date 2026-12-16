@@ -42,5 +42,5 @@ text-to-speech, built with:
 - `.envrc` - Optional activation of the Make-managed Python environment
 - `.pre-commit-config.yaml` - Automated code quality hooks
 - `Makefile` - Centralized build/test/command interface
-- `my_dataset/` - Gitignored TTS voice-clone dataset (wavs + train.jsonl)
+- `data/voices/` - Gitignored TTS voice profiles and reference WAVs
 - `output/` - Generated MP3s, served at `/api/speech/output/`

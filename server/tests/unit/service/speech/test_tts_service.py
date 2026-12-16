@@ -13,15 +13,11 @@ def test_generate_speech_clone_calls_gateway(mock_gateway, tmp_path):
 
     with (
         patch.object(
-            tts_service.DatasetService,
-            "get_reference",
-            return_value={"text": "ref transcript"},
+            tts_service.VoiceProfileRepository,
+            "reference",
+            return_value=(tmp_path / "ref.wav", "ref transcript"),
         ),
-        patch.object(
-            tts_service.DatasetService,
-            "get_reference_audio_path",
-            return_value=tmp_path / "ref.wav",
-        ),
+        patch.object(tts_service.tts_config, "reference_root", None),
         patch.object(tts_service, "get_unique_path", return_value=out_path),
     ):
         result = tts_service.generate_speech(
@@ -51,18 +47,21 @@ def test_generate_speech_clone_calls_gateway(mock_gateway, tmp_path):
 
 
 @patch("app.service.speech.tts_service.tts_gateway")
-def test_generate_speech_clone_uses_sidecar_dataset_path(
+def test_generate_speech_clone_uses_sidecar_voice_path(
     mock_gateway, monkeypatch, tmp_path
 ):
-    jsonl = tmp_path / "dataset" / "train.jsonl"
-    jsonl.parent.mkdir()
-    jsonl.write_text(
-        '{"name":"Fiora","label":"normal","audio":"clips/ref.wav","text":"reference"}\n',
-        encoding="utf-8",
+    voices = tmp_path / "data" / "voices"
+    monkeypatch.setattr(tts_service.tts_config, "voices_dir", voices)
+    monkeypatch.setattr(
+        tts_service.VoiceProfileRepository,
+        "reference",
+        lambda self, name, mood: (
+            voices / "profile" / "mood" / "reference.wav",
+            "reference",
+        ),
     )
-    host_dataset = tmp_path / "host checkout" / "my_dataset"
-    monkeypatch.setattr(tts_service.DatasetService, "JSONL_PATH", str(jsonl))
-    monkeypatch.setattr(tts_service.tts_config, "reference_root", str(host_dataset))
+    host_voices = tmp_path / "host checkout" / "data" / "voices"
+    monkeypatch.setattr(tts_service.tts_config, "reference_root", str(host_voices))
     monkeypatch.setattr(
         tts_service, "get_unique_path", lambda *args, **kwargs: tmp_path / "clone.mp3"
     )
@@ -79,7 +78,9 @@ def test_generate_speech_clone_uses_sidecar_dataset_path(
     )
 
     request = mock_gateway.generate_speech.call_args[0][0]
-    assert Path(request["ref_audio"]) == host_dataset / "clips" / "ref.wav"
+    assert (
+        Path(request["ref_audio"]) == host_voices / "profile" / "mood" / "reference.wav"
+    )
 
 
 @patch("app.service.speech.tts_service.tts_gateway")

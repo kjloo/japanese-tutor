@@ -3,7 +3,10 @@ from pathlib import Path
 from app.gateway.speech import tts_gateway
 from app.module.logging_module import logger
 from app.module.tts_module import tts_config
-from app.service.speech.dataset_service import DatasetService
+from app.service.speech.voice_profile_repository import (
+    ProfileNotFound,
+    VoiceProfileRepository,
+)
 from app.util.exceptions import ServiceError
 from app.util.tts_utils import get_unique_path
 
@@ -41,7 +44,7 @@ def generate_speech(payload: dict) -> dict:
 
     Two modes are supported:
 
-    - ``clone``: Clone a dataset voice using its reference audio and transcript.
+    - ``clone``: Clone a voice profile mood using its reference audio and transcript.
     - ``generate``: Create a new voice from a natural-language description.
 
     Expected payload:
@@ -50,7 +53,7 @@ def generate_speech(payload: dict) -> dict:
         "text": "Hello world",
         "lang": "English",
         "filename": "my_audio_file",
-        "name": "SpeakerName",      // clone only
+        "name": "ProfileName",      // clone only
         "ref": "label",             // clone only
         "instruct": "A calm ...",   // generate only
         "temperature": 0.9,         // generate (optional)
@@ -61,7 +64,7 @@ def generate_speech(payload: dict) -> dict:
     }
 
     The filename is optional. When provided, it is indexed starting at _01
-    (e.g. Fiora_hello_01.mp3) and prefixed with the speaker name in clone mode.
+    (e.g. Fiora_hello_01.mp3) and prefixed with the voice profile name in clone mode.
     """
     text = payload.get("text")
     lang = payload.get("lang")
@@ -92,14 +95,16 @@ def generate_speech(payload: dict) -> dict:
     }
 
     if mode == "clone":
-        ref_entry = DatasetService.get_reference(name, ref)
-        ref_audio_path = DatasetService.get_reference_audio_path(name, ref)
+        repository = VoiceProfileRepository.configured()
+        try:
+            ref_audio_path, reference_text = repository.reference(name, ref)
+        except ProfileNotFound as exc:
+            raise ValueError(str(exc)) from exc
         if tts_config.reference_root:
-            dataset_dir = Path(DatasetService.JSONL_PATH).parent.resolve()
-            relative_path = ref_audio_path.resolve().relative_to(dataset_dir)
+            relative_path = ref_audio_path.relative_to(repository.root)
             ref_audio_path = Path(tts_config.reference_root) / relative_path
         speech_request["ref_audio"] = str(ref_audio_path)
-        speech_request["ref_text"] = ref_entry["text"]
+        speech_request["ref_text"] = reference_text
     else:
         speech_request["instruct"] = instruct
 
@@ -109,12 +114,11 @@ def generate_speech(payload: dict) -> dict:
             "TTS provider returned no audio. Check the mlx-audio sidecar."
         )
 
-    # Save as MP3. The filename is always indexed and prefixed by speaker name.
-    file_speaker = name if mode == "clone" else (name or "Design")
+    file_profile = name if mode == "clone" else (name or "Design")
     out_path = get_unique_path(
         str(OUTPUT_DIR),
         "clone" if mode == "clone" else "voice_design",
-        file_speaker,
+        file_profile,
         lang,
         filename,
         suffix=".mp3",
