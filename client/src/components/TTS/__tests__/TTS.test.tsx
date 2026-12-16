@@ -1,5 +1,13 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { suggestVoiceDescription } from "../../../api/llm";
 import {
   fetchProfiles,
   fetchLanguages,
@@ -8,6 +16,7 @@ import {
 import TTS from "../TTS";
 
 vi.mock("../../../api/speech");
+vi.mock("../../../api/llm");
 vi.mock("../VoiceProfileEditor", () => ({
   default: ({
     onSaved,
@@ -115,4 +124,78 @@ it("opens on the selected voice and mood, then restores focus on close", async (
   );
   expect(screen.queryByRole("option", { name: "Yui" })).not.toBeInTheDocument();
   expect(fetchProfiles).toHaveBeenCalledTimes(1);
+});
+
+async function openGenerateVoice() {
+  vi.mocked(fetchProfiles).mockResolvedValue([profile]);
+  render(<TTS />);
+  await screen.findByRole("option", { name: "Happy" });
+  expect(
+    screen.queryByRole("button", { name: "Suggest voice description" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Generate Voice" }));
+  return screen.getByRole("button", { name: "Suggest voice description" });
+}
+
+it("suggests an editable voice description from the text to speak in Generate Voice only", async () => {
+  const description = "An excited, energetic, lively voice.";
+  let finish!: (value: string) => void;
+  vi.mocked(suggestVoiceDescription).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const button = await openGenerateVoice();
+  expect(button).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Text to speak:"), {
+    target: { value: " 日本に行くぞ！ " },
+  });
+  fireEvent.click(button);
+
+  expect(button).toBeDisabled();
+  expect(suggestVoiceDescription).toHaveBeenCalledWith("日本に行くぞ！");
+  await act(async () => finish(description));
+  const field = screen.getByLabelText("Voice description:");
+  expect(field).toHaveValue(description);
+  expect(button).toBeEnabled();
+  fireEvent.change(field, { target: { value: "A softer voice." } });
+  expect(field).toHaveValue("A softer voice.");
+});
+
+it("preserves the current voice description when a suggestion fails", async () => {
+  vi.mocked(suggestVoiceDescription).mockRejectedValueOnce(
+    new Error("Could not suggest a voice description"),
+  );
+  const button = await openGenerateVoice();
+  fireEvent.change(screen.getByLabelText("Text to speak:"), {
+    target: { value: "日本に行くぞ！" },
+  });
+  const field = screen.getByLabelText("Voice description:");
+  fireEvent.change(field, { target: { value: "My voice description" } });
+  fireEvent.click(button);
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not suggest a voice description",
+  );
+  expect(field).toHaveValue("My voice description");
+  await waitFor(() => expect(button).toBeEnabled());
+});
+
+it("does not overwrite manual edits made while a suggestion is pending", async () => {
+  let finish!: (value: string) => void;
+  vi.mocked(suggestVoiceDescription).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const button = await openGenerateVoice();
+  fireEvent.change(screen.getByLabelText("Text to speak:"), {
+    target: { value: "日本に行くぞ！" },
+  });
+  fireEvent.click(button);
+  const field = screen.getByLabelText("Voice description:");
+  fireEvent.change(field, { target: { value: "A voice of my own." } });
+  await act(async () => finish("The late suggestion."));
+
+  expect(field).toHaveValue("A voice of my own.");
 });

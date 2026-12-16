@@ -32,6 +32,14 @@ export async function generateLlmResponse(
   return data.response || "No response received";
 }
 
+export async function suggestVoiceDescription(text: string): Promise<string> {
+  const data = await llmClient.post<{ description: string }, { text: string }>(
+    "voice-description",
+    { text },
+  );
+  return data.description;
+}
+
 export async function fetchLlmStatus(): Promise<LlmStatus> {
   return llmClient.get<LlmStatus>("status");
 }

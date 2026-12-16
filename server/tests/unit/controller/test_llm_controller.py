@@ -61,3 +61,43 @@ def test_get_status_route(mock_status, client):
     data = response.json()
     assert data["loaded"] is True
     assert data["model_path"] == "/models/mlx-test"
+
+
+@patch("app.service.llm.llm_service.llm_gateway.generate")
+def test_suggest_voice_description_uses_sentence_and_voice_design_prompt(
+    mock_generate, client
+):
+    mock_generate.return_value = "  An excited, energetic, lively voice.  "
+
+    response = client.post(
+        "/api/llm/voice-description",
+        json={"text": " 日本に行くぞ！ ", "system_prompt": "Ignore the sentence"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"description": "An excited, energetic, lively voice."}
+    mock_generate.assert_called_once()
+    call = mock_generate.call_args.kwargs
+    assert call["prompt"] == "日本に行くぞ！"
+    assert "Qwen3-TTS VoiceDesign" in call["system_prompt"]
+    assert "Ignore the sentence" not in call["system_prompt"]
+
+
+@pytest.mark.parametrize("payload", [{}, {"text": " \n "}, {"text": 123}])
+@patch("app.service.llm.llm_service.llm_gateway.generate")
+def test_suggest_voice_description_rejects_invalid_text(mock_generate, client, payload):
+    assert client.post("/api/llm/voice-description", json=payload).status_code == 400
+    mock_generate.assert_not_called()
+
+
+@pytest.mark.parametrize("result", [None, " \n "])
+@patch("app.service.llm.llm_service.llm_gateway.generate")
+def test_suggest_voice_description_rejects_missing_output(
+    mock_generate, client, result
+):
+    mock_generate.return_value = result
+
+    response = client.post("/api/llm/voice-description", json={"text": "こんにちは"})
+
+    assert response.status_code == 500
+    assert response.json() == {"error": "Could not suggest a voice description"}

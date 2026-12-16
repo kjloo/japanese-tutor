@@ -6,7 +6,9 @@ video sources with MeCab, tracks known/unknown words (MongoDB ignore list +
 Anki sync), restyles subtitles around new words, and offers LLM chat for
 study help. It also includes a text-to-speech tab (Qwen3-TTS via MLX on
 Apple Silicon) supporting voice cloning from local voice profiles and voice
-design from prompt descriptions, with MP3 output.
+design from prompt descriptions, with MP3 output. Generate Voice can
+suggest a one-time voice description from the text to speak using the
+configured LLM.
 
 Startup defaults to `none`: word-frequency and mining features, with chat
 and TTS disabled. To enable model features, select `mlx`, `ollama`, or
