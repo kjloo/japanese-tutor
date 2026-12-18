@@ -202,7 +202,11 @@ The local API stores `voices.json` and per-mood `original.wav` and
 `reference.wav` under `TTS_VOICES_DIR` (YAML `tts.voices_dir`; default
 `data/voices/`). When the manifest is absent, local startup copies valid
 legacy `my_dataset/train.jsonl` entries and WAVs without modifying them;
-otherwise a new installation starts with an empty manifest. Docker uses
+otherwise a new installation starts with an empty manifest.
+`python -m app.service.speech.import_legacy_voices` (`make voices/import`)
+adds valid legacy moods missing from an existing manifest, matching
+profiles by legacy id or name and moods by label, so reruns add nothing
+and edited moods are kept. It skips invalid rows with a warning. Docker uses
 the writable `./data/voices:/data/voices` bind mount.
 
 ### GET /api/speech/languages

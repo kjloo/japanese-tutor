@@ -58,6 +58,14 @@ data_ready() {
     done
 }
 
+voices_writable() {
+    [[ -z $(find "$voices_dir" -exec sh -c 'for path; do [ -w "$path" ] || { echo "$path"; exit; }; done' sh {} + 2>/dev/null) ]]
+}
+
+legacy_imported() {
+    [[ -f $voices_dir/voices.json && ! $legacy_dataset -nt $voices_dir/voices.json ]]
+}
+
 archives_ready() {
     [[ $(head -c 2 dictionaries/unidic-3.10.zip) == PK &&
        $(head -c 2 dictionaries/jmdict_english.zip) == PK ]]
@@ -136,6 +144,14 @@ fi
 printf '\nProject\n'
 check FAIL 'Git LFS dictionaries' 'Run git lfs install && git lfs pull.' archives_ready
 check FAIL 'Shared data directories and server links' "Run make server/prepare$python_arg. If it reports conflicting media directories, follow its instructions." data_ready
+voices_dir=${TTS_VOICES_DIR:-data/voices}
+legacy_dataset=my_dataset/train.jsonl
+if [[ -d $voices_dir ]]; then
+    check WARN "Voice profiles in $voices_dir are writable by $(id -un)" "Run sudo chown -R $(id -u):$(id -g) $voices_dir (a container may have written it as root)." voices_writable
+fi
+if [[ -f $legacy_dataset ]]; then
+    check WARN "Legacy $legacy_dataset is imported into $voices_dir" "Run make voices/import$python_arg (it never changes my_dataset/)." legacy_imported
+fi
 check FAIL 'Server venv is current with requirements.txt' "Run make server/setup$python_arg." make_check server/ready
 check FAIL 'Client dependencies are current with the lockfile' 'Run make client/setup.' make_check client/ready
 check WARN '.env is present (optional)' 'Run cp -n .env.example .env if you need overrides; otherwise use the defaults.' test -f .env

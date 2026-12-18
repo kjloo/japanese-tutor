@@ -247,27 +247,47 @@ download on first use. Open **TTS** (`/tts`) and choose a mode:
   Use recordings you have permission to clone. Select the profile, mood and
   language, enter new text, then click **Clone Voice**.
 
-The editor stores recordings, transcripts and edits in the gitignored
-`data/voices/` directory by default. Back up this directory to keep your
-profiles. Set `TTS_VOICES_DIR` (or YAML `tts.voices_dir`) to use a different
-directory for a local API; a relative path is resolved from the repo root.
-On the first local TTS-enabled startup without
-`voices.json`, existing `my_dataset/train.jsonl` entries and their WAVs
-are copied into the new directory without changing the legacy dataset.
+Play the result in the TTS tab or find the MP3 in `output/`.
 
-Play the result in the TTS tab or find the MP3 in `output/`. If the API
-runs in Docker, it writes profiles to the `data/voices/` bind mount. The
-sidecar opens WAVs at the host path, which Make sets to the checkout's
-`data/voices/` directory. If the sidecar uses another location, mirror
-the relative paths and set `DOCKER_TTS_REFERENCE_ROOT` to its absolute
-voice directory (use `TTS_REFERENCE_ROOT` with a local API).
+#### Voice storage
 
-For a remote TTS sidecar, set `TTS_SERVER_URL` for the local API or
-`DOCKER_TTS_SERVER_URL` for Compose (default:
+Voice profiles live in the gitignored `data/voices/` directory; back it up
+to keep them. Each `VoiceMood` stores `original.wav` (the upload) and
+`reference.wav` (the edited reference audio sent to the sidecar), listed in
+`voices.json`.
+
+| Setting | Applies to | Default | Set it when |
+| --- | --- | --- | --- |
+| `TTS_VOICES_DIR` | Local API (YAML `tts.voices_dir`) | `data/voices/` (relative paths start at the repo root) | You keep profiles elsewhere. Docker fixes it at `/data/voices`, bind-mounted from `./data/voices`. |
+| `TTS_REFERENCE_ROOT` | Local API | Unset: the sidecar gets the API's own WAV paths | The sidecar sees the voices directory at another path. |
+| `DOCKER_TTS_REFERENCE_ROOT` | API in Docker (passed as `TTS_REFERENCE_ROOT`) | The checkout's `data/voices/` (set by Make) | You run `docker compose` directly or the sidecar sees another path. |
+
+**Legacy voices.** If you have `my_dataset/train.jsonl`, run
+`make voices/import`. It copies its entries and WAVs into the voices
+directory, skips moods already there (including renamed profiles), and
+never changes `my_dataset/`, so rerun it after adding entries. It uses the
+local server venv when Python 3.13 is available, otherwise the server
+container with `my_dataset/` mounted read-only (`DOCKER=1` forces Docker).
+`make doctor` warns when `train.jsonl` is newer than the import or when you
+cannot write to the voices directory, for example after a container wrote
+it as root.
+
+**Docker.** `make docker/run` runs the container as your user, so files in
+`data/voices/` stay yours. The sidecar opens each WAV at its host path, so
+with plain `docker compose`, export `APP_USER=$(id -u):$(id -g)` and an
+absolute `DOCKER_TTS_REFERENCE_ROOT` yourself.
+
+**Remote sidecar.** The sidecar reads reference audio from its own disk.
+Copy the voices directory to the sidecar host with the same relative paths
+(for example `rsync -a data/voices/ host:/srv/voices/`), then set
+`TTS_REFERENCE_ROOT=/srv/voices` for a local API or
+`DOCKER_TTS_REFERENCE_ROOT=/srv/voices` for Docker. Copy again after
+editing moods. Point the API at the sidecar with `TTS_SERVER_URL` (local)
+or `DOCKER_TTS_SERVER_URL` (Compose, default
 `http://host.docker.internal:8081/v1`). The MLX Make targets bind to
-loopback by default; if the API cannot reach the sidecar, set `MLX_HOST`
-to a reachable interface on a trusted network. See
-[Choosing an LLM mode](#choosing-an-llm-mode) for chat provider URLs.
+loopback by default; set `MLX_HOST` to a reachable interface on a trusted
+network. See [Choosing an LLM mode](#choosing-an-llm-mode) for chat
+provider URLs.
 
 ## Development checks
 

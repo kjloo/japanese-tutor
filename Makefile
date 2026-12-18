@@ -16,7 +16,7 @@ SERVER_STAMP := $(VENV)/.setup-stamp
 CLIENT_STAMP := client/node_modules/.setup-stamp
 MLX_STAMP := $(MLX_VENV)/.setup-stamp
 
-.PHONY: help setup doctor check-python check-node check-tools data/setup dev run stop infra/up build docker/build docker/run docker/stop docker/logs
+.PHONY: help setup doctor check-python check-node check-tools data/setup voices/import voices/import/local voices/import/docker dev run stop infra/up build docker/build docker/run docker/stop docker/logs
 .PHONY: server/setup server/ready server/ensure server/prepare server/serve server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
 .PHONY: client/setup client/ready client/ensure client/run client/test client/lint client/format client/clean
 .PHONY: sidecar/setup sidecar/ready sidecar/check-platform sidecar/ensure sidecar/run tts-sidecar/run hooks/install quality format clean
@@ -70,6 +70,20 @@ data/setup: ## 📚 Check Git LFS dictionaries and prepare shared input/output
 	done
 	mkdir -p input output data/voices
 	@test -e .ignorelist.json || printf '[]\n' > .ignorelist.json
+
+voices/import: ## 🎙️  Copy legacy my_dataset/train.jsonl voices into data/voices (rerunnable; DOCKER=1 forces Docker)
+	@test -f my_dataset/train.jsonl || { echo 'No my_dataset/train.jsonl to import.'; exit 0; }; \
+	if [ -z "$(DOCKER)" ] && { { $(server_ready); } || $(PYTHON) -c 'import sys; sys.exit(sys.version_info[:2] != (3, 13))'; } >/dev/null 2>&1; then \
+		$(MAKE) --no-print-directory voices/import/local; \
+	else \
+		$(MAKE) --no-print-directory voices/import/docker; \
+	fi
+
+voices/import/local: server/ensure ## Import legacy voices with the local server venv (honors TTS_VOICES_DIR in .env)
+	cd server && "$(VENV)/bin/python" -m app.service.speech.import_legacy_voices $(if $(wildcard .env),--env-file ../.env)
+
+voices/import/docker: data/setup ## Import legacy voices in the server container, with my_dataset/ mounted read-only
+	APP_USER="$(APP_USER)" $(COMPOSE) run --rm --no-deps --build -v "$(CURDIR)/my_dataset:/server/my_dataset:ro" japanese-freq python -m app.service.speech.import_legacy_voices
 
 dev: server/prepare client/ensure check-tools ## 🔥 Run the local web stack with hot reload (Ctrl-C to stop the web processes)
 	@$(MAKE) infra/up

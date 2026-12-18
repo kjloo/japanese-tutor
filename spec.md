@@ -42,8 +42,9 @@ settings in YAML are rejected at startup with their replacement nested paths.
   out of date (stamp files under `.direnv/` and `client/node_modules/`).
   Local API launches and server tests also prepare the shared data paths
   independently of dependency freshness. `make doctor` reports tooling,
-  project files and dependencies, MongoDB health, port listeners, and
-  optional Apple Silicon MLX setup without changing anything. It provides
+  project files and dependencies, voice profile write access, un-imported
+  legacy voices, MongoDB health, port listeners, and optional Apple Silicon
+  MLX setup without changing anything. It provides
   next steps and exits nonzero only on required failures.
   Optional direnv loads `.env` and activates the server
   venv when available, without provisioning tools or packages.
@@ -53,7 +54,9 @@ settings in YAML are rejected at startup with their replacement nested paths.
   and each mood has a required reference audio WAV and transcript.
   `data/voices/` at repo root (gitignored; `TTS_VOICES_DIR` or YAML
   `tts.voices_dir` overrides it) holds the `voices.json` manifest and each
-  mood's original and edited reference WAVs. Generated MP3s land in
+  mood's original and edited reference WAVs. `make voices/import` copies
+  legacy `my_dataset/train.jsonl` voices into it, locally or in the server
+  container, without modifying `my_dataset/`. Generated MP3s land in
   `output/` and are served at `/api/speech/output/`.
 
 ## Contributing
