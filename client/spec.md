@@ -53,6 +53,12 @@ capabilities request fails.
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
 | `WaveformEditor` | Shows the reference audio waveform from the original WAV. Trim handles can be dragged or moved with arrow keys (0.05 s, Shift 0.5 s); dragging across the waveform selects a middle section to play or remove, and removed sections can be restored. **Set exact times** has numeric trim and selection inputs. **Clip volume** ranges from -12 to +12 dB and warns when the edit would clip. One player switches between **Original** and **Edited**; Edited playback renders the recipe on the server when Play is clicked. **Undo** (Ctrl/Cmd+Z) and **Revert to saved** change only the audio edits. | `GET /api/speech/profiles/{profile_id}/moods/{mood_id}/audio`, `POST /api/speech/profiles/preview`, `POST /api/speech/profiles/{profile_id}/moods/{mood_id}/preview` |
 
+In **Generate Voice** only, **Suggest voice description** uses **Text to
+speak** to fill the editable **Voice description** field via
+`POST /api/llm/voice-description`. It is disabled for blank text and
+while a suggestion is pending. It does not generate audio or change clone
+voice profiles.
+
 ## API Layer (`src/api/`)
 - `src/api/client.ts` provides the shared axios instance (`httpClient`),
   `ApiError` / `toApiError` error normalization, `buildApiPath` /

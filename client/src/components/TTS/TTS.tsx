@@ -13,8 +13,10 @@ import {
   faDice,
   faPen,
   faPlus,
+  faWandMagicSparkles,
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
+import { suggestVoiceDescription } from "../../api/llm";
 import {
   fetchProfiles,
   fetchLanguages,
@@ -96,6 +98,9 @@ const TTS: FunctionComponent = () => {
   const [selectedName, setSelectedName] = useState("");
   const [selectedMood, setSelectedMood] = useState("");
   const [instruct, setInstruct] = useState("");
+  const [suggestingDescription, setSuggestingDescription] = useState(false);
+  const [descriptionError, setDescriptionError] = useState("");
+  const descriptionRevision = useRef(0);
 
   // Common Qwen3-TTS generation settings (generate mode).
   const [temperature, setTemperature] = useState("0.9");
@@ -171,6 +176,34 @@ const TTS: FunctionComponent = () => {
     if (profilesLoading || profiles.length === 0) return;
     const randomProfile = profiles[Math.floor(Math.random() * profiles.length)];
     handleProfileChange(randomProfile.name);
+  };
+
+  function invalidateDescriptionSuggestion() {
+    descriptionRevision.current += 1;
+    setDescriptionError("");
+  }
+
+  const handleSuggestDescription = async () => {
+    const sentence = text.trim();
+    if (!sentence || suggestingDescription) return;
+
+    const revision = descriptionRevision.current;
+    setSuggestingDescription(true);
+    setDescriptionError("");
+    try {
+      const description = await suggestVoiceDescription(sentence);
+      if (descriptionRevision.current === revision) setInstruct(description);
+    } catch (err) {
+      if (descriptionRevision.current === revision) {
+        setDescriptionError(
+          err instanceof Error
+            ? err.message
+            : "Could not suggest a voice description",
+        );
+      }
+    } finally {
+      setSuggestingDescription(false);
+    }
   };
 
   const handleGenerate = async () => {
@@ -309,7 +342,10 @@ const TTS: FunctionComponent = () => {
       >
         <button
           type="button"
-          onClick={() => setMode("clone")}
+          onClick={() => {
+            if (mode !== "clone") invalidateDescriptionSuggestion();
+            setMode("clone");
+          }}
           className={modeButtonClass("clone")}
         >
           Voice Clone
@@ -479,17 +515,42 @@ const TTS: FunctionComponent = () => {
         <>
           {/* Voice Instruction */}
           <div className={styles.field}>
-            <label htmlFor="instruct" className={styles.label}>
-              Voice description:
-            </label>
+            <div className={styles.descriptionHeading}>
+              <label htmlFor="instruct" className={styles.label}>
+                Voice description:
+              </label>
+              <button
+                type="button"
+                className={styles.iconButton}
+                aria-label="Suggest voice description"
+                title="Suggest a voice description from the text to speak"
+                disabled={!text.trim() || suggestingDescription}
+                onClick={handleSuggestDescription}
+              >
+                <FontAwesomeIcon icon={faWandMagicSparkles} />
+              </button>
+            </div>
             <textarea
               id="instruct"
               rows={3}
               value={instruct}
-              onChange={(e) => setInstruct(e.target.value)}
+              onChange={(e) => {
+                invalidateDescriptionSuggestion();
+                setInstruct(e.target.value);
+              }}
               placeholder="A calm, deep male voice with a slight British accent..."
               className={styles.input}
             />
+            {suggestingDescription && (
+              <p role="status" className={styles.help}>
+                Suggesting a voice description…
+              </p>
+            )}
+            {descriptionError && (
+              <p role="alert" className={`${styles.help} ${styles.helpError}`}>
+                {descriptionError}
+              </p>
+            )}
           </div>
 
           {/* Sampling Settings */}
@@ -529,7 +590,10 @@ const TTS: FunctionComponent = () => {
           id="text"
           rows={3}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            invalidateDescriptionSuggestion();
+            setText(e.target.value);
+          }}
           placeholder="Enter the text you want to convert to speech..."
           className={styles.input}
         />

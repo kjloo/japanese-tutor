@@ -80,6 +80,27 @@ def test_configured_provider_serves_chat(
             timeout=12,
         )
 
+        post.return_value.json.return_value = {
+            "choices": [{"message": {"content": "A bright, excited voice."}}]
+        }
+        suggestion = client.post(
+            "/api/llm/voice-description", json={"text": "日本に行くぞ！"}
+        )
+        assert suggestion.status_code == 200
+        assert suggestion.json() == {"description": "A bright, excited voice."}
+        assert post.call_args.args == (f"{base_url}/chat/completions",)
+        assert post.call_args.kwargs["headers"] == headers
+        request = post.call_args.kwargs["json"]
+        assert request["model"] == model
+        assert request["messages"][0]["role"] == "system"
+        assert "Qwen3-TTS VoiceDesign" in request["messages"][0]["content"]
+        user_message = request["messages"][1]
+        assert user_message["role"] == "user"
+        assert "日本に行くぞ！" in user_message["content"]
+        assert user_message["content"].endswith(
+            "Return only the voice description in English."
+        )
+
         get.side_effect = requests.ConnectionError
         post.side_effect = requests.ConnectionError
         status = client.get("/api/llm/status").json()

@@ -52,4 +52,5 @@ def test_none_mode_only_serves_mining(tmp_path, monkeypatch):
         ):
             assert client.get(path).status_code == 404
         assert client.post("/api/llm/generate", json={}).status_code == 404
+        assert client.post("/api/llm/voice-description", json={}).status_code == 404
         assert client.post("/api/speech/generate", json={}).status_code == 404

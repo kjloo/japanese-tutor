@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../../client";
-import { fetchLlmStatus, generateLlmResponse } from "../index";
+import {
+  fetchLlmStatus,
+  generateLlmResponse,
+  suggestVoiceDescription,
+} from "../index";
 
 describe("api/llm", () => {
   afterEach(() => {
@@ -42,5 +46,20 @@ describe("api/llm", () => {
 
     expect(await fetchLlmStatus()).toEqual(status);
     expect(getSpy).toHaveBeenCalledWith("/api/llm/status", undefined);
+  });
+
+  it("posts the text to speak and returns the suggested voice description", async () => {
+    const postSpy = vi.spyOn(httpClient, "post").mockResolvedValueOnce({
+      data: { description: "A bright, lively voice." },
+    });
+
+    expect(await suggestVoiceDescription("日本に行くぞ！")).toBe(
+      "A bright, lively voice.",
+    );
+    expect(postSpy).toHaveBeenCalledWith(
+      "/api/llm/voice-description",
+      { text: "日本に行くぞ！" },
+      undefined,
+    );
   });
 });

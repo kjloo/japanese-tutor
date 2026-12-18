@@ -35,3 +35,18 @@ def generate_response(payload: dict):
 @llm_routes.get("/status")
 def get_status() -> dict:
     return llm_service.get_llm_status()
+
+
+@llm_routes.post("/voice-description")
+def suggest_voice_description(payload: dict):
+    text = payload.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return JSONResponse({"error": "Text to speak is required"}, status_code=400)
+
+    try:
+        return {"description": llm_service.suggest_voice_description(text.strip())}
+    except Exception as e:  # noqa: BLE001
+        logger.error("Voice description generation failed: %s", e)
+        return JSONResponse(
+            {"error": "Could not suggest a voice description"}, status_code=500
+        )
