@@ -142,6 +142,10 @@ def test_voice_description_raises_when_retry_still_contains_cjk(mock_generate, c
             "A frightened whisper、『怖いよ。』 then a sharp inhale。",
             "A frightened whisper, then a sharp inhale.",
         ),
+        (
+            'Voice: Speak softly. Pause after "近づいてくる", then whisper "怖いよ。".',
+            "Speak softly. Pause after that part of the line, then whisper that part of the line.",
+        ),
     ],
 )
 @patch.object(llm_service.llm_gateway, "generate")

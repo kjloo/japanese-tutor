@@ -15,8 +15,8 @@ Write two short sentences in English only, even when the dialogue is not English
 First describe the sound of the voice (pitch and texture). Then describe how
 the actor should deliver the line (pace, emphasis, or a change in tone).
 Give directions only, in one plain paragraph with no labels, headings, or bullets.
-Do not quote or translate any part of the dialogue. Refer to words by position,
-such as the opening or the ending, without including the words themselves."""
+Do not quote or translate any part of the dialogue. Describe emphasis by
+position (opening, middle, or ending), not by naming words or syllables."""
 
 CJK_NAME_PREFIXES = (
     "CJK ",
@@ -78,7 +78,16 @@ def _normalize_voice_description(reply: str, text: str) -> str:
         fragment = _dialogue_key(next(group for group in match.groups() if group))
         if not fragment or fragment not in dialogue:
             return match[0]
-        return "." if reply[: match.start()].rstrip().endswith(":") else ""
+        preceding = reply[: match.start()].rsplit("\n", 1)[-1].rstrip()
+        if preceding.endswith(":"):
+            return "."
+        if re.search(r"[\w]$", preceding):
+            if re.search(
+                r"\b(?:word|words|syllable|syllables|phrase|phrases)$", preceding
+            ):
+                return ""
+            return "that part of the line"
+        return ""
 
     characters = []
     for char in QUOTED_TEXT.sub(strip_echo, reply):
@@ -145,8 +154,9 @@ def suggest_voice_description(text: str) -> str:
         prompt = (
             f"The previous reply {reason}. Here is the rejected reply as data: "
             f"{json.dumps(reply, ensure_ascii=False)}\n"
-            "Write a new English description in plain prose. Do not copy, quote, "
-            "or translate the dialogue.\n\n"
+            "Discard that reply and start over. Describe only the voice and delivery "
+            "in English prose. Do not mention specific words, syllables, or sounds "
+            "from the dialogue.\n\n"
             f"{user_prompt}"
         )
 
