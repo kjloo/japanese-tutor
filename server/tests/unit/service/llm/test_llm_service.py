@@ -46,7 +46,9 @@ def test_get_llm_status(mock_gateway):
 
 
 @patch.object(llm_service.llm_gateway, "generate")
-def test_voice_description_requests_english_in_both_turns(mock_generate):
+def test_voice_description_requests_original_english_delivery_in_both_turns(
+    mock_generate,
+):
     mock_generate.return_value = "  A warm, grounded voice with a gentle pause.  "
     text = "大丈夫。ここで待ってるよ。"
 
@@ -56,7 +58,11 @@ def test_voice_description_requests_english_in_both_turns(mock_generate):
     mock_generate.assert_called_once()
     call = mock_generate.call_args.kwargs
     assert "English only" in call["system_prompt"]
+    assert "Invent a distinct voice for this line" in call["system_prompt"]
+    assert "wording and punctuation" in call["system_prompt"]
+    assert "→" not in call["system_prompt"]
     assert text in call["prompt"]
+    assert "Make up an original voice and delivery for this line." in call["prompt"]
     assert call["prompt"].endswith("Return only the voice description in English.")
 
 

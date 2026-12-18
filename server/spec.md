@@ -142,7 +142,9 @@ Generates text from the configured LLM provider (MLX sidecar, Ollama, or OpenRou
 
 ### POST /api/llm/voice-description
 Suggests a one-time Qwen3-TTS VoiceDesign description for the text to
-speak. The server requests an English-only description in both the system
+speak. The prompt asks for an original vocal personality and delivery
+grounded in that line's wording and punctuation, without sample descriptions
+to copy. The server requests an English-only description in both the system
 and user messages. If the result contains CJK characters, it retries once
 with a correction and returns an error if they persist. This uses the same
 LLM gateway and provider configuration as chat, including the MLX sidecar;
