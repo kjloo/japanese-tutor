@@ -1,3 +1,4 @@
+import json
 from unittest.mock import patch
 
 import pytest
@@ -60,6 +61,8 @@ def test_voice_description_requests_original_english_delivery_in_both_turns(
     assert "English only" in call["system_prompt"]
     assert "Invent a distinct voice for this line" in call["system_prompt"]
     assert "wording and punctuation" in call["system_prompt"]
+    assert "Do not quote or translate" in call["system_prompt"]
+    assert "no labels" in call["system_prompt"]
     assert "→" not in call["system_prompt"]
     assert text in call["prompt"]
     assert "Make up an original voice and delivery for this line." in call["prompt"]
@@ -73,14 +76,16 @@ def test_voice_description_requests_original_english_delivery_in_both_turns(
         "A soft voice (こわい).",
         "A breathy 목소리.",
         "A voice with ｶﾅ.",
+        "Use a soft voice.\nThen say “声音”.",
     ],
 )
 @patch.object(llm_service.llm_gateway, "generate")
-def test_voice_description_retries_cjk_output_once(mock_generate, first_reply):
+def test_voice_description_retries_cjk_output_once(mock_generate, first_reply, caplog):
     text = "足音が近づいてくる……怖いよ。"
     mock_generate.side_effect = [first_reply, "A soft voice that’s barely audible."]
 
-    description = llm_service.suggest_voice_description(text)
+    with caplog.at_level("DEBUG", logger=llm_service.logger.name):
+        description = llm_service.suggest_voice_description(text)
 
     assert description == "A soft voice that’s barely audible."
     assert mock_generate.call_count == 2
@@ -88,17 +93,81 @@ def test_voice_description_retries_cjk_output_once(mock_generate, first_reply):
     assert retry_call["system_prompt"] == first_call["system_prompt"]
     assert text in retry_call["prompt"]
     assert "The previous reply contained CJK characters" in retry_call["prompt"]
-    assert first_reply not in retry_call["prompt"]
+    assert json.dumps(first_reply, ensure_ascii=False) in retry_call["prompt"]
+    assert repr(first_reply) in caplog.text
     assert retry_call["prompt"].endswith(
         "Return only the voice description in English."
     )
 
 
 @patch.object(llm_service.llm_gateway, "generate")
-def test_voice_description_raises_when_retry_still_contains_cjk(mock_generate):
-    mock_generate.side_effect = ["A warm 声音.", "A gentle 声."]
+def test_voice_description_raises_when_retry_still_contains_cjk(mock_generate, caplog):
+    replies = ["A warm 声音.", "A gentle 声."]
+    mock_generate.side_effect = replies
 
-    with pytest.raises(ServiceError, match="CJK characters"):
+    with (
+        caplog.at_level("DEBUG", logger=llm_service.logger.name),
+        pytest.raises(ServiceError, match="CJK characters"),
+    ):
         llm_service.suggest_voice_description("大丈夫。ここで待ってるよ。")
 
     assert mock_generate.call_count == 2
+    assert all(repr(reply) in caplog.text for reply in replies)
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        (
+            "Voice description: A tight whisper。 Pause, then let the pitch drop！ 「怖いよ。」",
+            "A tight whisper. Pause, then let the pitch drop!",
+        ),
+        (
+            "**Pitch:** Start low and wavering\n**Texture:** Keep the voice breathy。",
+            "Start low and wavering. Keep the voice breathy.",
+        ),
+        (
+            "Pitch： Start low. Texture: Keep the voice breathy.",
+            "Start low. Keep the voice breathy.",
+        ),
+        (
+            "Pitch: Start low; Texture: Keep the voice breathy.",
+            "Start low. Keep the voice breathy.",
+        ),
+        (
+            "A low whisper: “足音が近づいてくる……”",
+            "A low whisper.",
+        ),
+        (
+            "A frightened whisper、『怖いよ。』 then a sharp inhale。",
+            "A frightened whisper, then a sharp inhale.",
+        ),
+    ],
+)
+@patch.object(llm_service.llm_gateway, "generate")
+def test_voice_description_cleans_echoes_punctuation_and_fields(
+    mock_generate, reply, expected
+):
+    mock_generate.return_value = reply
+
+    assert (
+        llm_service.suggest_voice_description("足音が近づいてくる……怖いよ。")
+        == expected
+    )
+    mock_generate.assert_called_once()
+
+
+@patch.object(llm_service.llm_gateway, "generate")
+def test_voice_description_retries_when_reply_is_only_a_quoted_echo(mock_generate):
+    text = "足音が近づいてくる……怖いよ。"
+    first_reply = f"「{text}」"
+    mock_generate.side_effect = [first_reply, "Use a hushed, unsteady voice."]
+
+    assert (
+        llm_service.suggest_voice_description(text) == "Use a hushed, unsteady voice."
+    )
+    assert mock_generate.call_count == 2
+    assert (
+        json.dumps(first_reply, ensure_ascii=False)
+        in mock_generate.call_args.kwargs["prompt"]
+    )

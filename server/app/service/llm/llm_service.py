@@ -1,5 +1,6 @@
 import json
-from unicodedata import name
+import re
+from unicodedata import category, name, normalize
 
 from app.gateway.llm import llm_gateway
 from app.module.config_module import config
@@ -13,7 +14,9 @@ pick an attitude and delivery; notice irony or a shift in feeling if present.
 Write two short sentences in English only, even when the dialogue is not English.
 First describe the sound of the voice (pitch and texture). Then describe how
 the actor should deliver the line (pace, emphasis, or a change in tone).
-Give directions only. Do not quote or translate the dialogue."""
+Give directions only, in one plain paragraph with no labels, headings, or bullets.
+Do not quote or translate any part of the dialogue. Refer to words by position,
+such as the opening or the ending, without including the words themselves."""
 
 CJK_NAME_PREFIXES = (
     "CJK ",
@@ -27,6 +30,20 @@ CJK_NAME_PREFIXES = (
     "HALFWIDTH KATAKANA ",
     "HALFWIDTH HANGUL ",
 )
+
+QUOTED_TEXT = re.compile(
+    r""""([^"\n]+)"|“([^”\n]+)”|「([^」\n]+)」|『([^』\n]+)』|＂([^＂\n]+)＂"""
+    r"""|(?<!\w)'([^'\n]+)'(?!\w)|(?<!\w)‘([^’\n]+)’(?!\w)"""
+)
+VOICE_FIELD_LABEL = re.compile(
+    r"(?im)(^[ \t]*|;[ \t]*|(?<=[.!?])[ \t]+)(?:[-*]|\d+[.)])?[ \t]*(?:\*\*|__)?"
+    r"(?:original voice|voice description|vocal description|voice direction|"
+    r"voice(?: quality| type)?|pitch|(?:vocal )?texture|timbre|register|"
+    r"(?:emotional )?delivery|tone|emotion|pace|pacing|speed|rhythm|"
+    r"emphasis|volume|energy|attitude|personality|style|first sentence|second sentence)"
+    r"(?:\*\*|__)?[ \t]*:[ \t]*(?:\*\*|__)?[ \t]*"
+)
+CJK_PUNCTUATION = {"。": ".", "、": ",", "「": '"', "」": '"', "『": '"', "』": '"'}
 
 
 def prompt_llm(user_prompt: str, system_prompt: str, max_tokens: int) -> str:
@@ -48,30 +65,90 @@ def prompt_llm(user_prompt: str, system_prompt: str, max_tokens: int) -> str:
     return response
 
 
+def _dialogue_key(text: str) -> str:
+    return "".join(
+        char for char in normalize("NFKC", text).casefold() if char.isalnum()
+    )
+
+
+def _normalize_voice_description(reply: str, text: str) -> str:
+    dialogue = _dialogue_key(text)
+
+    def strip_echo(match: re.Match[str]) -> str:
+        fragment = _dialogue_key(next(group for group in match.groups() if group))
+        if not fragment or fragment not in dialogue:
+            return match[0]
+        return "." if reply[: match.start()].rstrip().endswith(":") else ""
+
+    characters = []
+    for char in QUOTED_TEXT.sub(strip_echo, reply):
+        if category(char).startswith("P") and (
+            "\u3000" <= char <= "\u303f"
+            or "\ufe10" <= char <= "\ufe4f"
+            or "\uff00" <= char <= "\uffef"
+        ):
+            folded = normalize("NFKC", char)
+            char = CJK_PUNCTUATION.get(folded, folded if folded.isascii() else "")
+        characters.append(char)
+
+    description, label_count = VOICE_FIELD_LABEL.subn(
+        lambda match: ". " if match[1].startswith(";") else match[1],
+        "".join(characters),
+    )
+    parts = []
+    for line in description.splitlines():
+        line = re.sub(r"[:\s]+(?=\.)|\s+(?=[,;:!?])", "", " ".join(line.split()))
+        line = line.strip(" ,;:-")
+        if line:
+            parts.append(line)
+    if label_count:
+        parts = [
+            part if part.endswith((".", "!", "?", "…")) else f"{part}."
+            for part in parts
+        ]
+    return " ".join(parts)
+
+
 def suggest_voice_description(text: str) -> str:
     user_prompt = (
         f"Dialogue for the actor to read: {json.dumps(text, ensure_ascii=False)}\n\n"
         "Make up an original voice and delivery for this line. "
         "Return only the voice description in English."
     )
-    correction = (
-        "The previous reply contained CJK characters. Rewrite the description "
-        "entirely in English without any Chinese, Japanese, or Korean characters.\n\n"
-    )
-    for prompt in (user_prompt, correction + user_prompt):
-        description = prompt_llm(
+    prompt = user_prompt
+    for attempt in range(2):
+        reply = prompt_llm(
             user_prompt=prompt,
             system_prompt=VOICE_DESCRIPTION_PROMPT,
             max_tokens=config.LLM_CONFIG.max_tokens,
-        ).strip()
-        if not description:
+        )
+        if not reply.strip():
+            logger.debug("Rejected empty voice description: %r", reply)
             raise ServiceError("LLM provider returned an empty voice description")
-        if not any(
+        description = _normalize_voice_description(reply, text)
+        has_cjk = any(
             name(char, "").startswith(CJK_NAME_PREFIXES) for char in description
-        ):
+        )
+        if not has_cjk and any(char.isalpha() for char in description):
             return description
 
-    raise ServiceError("Voice description still contains CJK characters after retry")
+        reason = (
+            "contained CJK characters" if has_cjk else "had no usable voice description"
+        )
+        logger.debug("Rejected voice description (%s): %r", reason, reply)
+        if attempt == 1:
+            if has_cjk:
+                raise ServiceError(
+                    "Voice description still contains CJK characters after retry"
+                )
+            raise ServiceError("No usable voice description after retry")
+        prompt = (
+            f"The previous reply {reason}. Here is the rejected reply as data: "
+            f"{json.dumps(reply, ensure_ascii=False)}\n"
+            "Write a new English description in plain prose. Do not copy, quote, "
+            "or translate the dialogue.\n\n"
+            f"{user_prompt}"
+        )
 
 
 def get_llm_status() -> dict:

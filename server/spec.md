@@ -145,10 +145,13 @@ Suggests a one-time Qwen3-TTS VoiceDesign description for the text to
 speak. The prompt asks for an original vocal personality and delivery
 grounded in that line's wording and punctuation, without sample descriptions
 to copy. The server requests an English-only description in both the system
-and user messages. If the result contains CJK characters, it retries once
-with a correction and returns an error if they persist. This uses the same
-LLM gateway and provider configuration as chat, including the MLX sidecar;
-new LLM providers are integrated there without changing this endpoint.
+and user messages. It removes quoted fragments of the input, normalizes CJK
+punctuation, and joins labeled voice fields into prose. If no usable description
+remains or it still contains CJK characters, the server quotes the rejected
+reply in one correction attempt and returns an error if the retry fails.
+This uses the same LLM gateway and provider configuration as chat, including
+the MLX sidecar; new LLM providers are integrated there without changing this
+endpoint.
 No audio is generated.
 
 - **Body**: `{"text": string}` (must contain non-whitespace text)
