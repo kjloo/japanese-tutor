@@ -34,6 +34,8 @@ def test_help_lists_only_public_commands(checkout):
         "dev",
         "run",
         "stop",
+        "processes",
+        "processes/stop",
         "infra/up",
         "docker/build",
         "docker/run",

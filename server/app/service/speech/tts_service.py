@@ -2,6 +2,7 @@ from pathlib import Path
 
 from app.gateway.speech import tts_gateway
 from app.module.logging_module import logger
+from app.module.paths_module import TTS_OUTPUT_DIR
 from app.module.tts_module import tts_config
 from app.service.speech.voice_profile_repository import (
     ProfileNotFound,
@@ -10,7 +11,7 @@ from app.service.speech.voice_profile_repository import (
 from app.util.exceptions import ServiceError
 from app.util.tts_utils import get_unique_path
 
-OUTPUT_DIR = Path(__file__).resolve().parents[3] / "output"
+OUTPUT_DIR = TTS_OUTPUT_DIR
 
 MODEL_IDS = {
     "clone": tts_config.clone_model,

@@ -43,4 +43,4 @@ text-to-speech, built with:
 - `.pre-commit-config.yaml` - Automated code quality hooks
 - `Makefile` - Centralized build/test/command interface
 - `data/voices/` - Gitignored TTS voice profiles and reference WAVs
-- `output/` - Generated MP3s, served at `/api/speech/output/`
+- `output/tts/` - Generated MP3s, served at `/api/speech/output/`

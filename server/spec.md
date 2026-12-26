@@ -54,12 +54,12 @@ Bundles are mounted at `/assets`. There is no catch-all HTML route.
 Local development uses the Vite server on `:5173`.
 
 ### GET /api/io/inputs
-Lists source directory names discovered at startup under `input/`.
-A `.txt` file takes precedence over a media file (`.mp4`, `.mkv`, or
-`.mp3`) paired with `.srt` or `.vtt` subtitles. A standalone subtitle
-file is not a source. SRT is converted to WebVTT with FFmpeg. An optional
-`.offset` file sets the starting timestamp for media audio extraction
-(default zero).
+Lists source directory names discovered at startup under the canonical
+checkout-root `input/` (`/server/input` in Docker). A `.txt` file takes
+precedence over a media file (`.mp4`, `.mkv`, or `.mp3`) paired with `.srt`
+or `.vtt` subtitles. A standalone subtitle file is not a source. SRT is
+converted to WebVTT with FFmpeg. An optional `.offset` file sets the
+starting timestamp for media audio extraction (default zero).
 
 - **Response**: `{"inputs": string[]}`
 
@@ -71,9 +71,10 @@ Each word is represented internally by a `WordEntry` with its dictionary
 definition and one sentence reference per occurrence. Results are ordered by
 descending frequency and exported to JSON keyed by word, with
 `frequency`, `definition` (an object or `false`), and `sentences` fields.
-Each source writes `output/<source>/<source>_sub.json`; mined media cues
-can produce MP3s alongside it. If no selected names match discovered sources,
-the request still returns `started`, but no files or events are produced.
+Each source writes `output/mine/<source>/<source>_sub.json`
+(`/server/output/mine/<source>/` in Docker); mined media cues can produce
+MP3s alongside it. If no selected names match discovered sources, the
+request still returns `started`, but no files or events are produced.
 
 - **Body**: `{"inputs": string[], "word_check": bool, "freq_min": int, "requires_definition": bool, "min_word_length": int}`
 - **Defaults**: `word_check=true`, `freq_min=2`, `requires_definition=false`,
@@ -204,8 +205,8 @@ request is made.
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,
 default `http://localhost:8081/v1`, endpoint `POST /v1/audio/speech`).
-Saves the MP3 under `server/output/` (locally a link to the root `output/`)
-and returns a playable URL.
+Saves the MP3 under the canonical checkout-root `output/tts/` (`/server/output/tts`
+in Docker) and returns a playable URL.
 
 - **Body**:
   - `text` (string, required), `lang` (string, required)
@@ -286,7 +287,7 @@ read-only in a one-off container.
   list, not a provider discovery call.
 
 ### GET /api/speech/output/{filename}
-Static mount serving generated MP3s from `server/output/`.
+Static mount serving generated MP3s from the canonical `output/tts/`.
 
 ### GET /api/debug/serde
 Debug endpoint returning a serialized sample object.

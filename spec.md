@@ -49,18 +49,28 @@ settings in YAML are rejected at startup with their replacement nested paths.
   Every `make <component>/run`, test, and lint target runs the matching
   `<component>/setup` automatically when its dependencies are missing or
   out of date (stamp files under `.direnv/` and `client/node_modules/`).
-  Local API launches and server tests also prepare the shared data paths
-  independently of dependency freshness. `make doctor` is read-only. It
-  reports shared prerequisites and readiness for Docker and local
-  development separately, plus next steps for optional chat, TTS
-  (including voice profile write access and a legacy dataset newer than its
-  import manifest, or missing a manifest),
-  and developer conveniences. Failed core or local requirements exit
-  nonzero; local-only failures do not block Docker mode.
+  Local API launches and server tests also prepare the canonical shared
+  data paths independently of dependency freshness. `make doctor` is
+  read-only. It reports shared prerequisites and readiness for Docker and
+  local development separately, including optional chat and TTS details
+  such as voice profile write access and legacy datasets missing or newer
+  than their import manifest. It then groups exact setup actions into
+  minimal-run requirements and per-feature instructions with the relevant
+  Make commands and `.env` variables. Failed core or local requirements
+  exit nonzero; local-only failures do not block Docker mode.
+  `make processes` lists project-related app, sidecar, and Compose
+  processes across checkouts; `make processes/stop` stops them.
   Optional direnv loads `.env` and activates the server
   venv when available, without provisioning tools or packages.
   `make help` lists developer-facing commands and omits internal targets
   (prefixed with `_`).
+- **Data paths**: `input/`, `output/`, `dictionaries/`, and
+  `.ignorelist.json` at the checkout root are canonical in both local and
+  Docker modes. Compose mounts them at `/server/`. Legacy `server/input/`,
+  `server/output/`, and `server/dictionaries/` trees are migrated by
+  `make setup` into the root paths (`server/output` media output goes under
+  `output/mine/`, TTS MP3s under `output/tts/`) without overwriting
+  conflicting files.
 - **Voice profiles**: each `VoiceProfile` has one or more `VoiceMood`s,
   and each mood has a required reference audio WAV and transcript.
   `data/voices/` at repo root (gitignored; `TTS_VOICES_DIR` or YAML
@@ -68,7 +78,8 @@ settings in YAML are rejected at startup with their replacement nested paths.
   mood's original and edited reference WAVs. In Docker, Make defaults
   `DOCKER_TTS_REFERENCE_ROOT` to the host checkout's `data/voices/` so the
   sidecar can open the reference WAVs. Generated TTS MP3s land in
-  `output/` and are served at `/api/speech/output/`.
+  `output/tts/` and are served at `/api/speech/output/`. Mining outputs
+  use separate source directories under `output/mine/`.
 
 ## Domains
 Paths are relative to `server/app/` and `client/src/`.

@@ -1,10 +1,10 @@
 import json
-import os
 import zipfile
 
 import cutlet
 
 from app.model.short_def import ShortDef
+from app.module.paths_module import UNIDIC_DIR
 
 katsu: cutlet.Cutlet = None
 
@@ -15,8 +15,7 @@ def _get_katsu():
     """
     global katsu
     if not katsu:
-        dict_dir = os.path.join("dictionaries", "unidic")
-        katsu = cutlet.Cutlet(mecab_args=f"-r /dev/null -d {dict_dir}")
+        katsu = cutlet.Cutlet(mecab_args=f"-r /dev/null -d {UNIDIC_DIR}")
     return katsu
 
 

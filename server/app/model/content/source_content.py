@@ -10,8 +10,7 @@ class SourceContent:
     def __init__(self, input_dir: str, output_dir: str):
         self.input_dir = input_dir
         self.output_dir = output_dir
-        if not os.path.exists(self.output_dir):
-            os.mkdir(self.output_dir)
+        os.makedirs(self.output_dir, exist_ok=True)
 
     def get_name(self) -> str:
         return os.path.basename(self.input_dir)
