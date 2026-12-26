@@ -32,7 +32,7 @@ def style_subtitles(subtitles: list[str]) -> list[str]:
 
 def _style_subtitle(line: str) -> str:
     for word_content in _get_subtitle_words(line):
-        if _filter_word(word_content) or word_content is None:
+        if _filter_word(word_content):
             continue
         if word_content.feature.orth is None:
             logger.warning(f"Word content has no orth: {word_content}")
