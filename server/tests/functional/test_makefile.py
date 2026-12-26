@@ -19,6 +19,50 @@ def checkout(tmp_path):
     return tmp_path
 
 
+def test_help_lists_only_public_commands(checkout):
+    output = subprocess.check_output(["make", "help"], cwd=checkout, text=True)
+    commands = {
+        line.strip().split("  ", 1)[0]
+        for line in output.splitlines()
+        if line.startswith("  ") and "  " in line.strip()
+    }
+    assert commands == {
+        "help",
+        "setup",
+        "doctor",
+        "dev",
+        "run",
+        "stop",
+        "infra/up",
+        "docker/build",
+        "docker/run",
+        "docker/logs",
+        "docker/stop",
+        "server/setup",
+        "server/run",
+        "server/test",
+        "server/test/unit",
+        "server/test/functional",
+        "server/test/integration",
+        "server/lint",
+        "server/format",
+        "server/clean",
+        "client/setup",
+        "client/run",
+        "client/test",
+        "client/lint",
+        "client/format",
+        "client/clean",
+        "sidecar/setup",
+        "sidecar/run",
+        "tts-sidecar/run",
+        "hooks/install",
+        "quality",
+        "format",
+        "clean",
+    }
+
+
 @pytest.mark.parametrize("ready", [False, True])
 def test_dependency_previews(checkout, ready):
     if ready:
@@ -37,7 +81,7 @@ def test_dependency_previews(checkout, ready):
         (modules / ".setup-stamp").touch()
 
     preview = subprocess.check_output(
-        ["make", "-n", "setup", "sidecar/ensure"], cwd=checkout, text=True
+        ["make", "-n", "setup", "_sidecar/ensure"], cwd=checkout, text=True
     )
     assert ('pip" install -r requirements.txt' in preview) is not ready
     assert ('pip" install -r requirements-mlx.txt' in preview) is not ready

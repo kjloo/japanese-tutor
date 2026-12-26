@@ -22,11 +22,15 @@ platform prerequisites and Git LFS setup.
 ### Manual dependencies
 ```bash
 direnv allow          # optionally load .env and activate Make's venv; never installs dependencies
-make doctor           # report tooling, project, service, and optional MLX status with next steps
+make doctor           # report local and Docker readiness and optional feature setup
 make hooks/install    # optionally install the pre-commit hook after setup
 ```
 
-`make doctor` is read-only. Required failures exit nonzero; optional
+`make help` lists developer commands only. Targets prefixed with `_` are
+internal prerequisites, not commands to run manually.
+
+`make doctor` is read-only. Failed core or local requirements exit
+nonzero; local-only failures do not block Docker mode. Optional feature
 configuration and services not yet started are advisory.
 
 ## Running the Project

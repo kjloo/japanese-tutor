@@ -41,14 +41,15 @@ settings in YAML are rejected at startup with their replacement nested paths.
   `<component>/setup` automatically when its dependencies are missing or
   out of date (stamp files under `.direnv/` and `client/node_modules/`).
   Local API launches and server tests also prepare the shared data paths
-  independently of dependency freshness. `make doctor` reports tooling,
-  project files and dependencies, MongoDB health, port listeners, and
-  optional Apple Silicon MLX setup without changing anything. It provides
-  next steps and exits nonzero only on required failures.
+  independently of dependency freshness. `make doctor` is read-only. It
+  reports shared prerequisites and readiness for Docker and local
+  development separately, plus next steps for optional chat, TTS, and
+  developer conveniences. Failed core or local requirements exit
+  nonzero; local-only failures do not block Docker mode.
   Optional direnv loads `.env` and activates the server
   venv when available, without provisioning tools or packages.
-  `make help` lists the local and Docker launch options and the optional
-  Mac-native MLX sidecars.
+  `make help` lists developer-facing commands and omits internal targets
+  (prefixed with `_`).
 - **Voice profiles**: each `VoiceProfile` has one or more `VoiceMood`s,
   and each mood has a required reference audio WAV and transcript.
   `data/voices/` at repo root (gitignored; `TTS_VOICES_DIR` or YAML
