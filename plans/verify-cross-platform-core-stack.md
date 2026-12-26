@@ -29,10 +29,8 @@ Verify live Ollama inference separately from the core stack.
    `Dockerfile` on both; investigate native dependency failures in
    `requirements.txt`, and bind-mount or port issues in `docker-compose.yml`
    and the `Makefile`, only if reproduced.
-3. In the `Makefile`, group the public help entries by setup, development,
-   tests and Docker. Decide whether the internal `server/serve` Make target
-   should be explicitly documented as internal or made private; it is the
-   only declared target not listed today. No new task runner is needed.
+3. Verify `make help` documents public commands and omits internal targets
+   on both platforms.
 4. Start Ollama on the host and run `ollama pull qwen3:8b`. Follow the README
    to request a Chat reply first with `make dev LLM_PROVIDER=ollama` and
    then with `make docker/run LLM_PROVIDER=ollama`. Verify the container can

@@ -9,10 +9,26 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 @pytest.mark.parametrize(
-    ("ready", "approval", "override_python"),
-    [(False, "false", False), (True, "true", False), (False, "0", True)],
+    (
+        "ready",
+        "approval",
+        "override_python",
+        "dictionaries_ready",
+        "compose_works",
+        "key",
+    ),
+    [
+        (False, "false", False, False, True, None),
+        (True, "true", False, True, True, "test-key-not-a-credential"),
+        (False, "0", True, True, True, None),
+        (True, "true", False, False, True, None),
+        (False, "true", False, True, True, '""'),
+        (True, "true", False, True, False, None),
+    ],
 )
-def test_doctor_status_and_exit(tmp_path, ready, approval, override_python):
+def test_doctor_status_and_exit(
+    tmp_path, ready, approval, override_python, dictionaries_ready, compose_works, key
+):
     for filename in ("Makefile", "scripts/doctor.sh"):
         destination = tmp_path / filename
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -23,8 +39,8 @@ def test_doctor_status_and_exit(tmp_path, ready, approval, override_python):
     for name, body in {
         "git": "exit 0",
         "direnv": f"printf 'Found RC allowed {approval}\\n'",
-        "python3.13": "exit 0",
-        "node": "echo true",
+        "python3.13": "exit 0" if ready or override_python else "exit 1",
+        "node": "echo true" if ready or override_python else "echo false",
         "npm": "exit 0",
         "ffmpeg": "exit 0",
         "ss": "exit 0",
@@ -33,17 +49,23 @@ def test_doctor_status_and_exit(tmp_path, ready, approval, override_python):
             if override_python
             else "echo Linux"
         ),
-        "docker": 'if [ "$2" = version ]; then echo 2.24.0; fi',
+        "docker": (
+            'if [ "$2" = version ]; then echo 2.24.0; fi\n'
+            f'if [ "$2" = ps ]; then exit {0 if compose_works else 1}; fi'
+        ),
     }.items():
         path = tools / name
         path.write_text(f"#!/bin/sh\n{body}\n")
         path.chmod(0o755)
 
-    if ready:
-        for directory in ("input", "output", "data/voices", "dictionaries", "server"):
-            (tmp_path / directory).mkdir(parents=True)
+    if ready or dictionaries_ready:
+        (tmp_path / "dictionaries").mkdir()
+    if dictionaries_ready:
         for filename in ("unidic-3.10.zip", "jmdict_english.zip"):
             (tmp_path / "dictionaries" / filename).write_bytes(b"PK")
+    if ready:
+        for directory in ("input", "output", "data/voices", "server"):
+            (tmp_path / directory).mkdir(parents=True)
         (tmp_path / ".ignorelist.json").write_text("[]")
         for path in ("input", "output", "dictionaries", ".ignorelist.json"):
             (tmp_path / "server" / path).symlink_to(f"../{path}")
@@ -60,6 +82,10 @@ def test_doctor_status_and_exit(tmp_path, ready, approval, override_python):
                 path.chmod(0o755)
             (directory.parent / ".setup-stamp").touch()
 
+    env_file = tmp_path / ".env"
+    if key is not None:
+        env_file.write_text(f"OPENROUTER_API_KEY={key}\n")
+
     command = ["make", "doctor"]
     python_override = f"PYTHON={tools / 'python3.13'}"
     if override_python:
@@ -68,7 +94,11 @@ def test_doctor_status_and_exit(tmp_path, ready, approval, override_python):
         command,
         cwd=tmp_path,
         env={
-            **os.environ,
+            **{
+                key: value
+                for key, value in os.environ.items()
+                if key != "OPENROUTER_API_KEY"
+            },
             "PATH": f"{tools}:{os.environ['PATH']}",
             "PYTHON": "python3.13",
             "DIRENV_DIR": f"-{tmp_path.resolve()}" if approval != "false" else "",
@@ -79,11 +109,54 @@ def test_doctor_status_and_exit(tmp_path, ready, approval, override_python):
         check=False,
     )
     expected_status = "[OK]" if ready else "[FAIL]"
-    assert result.returncode == (0 if ready else 2)
+    core_ready = dictionaries_ready and compose_works
+    assert result.returncode == (0 if ready and core_ready else 2)
+    for section in (
+        "Core prerequisites (both launch modes)",
+        "Docker mode (make docker/run)",
+        "Local dev mode (make dev)",
+        "LLM chat (optional)",
+        "TTS voice cloning (optional)",
+        "Developer conveniences (optional)",
+        "Summary",
+    ):
+        assert section in result.stdout
+    assert "LLM_PROVIDER=none" in result.stdout
+    assert "ollama pull qwen3:8b" in result.stdout
+    assert "Python, Node.js, and FFmpeg are bundled" in result.stdout
+    if core_ready:
+        assert "[OK] Docker mode: ready. Run make docker/run." in result.stdout
+    else:
+        assert "[FAIL] Docker mode: blocked" in result.stdout
+    if ready and core_ready:
+        assert "[OK] Local dev mode: ready" in result.stdout
+        assert "Run make dev." in result.stdout
+    else:
+        assert "[FAIL] Local dev mode: blocked" in result.stdout
+    if not dictionaries_ready:
+        assert "git lfs install && git lfs pull" in result.stdout
     assert f"{expected_status} Server venv" in result.stdout
     assert f"{expected_status} Client dependencies" in result.stdout
-    assert "[WARN] MongoDB" in result.stdout
-    assert "[WARN] .env" in result.stdout
+    if compose_works:
+        assert "[WARN] MongoDB" in result.stdout
+    else:
+        assert "[FAIL] Compose project status unavailable" in result.stdout
+        assert "[SKIP] MongoDB" in result.stdout
+    if key is None:
+        assert "[WARN] .env" in result.stdout
+    else:
+        assert "[OK] .env" in result.stdout
+        assert key not in result.stdout
+    if key in (None, '""'):
+        assert (
+            "[WARN] OpenRouter (LLM_PROVIDER=openrouter): API key is not set"
+            in result.stdout
+        )
+        assert "Put OPENROUTER_API_KEY in .env" in result.stdout
+    else:
+        assert (
+            "[OK] OpenRouter (LLM_PROVIDER=openrouter): API key is set" in result.stdout
+        )
     assert "[OK] API port (:8000) is free" in result.stdout
     assert "[OK] Vite port (:5173) is free" in result.stdout
     if approval == "false":
@@ -92,15 +165,16 @@ def test_doctor_status_and_exit(tmp_path, ready, approval, override_python):
         assert "[OK] direnv hook and .envrc" in result.stdout
     if override_python:
         assert "[OK] Python 3.13" in result.stdout
-        for target in ("server/prepare", "server/setup", "sidecar/setup"):
+        for target in ("setup", "server/setup", "sidecar/setup"):
             assert f"Run make {target} {python_override}." in result.stdout
         for target in ("sidecar/run", "tts-sidecar/run", "doctor"):
             assert f"make {target} {python_override}." in result.stdout
-        assert f"make dev {python_override} for the stack." in result.stdout
     else:
         assert "[SKIP] Apple Silicon" in result.stdout
-        assert "PYTHON=" not in result.stdout
-    assert "Next:" in result.stdout
+        if ready:
+            assert "PYTHON=" not in result.stdout
+    assert "make _" not in result.stdout
+    assert "make server/prepare" not in result.stdout
     assert "\x1b" not in result.stdout
     assert (tmp_path / ".direnv").exists() is ready
-    assert not (tmp_path / ".env").exists()
+    assert env_file.exists() is (key is not None)

@@ -53,13 +53,13 @@ make dev
 
 If the dictionaries weren't downloaded at clone time, run `git lfs pull`.
 Set `PYTHON=/path/to/python3.13` if `python3.13` isn't on your PATH.
-Run `make doctor` for a read-only setup report. It groups tooling, project
-files and dependencies, MongoDB and app ports, and optional Mac-native MLX
-checks. Follow the next step on any `[✗]` or `[FAIL]` line and rerun the
-command. `[!]` or `[WARN]` flags advisory items (for example, MongoDB is
-stopped before the first launch or the optional `.env` is absent). Only
-required failures make the command exit nonzero. Port checks report
-listeners, not app health.
+Run `make doctor` for a read-only report with separate next steps for
+Docker and local development, plus setup for optional chat and
+text-to-speech. Follow the `[✗]` or `[FAIL]` steps for your chosen mode.
+Missing local tools or dependencies make the command exit nonzero, but
+don't block Docker if its prerequisites are ready. `[!]` or `[WARN]`
+flags advisory items such as a stopped MongoDB or missing optional
+configuration. Port checks report listeners, not app health.
 
 Open **http://localhost:5173** (API docs: http://localhost:8000/docs).
 Ctrl-C stops the foreground web processes. For a detached stack, use
@@ -108,10 +108,10 @@ the app image.
   its data volume; changing those settings doesn't update an existing user.
   Don't expose this development stack directly to the internet.
 - `input/`, `output/`, `dictionaries/`, and `.ignorelist.json` are shared
-  between local runs and Compose. If you use Compose directly, run
-  `make data/setup` first and export `APP_USER="$(id -u):$(id -g)"` so the
-  bind mounts stay writable. With rootless Docker that maps your user to
-  container root, use `APP_USER=0:0 make docker/run` if permissions require it.
+  between local runs and Compose. Use `make docker/run` to prepare the
+  bind mounts and set the container user to match your host user. If
+  rootless Docker maps your user to container root, use
+  `APP_USER=0:0 make docker/run` if permissions require it.
   If an older Docker run left root-owned files, restore their ownership
   before switching to local development.
 - For older local checkouts, setup links an empty root `input/` to a
