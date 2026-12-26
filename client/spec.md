@@ -6,7 +6,7 @@ It talks to the FastAPI server over REST (`/api/*`, proxied in dev) and
 Socket.IO for real-time word-check prompts and progress updates.
 
 ## Stack
-- **Framework**: React 18.2 + TypeScript (`type: "module"`, strict ESLint)
+- **Framework**: React 18 + TypeScript (`type: "module"`, strict TypeScript)
 - **Build/Dev**: Vite 6 — dev server on `http://localhost:5173`
 - **Routing**: React Router 7 (centralized in `src/App.tsx`, lazy routes +
   `Suspense`)
@@ -17,7 +17,8 @@ Socket.IO for real-time word-check prompts and progress updates.
 
 ## Dev proxy
 `vite.config.ts` proxies `/api`, `/socket.io` (WebSocket), `/images`, and
-`/health` to `http://127.0.0.1:8000`. REST requests, Socket.IO connections,
+`/health` to `http://127.0.0.1:8000`. FastAPI does not mount `/images`.
+REST requests, Socket.IO connections,
 and the `<video>` stream URL all use the app origin.
 
 ## Routes
@@ -32,24 +33,25 @@ and the `<video>` stream URL all use the app origin.
 `App` reads `GET /api/system/capabilities` at startup. The
 `optionalFeatures` registry drives both navigation buttons and routes.
 `CapabilityGate` enables a registry entry only when its capability is true.
-Disabled features have no landing-page button. Opening a gated route directly
-explains that the feature is not configured on the server and links to the
+Disabled features have no landing-page button. Within the running SPA, a
+gated route explains that the feature is not configured on the server and links to the
 registry entry's setup instructions (the README's **Choosing an LLM mode**
 section for Chat and TTS). Unknown routes still show "Page not found".
-Mine remains available in the default word-frequency-only mode or if the
-capabilities request fails.
+If the capabilities request fails, the app treats all optional capabilities
+as unavailable. Mine remains available. See Production for direct URL requests
+to FastAPI.
 
 ## Components
 | Component | Role | Server interaction |
 |-----------|------|--------------------|
 | `WelcomeCard` | Landing card linking into the app | — |
-| `MineMenu` | Orchestrates processing; when Word Check is enabled, waits for its socket listener before starting analysis | `POST /api/frequency/process`, Socket.IO `progress`, `word_check_complete` |
+| `MineMenu` | Switches between settings, Word Check, Anki, and playback with local state; when Word Check is enabled, waits for the connected socket ID before starting analysis | `POST /api/frequency/process`, Socket.IO `progress`, `word_check_complete` |
 | `ProcessSettings` | Lists inputs and submits the selected processing settings | `GET /api/io/inputs`, `GET /api/anki/configs` |
-| `WordCheckForm` | Shows each word and records the user's answer | Socket.IO `word_check` → emits `word_response` |
-| `VideoPlayer` | Streams video + styled subtitles; **Create Anki Card** posts the selected card config only, so the server uses sample values, not a word from the video | `GET /api/video/stream/{src}`, `POST /api/video/subtitles/{src}`, `GET /api/anki/configs/{id}`, `POST /api/anki/decks/{id}/cards` |
+| `WordCheckForm` | Shows each word and accepts answers via buttons or `y`/`n` | Socket.IO `word_check` → emits `word_response` |
+| `VideoPlayer` | Plays the first selected source, using sanitized styled cues but not the returned frequency map; **Create Anki Card** posts the selected card config only, so the server uses sample values, not a word from the video | `GET /api/video/stream/{src}`, `POST /api/video/subtitles/{src}`, `GET /api/anki/configs/{id}`, `POST /api/anki/decks/{id}/cards` |
 | `AnkiCard` | Anki deck/model browser and config editor | `GET/POST /api/anki/*` |
 | `Chat` | LLM conversation UI; each request carries only the latest message | `POST /api/llm/generate` |
-| `TTS` | Clone from a voice profile and mood, or design a voice via prompts; play and download generated clips. Generating requires an output filename and text. The **Edit voice profile** (pencil) and **Add voice profile** (+) icons next to the voice profile selector open `VoiceProfileEditor` in a modal dialog for the selected profile and mood, or for a new profile. | `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate` |
+| `TTS` | Clone or design a voice; play and download generated clips. Both modes require a filename, text, and language. Clone also requires a profile and mood; Generate Voice requires a voice description and valid sampling inputs. The pencil and + icons open `VoiceProfileEditor` for the selected profile and mood or for a new profile. | `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate` |
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
 | `WaveformEditor` | Shows the reference audio waveform from the original WAV. Trim handles can be dragged or moved with arrow keys (0.05 s, Shift 0.5 s); dragging across the waveform selects a middle section to play or remove, and removed sections can be restored. **Set exact times** has numeric trim and selection inputs. **Clip volume** ranges from -12 to +12 dB and warns when the edit would clip. One player switches between **Original** and **Edited**; Edited playback renders the recipe on the server when Play is clicked. **Undo** (Ctrl/Cmd+Z) and **Revert to saved** change only the audio edits. | `GET /api/speech/profiles/{profile_id}/moods/{mood_id}/audio`, `POST /api/speech/profiles/preview`, `POST /api/speech/profiles/{profile_id}/moods/{mood_id}/preview` |
 
@@ -89,5 +91,8 @@ the field. It does not generate audio or change clone voice profiles.
 - Lint/format: `make client/lint` (ESLint) / `make client/format` (Prettier).
 
 ## Production
-`npm run build` outputs `dist/`; the Docker image copies it to `/app/static`
-where the FastAPI server serves `index.html` at `/` and bundles at `/assets`.
+`npm run build` type-checks with `tsc` and bundles to `dist/` with Vite.
+The Docker image copies it to `/app/static`. FastAPI serves bundles at
+`/assets` and `index.html` at `/` and `/mine`; it serves `/chat` and
+`/tts` only when model features are enabled. Direct requests for disabled
+optional routes and unknown paths return a server 404, not the SPA message.

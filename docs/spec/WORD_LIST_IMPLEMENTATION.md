@@ -26,9 +26,10 @@ class WordList(Document):
 
 - **Purpose**: Loads and manages Japanese-to-English dictionary definitions
 - **Source**: JMDict dictionary (ZIP format: `jmdict_english.zip`)
-- **Data Structure**: Kanji → List of definitions, Hiragana → List of definitions
+- **Data Structure**: ZIP entries named `term*` are indexed by headword and reading.
 - **Lookup Methods**:
-  - `short_lookup(word)` - Returns simplified definition with kanji, hiragana, and romaji
+  - `short_lookup(word)` returns `None` for a miss. A hit aggregates the
+    senses and includes kanji, hiragana and Cutlet-generated romaji.
 
 ### Word Frequency Model: `WordEntry`
 **File**: [server/app/model/frequency/word_entry.py](../../server/app/model/frequency/word_entry.py)
@@ -67,7 +68,8 @@ class WordRepository:
         # Removes a word from the list
 ```
 
-**Key Pattern**: Uses `.first()` to access the single shared `WordList` document in MongoDB.
+**Key Pattern**: Uses `.first()` to access the shared `WordList` document.
+`add_words()` creates it if needed; reads return an empty list if it is absent.
 
 **Singleton Instance**: `word_repository` global instance for application-wide use
 
@@ -90,7 +92,7 @@ class WordRepository:
 - Uses `AnkiService` to communicate with Anki
 
 #### `update_from_file() -> list[str]`
-- Syncs the in-memory ignore list to the database
+- Merges the in-memory ignore list into the database; does not reread the file
 - Returns all words currently in the database
 
 #### `export_to_file() -> list[str]`
@@ -99,13 +101,17 @@ class WordRepository:
 
 #### `ask_user(entries: dict[str, WordEntry], sid: str) -> dict[str, WordEntry]`
 - Sends Socket.IO prompts to the requesting session and accepts its response for the current word
+- Ignores responses with the wrong session or word, or a nonboolean answer;
+  waits for a matching response without a timeout
 - User indicates if they know each word
-- Known words are added to ignore list
+- Known words are removed from the current results and added to the in-memory
+  ignore list and MongoDB
 - Unknown words remain in the content dictionary
 
 ### Initialization Process:
-1. Load `WordList` from MongoDB (if exists)
-2. Fallback to `.ignorelist.json` file if no database record
+1. Use the list from MongoDB if it is nonempty.
+2. If MongoDB returns no words or raises an error, read `.ignorelist.json`
+   if present; otherwise start with an empty list.
 3. Store result in global `ignore_list` set for fast lookups
 
 ---
@@ -141,10 +147,11 @@ IGNORE_POS = ["助動詞", "補助記号", "助詞"]  # Parts of speech to exclu
 - Filters using:
   - Ignore list membership
   - Part-of-speech (skips particles, auxiliary verbs, punctuation)
-- Yields base form words
+- Yields UniDic `orthBase` forms
 
 #### `style_subtitles(subtitles: list[str]) -> list[str]`
-- Wraps new words in `<span class='new-word'>` for HTML display
+- Filters by base form and POS, then wraps the surface spelling (`orth`) in
+  `<span class='new-word'>` for HTML display
 - Used for subtitle highlighting
 
 ---
@@ -158,13 +165,14 @@ IGNORE_POS = ["助動詞", "補助記号", "助詞"]  # Parts of speech to exclu
 #### `process_words(process_settings: ProcessSettings, word_check_sid: str | None)`
 - Iterates through selected input files
 - Calls `_process_input()` for each file
-- Prompts via `ask_user()` when a Word Check session ID is provided, and emits
-  `word_check_complete` after the last selected input has been checked
-- Writes results to JSON output files
-- Emits progress updates via SocketIO
+- Prompts via `ask_user()` when a Word Check session ID is provided
+- Broadcasts `word_check_complete` after analysis and any prompts for the
+  final matched input, even when Word Check is disabled
+- Extracts media audio where applicable, writes each source's JSON, then
+  broadcasts that source's progress. No matched inputs means no events or exports.
 
 #### `process_video(process_settings: ProcessSettings) -> dict[str, WordEntry]`
-- Similar to `process_words()` but for single video input
+- Analyzes the video source named by `inputs[0]`
 - Returns word frequency dictionary directly (no file write)
 - Does not prompt the user or emit `word_check_complete`
 
@@ -211,13 +219,13 @@ Coordinates the word extraction pipeline:
 **Process**:
 1. Fetches cards from specified Anki deck
 2. Extracts field values via `word_service.update_from_anki()`
-3. Syncs to database via `word_service.update_from_file()`
-4. Returns updated ignore list
+3. Merges the in-memory list into MongoDB via `word_service.update_from_file()`
+4. Returns the merged database list
 
 **Response**:
 ```json
 {
-  "ignore_list": ["word1", "word2", ...]
+  "ignore_list": ["word1", "word2"]
 }
 ```
 
@@ -227,7 +235,7 @@ Coordinates the word extraction pipeline:
 **Response**:
 ```json
 {
-  "ignore_list": ["word1", "word2", ...]
+  "ignore_list": ["word1", "word2"]
 }
 ```
 
@@ -239,9 +247,9 @@ Coordinates the word extraction pipeline:
 
 **File**: [server/app/gateway/anki/anki_gateway.py](../../server/app/gateway/anki/anki_gateway.py)
 
-- **Purpose**: HTTP bridge to AnkiConnect (Anki's REST API)
+- **Purpose**: HTTP bridge to AnkiConnect (API version 6)
 - **Methods**: `post(action, params)` sends requests to Anki server
-- **URL**: Configured via `anki_server_url` from gateway module
+- **URL**: `ANKI_SERVER_URL` overrides the YAML Anki host and port
 
 ### Anki Service Integration
 **File**: [server/app/service/anki/anki_service.py](../../server/app/service/anki/anki_service.py)
@@ -267,7 +275,10 @@ class ProcessSettings:
     min_word_length: int           # Minimum word character length
 ```
 
-**Validation**: Ensures all parameters are valid before processing
+**Validation**: Checks nonempty inputs, a boolean Word Check setting, a
+nonnegative integer frequency minimum and a positive integer minimum length.
+The processing endpoint also requires a connected Socket.IO ID when Word Check
+is enabled.
 
 ---
 
@@ -315,7 +326,7 @@ frequency_routes.start_process()
 frequency_service.process_words()
          │
          ├─> Get ignore_list from word_service
-         ├─> Parse source content (SRT/MP4)
+         ├─> Parse source content (plain text or media subtitles)
          │
          ▼
 _analyze_content()
@@ -327,15 +338,20 @@ _analyze_content()
          │   └─> Yield base words
          │
          ├─> dictionary.short_lookup(word)
-         │   └─> Get definition, kanji, hiragana, romaji
+         │   └─> Get definition and readings, or no match
          │
          └─> Build frequency map with filtering
          │
          ▼
 Optional: word_service.ask_user(entries, sid) [Socket.IO prompts]
          │
+         ├─> On last matched source: broadcast word_check_complete
+         ├─> Extract MP3 clips for retained media occurrences
          ▼
 io_service.write_to_json() [Output file]
+         │
+         ▼
+Broadcast progress
 ```
 
 ---
@@ -359,7 +375,7 @@ io_service.write_to_json() [Output file]
 - `Dictionary` class loads and parses JMDict ZIP file
 
 ### 5. **Strategy Pattern**
-- Different content sources (SRT, MP4, plain text) parse differently
+- Plain text and media subtitles use separate parsers
 - Word filtering applies multiple strategies (ignore list, POS, length)
 
 ---
@@ -375,7 +391,8 @@ MongoDB: word_list collection
 ```
 
 **Characteristics**:
-- Single document (no multiple word lists)
+- The repository treats the first document as the shared list; the schema
+  does not enforce a single document
 - Uses MongoEngine ListField for array of strings
 - Simple, flat schema suitable for ignore lists
 
@@ -384,12 +401,16 @@ MongoDB: word_list collection
 ## 13. File I/O
 
 ### Input Files
-- **Location**: `input/` directory
-- **Formats**: SRT subtitles, MP4 videos, plain text
-- **Parsing**: Via content models (`TextContent`, `VideoContent`, `SourceContent`)
+- **Location**: One source per subdirectory of `input/`; discovered at startup.
+- **Formats**: `.txt` takes precedence. Otherwise `.srt` or `.vtt` subtitles
+  must be paired with `.mp4`, `.mkv`, or `.mp3` media. An optional
+  `.offset` file sets the audio extraction start (default zero).
+- **Parsing**: `TextContent` splits on Japanese sentence punctuation.
+  `VideoContent` converts SRT to WebVTT with FFmpeg during discovery.
 
 ### Output Files
-- **Location**: `output/` directory
+- **Location**: `output/<source>/<source>_sub.json`, with extracted media cue
+  MP3s alongside it
 - **Format**: JSON with word frequency data
 - **Contains**: `{word: {frequency, definition, sentences}}`
 
@@ -421,17 +442,17 @@ MongoDB: word_list collection
 ## 15. Error Handling
 
 ### Database
-- `.first()` returns `None` if no WordList exists → creates new
-- Handles initialization gracefully
+- Reads return no words when the collection is empty. Adding words creates
+  the document if needed. Startup falls back to the file on DB errors.
 
 ### Anki
-- `ValueError` for invalid deck IDs
-- `RequestException` for network failures
-- Logged but doesn't crash processing
+- Unknown deck IDs fail the request with `ValueError`; notes without the
+  requested field are logged and skipped.
+- The gateway logs and re-raises network `RequestException`s.
 
 ### File Operations
-- Reads from `.ignorelist.json` if database unavailable
-- Catches `FileNotFoundError` for missing files
+- Reads `.ignorelist.json` if MongoDB is unavailable or has no words.
+- An absent fallback file gives an empty list; invalid JSON is not caught.
 
 ---
 

@@ -1,8 +1,8 @@
 # Japanese Freq Project Specification
 
 ## Overview
-Japanese Freq is a Japanese word-frequency analyzer: it parses subtitle and
-video sources with MeCab, tracks known/unknown words (MongoDB ignore list +
+Japanese Freq is a Japanese word-frequency analyzer: it analyzes plain text
+and media subtitles with MeCab, tracks known/unknown words (MongoDB ignore list +
 Anki sync), restyles subtitles around new words, and offers LLM chat for
 study help. It also includes a text-to-speech tab (Qwen3-TTS via MLX on
 Apple Silicon) supporting voice cloning from local voice profiles and voice
@@ -12,18 +12,20 @@ configured LLM.
 
 Startup defaults to `none`: word-frequency and mining features, with chat
 and TTS disabled. To enable model features, select `mlx`, `ollama`, or
-`openrouter` with `LLM_PROVIDER` (or YAML `llm.provider`). Startup rejects
+`openrouter` with `LLM_PROVIDER` (or YAML `llm.provider`). Any of these
+enables both Chat and TTS. Speech synthesis still needs the MLX audio sidecar;
+voice profile editing and furigana do not. Startup rejects
 unknown providers and validates the selected provider's settings. The three
 chat providers use the same OpenAI-compatible client. Legacy flat provider
 settings in YAML are rejected at startup with their replacement nested paths.
 
 ## Architecture
-- **Server** (`server/`): FastAPI + python-socketio on `:8000`.
+- **Server** (`server/`): Python 3.13, FastAPI + python-socketio on `:8000`.
   Controllers (`app/controller/`) → forms (`app/form/`) → services
   (`app/service/<domain>/`) → gateways (`app/gateway/<domain>/`,
   provider pattern) → config (`app/module/config/`). See
   `server/spec.md` for the API surface.
-- **Client** (`client/`): React 18 + TypeScript + Vite on `:5173`, CSS
+- **Client** (`client/`): Node.js 24+ tooling, React 18 + TypeScript + Vite on `:5173`, CSS
   Modules, axios, Socket.IO client. Routes in `App.tsx`; mint-green
   theme. See `client/spec.md`.
 - **Sidecars** (the only Mac-native services; Apple Silicon MLX, not Dockerized):
@@ -38,6 +40,10 @@ settings in YAML are rejected at startup with their replacement nested paths.
   (`make infra/up`). The API and UI share the same workflow on both
   platforms: `make dev` runs the API and Vite locally; `make docker/run`
   runs the API and bundled client in Docker.
+  Compose publishes the app on `127.0.0.1:8000` by default and MongoDB
+  8.0.8 on `127.0.0.1:27017` by default. MongoDB uses a named volume;
+  the app bind-mounts `input/`, `output/`, `dictionaries/`,
+  `.ignorelist.json`, and `data/voices/`.
   Neither mode starts or waits for the optional sidecars.
   The browser uses the app origin for API and Socket.IO connections.
   Every `make <component>/run`, test, and lint target runs the matching
@@ -47,7 +53,8 @@ settings in YAML are rejected at startup with their replacement nested paths.
   independently of dependency freshness. `make doctor` is read-only. It
   reports shared prerequisites and readiness for Docker and local
   development separately, plus next steps for optional chat, TTS
-  (including voice profile write access and un-imported legacy voices),
+  (including voice profile write access and a legacy dataset newer than its
+  import manifest, or missing a manifest),
   and developer conveniences. Failed core or local requirements exit
   nonzero; local-only failures do not block Docker mode.
   Optional direnv loads `.env` and activates the server
@@ -58,7 +65,9 @@ settings in YAML are rejected at startup with their replacement nested paths.
   and each mood has a required reference audio WAV and transcript.
   `data/voices/` at repo root (gitignored; `TTS_VOICES_DIR` or YAML
   `tts.voices_dir` overrides it) holds the `voices.json` manifest and each
-  mood's original and edited reference WAVs. Generated MP3s land in
+  mood's original and edited reference WAVs. In Docker, Make defaults
+  `DOCKER_TTS_REFERENCE_ROOT` to the host checkout's `data/voices/` so the
+  sidecar can open the reference WAVs. Generated TTS MP3s land in
   `output/` and are served at `/api/speech/output/`.
 
 ## Domains
@@ -72,6 +81,12 @@ Paths are relative to `server/app/` and `client/src/`.
 | Anki | `controller/anki_controller.py`, `service/anki/`, `gateway/anki/`, `repository/anki/` | `components/AnkiCard/` | AnkiConnect; MongoDB for card configs |
 | LLM chat and voice descriptions | `controller/llm_controller.py`, `service/llm/`, `gateway/llm/` | `components/Chat/`, `components/TTS/` | The selected LLM provider |
 | Speech and voice profiles | `controller/{speech,voice_profile}_controller.py`, `service/speech/`, `gateway/speech/` | `components/TTS/` | `mlx_audio.server`; files under `data/voices/` |
+
+One directory under `input/` represents one source. A `.txt` file takes
+precedence; otherwise discovery requires `.srt` or `.vtt` subtitles
+together with `.mp4`, `.mkv`, or `.mp3` media. Standalone subtitles
+are not discovered. See the [README](README.md#vocabulary-mining-and-subtitles)
+for examples.
 
 Current limitations:
 - **Create Anki Card** does not send the selected word: the server creates

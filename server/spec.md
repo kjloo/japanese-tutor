@@ -18,17 +18,26 @@ via the mlx-audio TTS sidecar.
 
 ## Conventions
 - REST routes follow `/api/<domain>/<resource>` with standard HTTP verbs.
-- All responses are JSON; errors use `{"error": "<message>"}`.
+- API responses are JSON unless serving media or static files. Exception
+  handlers use an `error` field; some media errors return plain text.
 - Route tags group endpoints in the OpenAPI docs at `/docs`.
 - Controllers live in `app/controller/` and are registered via
   `register_all_blueprints()` in `app/module/app_module.py`.
-- Request bodies are validated by form classes under `app/form/`.
-- Objects implementing `to_dict()` serialize via `CustomJSONEncoder` /
-  `CustomJSONResponse`.
+- Controllers validate JSON through forms under `app/form/`, Pydantic models,
+  or inline checks. Voice profile uploads use multipart forms.
+- Endpoints using `CustomJSONResponse` serialize objects with `to_dict()`
+  through `CustomJSONEncoder`.
 - The server is run by uvicorn (`uvicorn app.main:app`); `app` is a
   `socketio.ASGIApp` wrapping the FastAPI app so `/socket.io/` is served by
   python-socketio and all other traffic falls through to FastAPI.
-- In the Docker image the built client is served from `/` and `/assets`.
+
+Configuration loads `app/resources/config-<ENV>.yaml` when present and
+otherwise uses `config.yaml`; `ENV` defaults to `local`. See the
+[README](../README.md#choosing-an-llm-mode) for LLM and TTS overrides.
+Use `ANKI_SERVER_URL` for AnkiConnect and `MONGO_HOST`, `MONGO_PORT`,
+`MONGO_USER`, and `MONGO_PASSWORD` for MongoDB connection overrides.
+MongoEngine stores known words in `word_list` and card configs in
+`anki_settings`; voice profiles are file-backed.
 
 ## Endpoints
 
@@ -39,13 +48,18 @@ Health check.
 - **Status**: `200 OK`
 
 ### GET /
-Serves the built client's `index.html` (Docker image only; dev uses the Vite
-server on `:5173`).
+In Docker, FastAPI serves the built client's `index.html` at `/` and
+`/mine`, and at `/chat` and `/tts` only when model features are enabled.
+Bundles are mounted at `/assets`. There is no catch-all HTML route.
+Local development uses the Vite server on `:5173`.
 
 ### GET /api/io/inputs
-Lists the names of all input sources found under `input/`.
-Video sources require a video and subtitles. An optional `.offset` file sets
-the starting timestamp for audio extraction; the default is zero.
+Lists source directory names discovered at startup under `input/`.
+A `.txt` file takes precedence over a media file (`.mp4`, `.mkv`, or
+`.mp3`) paired with `.srt` or `.vtt` subtitles. A standalone subtitle
+file is not a source. SRT is converted to WebVTT with FFmpeg. An optional
+`.offset` file sets the starting timestamp for media audio extraction
+(default zero).
 
 - **Response**: `{"inputs": string[]}`
 
@@ -57,18 +71,24 @@ Each word is represented internally by a `WordEntry` with its dictionary
 definition and one sentence reference per occurrence. Results are ordered by
 descending frequency and exported to JSON keyed by word, with
 `frequency`, `definition` (an object or `false`), and `sentences` fields.
+Each source writes `output/<source>/<source>_sub.json`; mined media cues
+can produce MP3s alongside it. If no selected names match discovered sources,
+the request still returns `started`, but no files or events are produced.
 
 - **Body**: `{"inputs": string[], "word_check": bool, "freq_min": int, "requires_definition": bool, "min_word_length": int}`
+- **Defaults**: `word_check=true`, `freq_min=2`, `requires_definition=false`,
+  `min_word_length=1`. A nonempty `inputs` list is required.
 - **Word Check**: When enabled, the body must also include `word_check_sid`, the connected Socket.IO session ID that receives prompts and answers them.
 - **Response**: `{"status": "started"}`
 
 ### POST /api/word/ignore-list/export
-Exports the ignore list to `.ignorelist.json`.
+Exports the in-memory ignore list to `.ignorelist.json`.
 
 - **Response**: `{"ignore_list": string[]}`
 
 ### POST /api/word/ignore-list/sync
-Syncs the ignore list with words pulled from an Anki deck field.
+Merges words pulled from an Anki deck field and the in-memory list into MongoDB.
+Existing words are retained.
 
 - **Body**: `{"deck_id": int, "field_name": string}`
 - **Response**: `{"ignore_list": string[]}`
@@ -83,7 +103,7 @@ Syncs the ignore list with words pulled from an Anki deck field.
 - **Response**: `{"fields": string[]}`
 
 ### GET /api/anki/decks/{deck_id}/cards
-Returns the configured field value (default `Kanji`) for every card in a deck.
+Returns values from the fixed `Kanji` field, skipping notes without it.
 
 - **Response**: `{"cards": string[]}`
 
@@ -92,6 +112,8 @@ Creates a card in the deck via AnkiConnect.
 This endpoint currently uses sample card values; its request does not carry
 the selected word. Server callers can supply typed `AnkiValues` derived from
 a `WordEntry` and an optional example sentence.
+AnkiConnect uses `deck_name` as the destination, maps fields with available
+values, and the server attempts to open the created note with `guiEditNote`.
 
 - **Body**: `{"deck_name": string, "model_name": string, "settings": {<field>: <key>}}`
 - **Response**: `{"note": <note_id>}`
@@ -102,7 +124,8 @@ Field names available on `AnkiValues` for card creation.
 - **Response**: `{"fields": string[]}`
 
 ### GET /api/anki/configs
-All saved Anki card configurations.
+All saved Anki card configurations. Names are unique; responses serialize
+MongoDB IDs as string `_id` fields (the save request uses `id`).
 
 - **Response**: `{"configs": AnkiSettings[]}`
 
@@ -116,15 +139,20 @@ Creates or updates an Anki card configuration.
 - **Response**: `{"message": "Anki configuration saved successfully."}`
 
 ### GET /api/video/stream/{source}
-Streams the video for a named input source. Supports HTTP `Range` requests
-(`206 Partial Content`) for seeking.
+Streams the video for a named input source. Seeking uses byte ranges with an
+explicit start and optional end (`206 Partial Content`). Malformed range
+headers return `400`; ranges past the end of the file return `416`.
 
 ### POST /api/video/subtitles/{source}
-Returns styled subtitles plus the frequency analysis for a video source.
-Word check is always disabled for this endpoint.
+Returns styled subtitles from the URL source and frequency analysis from
+`inputs[0]` in the body; the client sends the same source in both places.
+Word Check is not run.
 
-- **Body**: same shape as `/api/frequency/process`
+- **Body**: nonempty JSON object with the settings from `/api/frequency/process`;
+  no Socket.IO session ID is required.
 - **Response**: `{"content": {<word>: {"frequency": int, "definition": object|false, "content": JapaneseContent[]}}, "subtitles": string[]}`
+  Each `JapaneseContent` has a `sentence` and nullable `start_time`,
+  `end_time`, and `audio`.
 
 ### GET /api/system/capabilities
 Returns `{"chat": bool, "tts": bool}` for the configured mode without probing
@@ -135,9 +163,12 @@ speech routes (including generated audio) below are not registered.
 Generates text from the configured LLM provider (MLX sidecar, Ollama, or OpenRouter).
 
 - **Body**: `{"prompt": string, "system_prompt"?: string, "max_tokens"?: int}`
+- **Defaults**: a Japanese-focused system prompt and 2048 max tokens when omitted.
 - **Response**: `{"response": string}`, `400` on validation failure, `500` on provider failure
 
 ### GET /api/llm/status
+Checks the configured provider's `/models` endpoint, unlike the capabilities
+route, which only reads configuration.
 - **Response**: `{"provider": string, "available": bool, "config": {"temperature": float, "max_tokens": int, "timeout": int}}`
 
 ### POST /api/llm/describe
@@ -149,9 +180,10 @@ or articulation, and emotion, with an accent only when appropriate. Japanese
 is the default spoken language, with guidance on pitch accent, sentence
 endings, and register; callers can select another language.
 The service removes quoted input fragments, normalizes CJK punctuation,
-joins labeled fields into prose, and keeps at most two sentences. If no usable
-description remains, CJK characters persist, or the retained text exceeds 50
-words or repeats a reference sentence, it quotes the rejected reply in one
+joins labeled fields into prose, and keeps at most two sentences. A blank
+provider reply fails immediately. If no usable description remains, CJK
+characters persist anywhere in the normalized reply, or the retained text
+exceeds 50 words or repeats a reference sentence, it quotes the rejected reply in one
 correction attempt and returns an error if the retry fails.
 This uses the same LLM gateway and provider configuration as chat, including
 the MLX sidecar; new LLM providers are integrated there without changing this
@@ -180,19 +212,22 @@ and returns a playable URL.
   - `mode` (`"clone"` | `"generate"` — inferred from `name`+`ref` if omitted)
   - clone: `name` + `ref` (`VoiceProfile` name and `VoiceMood` mood);
     an unknown profile or mood is a `400`
-  - generate: `instruct` (voice description)
-  - optional `filename`, `instruct` (clone style hint), and sampling
+  - generate: required `instruct` (voice description); ignored in clone mode
+  - optional `filename` (legacy alias `out`) and sampling
     params `temperature`, `top_k`, `top_p`, `repetition_penalty`,
     `max_tokens`
 - **Response**: `{"filepath": "/api/speech/output/<file>.mp3", "filename": string, "mode": string}`
 - **Status**: `400` on validation failure, `500` on provider failure
+
+Output filenames use a numeric suffix starting at `_01`. If no filename is
+given, the stem uses the profile name (or `Design`) and language.
 
 When `TTS_REFERENCE_ROOT` is set, clone requests use reference paths
 relative to the voices directory, rooted at that directory on the sidecar host.
 
 ### GET /api/speech/status
 - **Response**: `{"provider": string, "available": bool, "config": {"clone_model": string, "design_model": string, "timeout": int}}`
-  — health-checks the TTS sidecar.
+  — health-checks the TTS sidecar using its `/models` endpoint.
 
 The models default to the Qwen3-TTS Base (clone) and VoiceDesign (generate)
 checkpoints named in the project spec; override them with `TTS_CLONE_MODEL` /
@@ -207,19 +242,20 @@ this shape; stored file paths are not exposed. Profile names are unique,
 as are mood labels within a profile (1–100 characters each); transcripts
 are 1–10,000 characters. A reference audio upload must be a `.wav` file of
 at most 32 MiB holding uncompressed (PCM or float) mono or stereo audio up
-to 3 minutes. Validation failures return `400`; unknown profiles, moods or
-WAVs return `404`. These routes work without the MLX sidecar when TTS
+to 3 minutes. Domain validation failures return `400`; missing required
+form fields or invalid request shapes can return `422`. Unknown profiles,
+moods or WAVs return `404`. These routes work without the MLX sidecar when TTS
 routes are enabled.
 
 | Method and relative path | Behavior |
 | --- | --- |
-| `GET /` | List voice profiles, sorted by name |
-| `POST /` | Create a voice profile and first mood with multipart `name`, `mood`, `transcript`, `wav`, and optional JSON-string `recipe` |
+| `GET` (base path, no trailing slash) | List voice profiles, sorted by name |
+| `POST` (base path, no trailing slash) | Create a voice profile and first mood with multipart `name`, `mood`, `transcript`, `wav`, and optional JSON-string `recipe`; returns `201` |
 | `POST /preview` | Render a draft reference WAV from multipart `wav` and JSON-string `recipe`, without saving |
 | `GET /{profile_id}` | Read a voice profile and its moods |
 | `PUT /{profile_id}` | Rename a profile with JSON `{"name": "..."}` |
-| `POST /{profile_id}/moods` | Add a mood with multipart `mood`, `transcript`, `wav`, and optional JSON-string `recipe` |
-| `PUT /{profile_id}/moods/{mood_id}` | Update the multipart `mood`, `transcript`, optional replacement `wav`, and optional JSON-string `recipe` |
+| `POST /{profile_id}/moods` | Add a mood with multipart `mood`, `transcript`, `wav`, and optional JSON-string `recipe`; returns `201` |
+| `PUT /{profile_id}/moods/{mood_id}` | Update multipart `mood` and `transcript`, with optional replacement `wav` and JSON-string `recipe`. If omitted, the recipe is kept for the current WAV or reset for a replacement. |
 | `GET /{profile_id}/moods/{mood_id}/audio` | Play the saved reference audio; use `?original=true` for the original WAV |
 | `POST /{profile_id}/moods/{mood_id}/preview` | Return a rendered WAV for the multipart `recipe` and optional replacement `wav`, without saving |
 
@@ -234,18 +270,20 @@ unchanged as `reference.wav`. The clone endpoint uses the mood's
 `reference.wav` and transcript.
 The local API stores `voices.json` and per-mood `original.wav` and
 `reference.wav` under `TTS_VOICES_DIR` (YAML `tts.voices_dir`; default
-`data/voices/`). When the manifest is absent, local startup copies valid
-legacy `my_dataset/train.jsonl` entries and WAVs without modifying them;
-otherwise a new installation starts with an empty manifest.
+`data/voices/`). With model features enabled, startup initializes a missing
+manifest from valid legacy `my_dataset/train.jsonl` entries and WAVs without
+modifying them, or creates an empty manifest if there are none.
 `python -m app.service.speech.import_legacy_voices` (`make voices/import`)
 adds valid legacy moods missing from an existing manifest, matching
-profiles by legacy id or name and moods by label, so reruns add nothing
-and edited moods are kept. It skips invalid rows with a warning. Docker uses
-the writable `./data/voices:/data/voices` bind mount.
+profiles by legacy ID or name and moods by legacy ID or label, so reruns
+skip existing moods and keep edits. It skips invalid rows with a warning.
+Docker uses the writable `./data/voices:/data/voices` bind mount. Ordinary
+Compose runs do not mount `my_dataset/`; the Docker importer mounts it
+read-only in a one-off container.
 
 ### GET /api/speech/languages
-- **Response**: `{"languages": string[]}` — languages supported by the
-  TTS models.
+- **Response**: `{"languages": string[]}` — the app's fixed TTS language
+  list, not a provider discovery call.
 
 ### GET /api/speech/output/{filename}
 Static mount serving generated MP3s from `server/output/`.
@@ -260,10 +298,10 @@ Debug endpoint that raises `ValueError` → `400`.
 
 | Event | Direction | Payload | Purpose |
 |-------|-----------|---------|---------|
-| `progress` | server → client | `{"progress": float}` | Percent complete during `/api/frequency/process` |
-| `word_check` | server → client | `{"word": string, "frequency": int, "definition": object\|false}` | Ask the user whether they know a word |
+| `progress` | server → client | `{"progress": float}` | Broadcast percent complete after each processed source is exported |
+| `word_check` | server → client | `{"word": string, "frequency": int, "definition": object\|false}` | Ask the requesting session whether it knows a word |
 | `word_response` | client → server | `{"word": string, "answer": bool}` | Answer from the prompted socket for its current word; `true` adds the word to the ignore list |
-| `word_check_complete` | server → client | `{}` | Word check phase finished for all selected Mine inputs; video playback does not emit it |
+| `word_check_complete` | server → client | `{}` | Broadcast after analyzing the final matched input and any prompts, before its media/JSON export, even if Word Check was off; not emitted by video playback |
 
 ## Error mapping
 | Exception | Status | Body |
@@ -273,6 +311,7 @@ Debug endpoint that raises `ValueError` → `400`.
 | `FileNotFoundError`, `NotImplementedError` | 404 | `{"error": "Resource not found"}` |
 | `RuntimeError` | 409 | `{"error": "Conflict: ..."}` |
 | `OSError` | 415 | `{"error": "Unsupported media operation"}` |
-| `AttributeError`, `RequestValidationError` | 422 | `{"error": "Unprocessable entity..."}` |
+| `AttributeError` | 422 | `{"error": "Unprocessable entity: ..."}` |
+| `RequestValidationError` | 422 | `{"error": "Unprocessable entity", "detail": [...]}` |
 | `HTTPException` | raised code | `{"error": detail}` |
 | `Exception` | 500 | `{"error": "Internal server error: ..."}` |
