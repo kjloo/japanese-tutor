@@ -133,9 +133,11 @@ but recoverable conditions, and `error` for failed operations.
   rules: `.claude/skills/node-client-helper/SKILL.md`.
 - **Development requires that both server and client tests pass before
   committing.**
-- Lint (`make server/lint`, `make client/lint`) and format
-  (`make server/format`, `make client/format`) also run as part of the
-  test gate.
+- The test targets do not run lint or formatting. PR CI runs
+  `make server/lint` and `make client/lint` in separate jobs.
+  Run `make server/format` and `make client/format` separately, or use
+  `make quality` to run the lint and format hooks for all matching files.
+  `make hooks/install` enables those hooks for matching staged files.
 
 ## Workflow Constraints
 - **Do not auto-commit or auto-push changes** unless explicitly
