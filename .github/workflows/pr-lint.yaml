@@ -17,8 +17,20 @@ jobs:
         with:
           node-version: "24.2.0"
 
-      - name: Run client lint
-        run: make client/lint
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install client and pre-commit dependencies
+        run: |
+          make client/setup
+          python -m pip install pre-commit==4.7.0
+
+      - name: Run client pre-commit hooks
+        run: |
+          pre-commit run client-lint --all-files --show-diff-on-failure
+          pre-commit run client-format --all-files --show-diff-on-failure
 
   server-lint:
     name: Server Lint
@@ -32,5 +44,12 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Run server lint
-        run: make server/lint
+      - name: Install server and pre-commit dependencies
+        run: |
+          make server/setup
+          python -m pip install pre-commit==4.7.0
+
+      - name: Run server pre-commit hooks
+        run: |
+          pre-commit run server-lint --all-files --show-diff-on-failure
+          pre-commit run server-format --all-files --show-diff-on-failure
