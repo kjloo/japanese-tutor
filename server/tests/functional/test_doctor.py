@@ -64,7 +64,7 @@ def test_doctor_status_and_exit(
         for filename in ("unidic-3.10.zip", "jmdict_english.zip"):
             (tmp_path / "dictionaries" / filename).write_bytes(b"PK")
     if ready:
-        for directory in ("input", "server/output", "data/voices"):
+        for directory in ("server/input", "server/output", "data/voices"):
             (tmp_path / directory).mkdir(parents=True)
         (tmp_path / ".ignorelist.json").write_text("[]")
         venv = tmp_path / ".direnv/python-3.13"
@@ -132,7 +132,7 @@ def test_doctor_status_and_exit(
     if not ready and not override_python:
         assert "PYTHON is a Make variable" in minimal_setup
         for missing_path in (
-            "input/",
+            "server/input/",
             "server/output/",
             "data/voices/",
             ".ignorelist.json",

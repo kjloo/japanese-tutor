@@ -2,6 +2,10 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import yaml
+
+from app.module import paths_module
+
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -33,8 +37,8 @@ def test_fresh_setup_creates_only_the_shared_data_paths(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert _snapshot(tmp_path) == {
-        "input": None,
         "server": None,
+        "server/input": None,
         "server/output": None,
         "data": None,
         "data/voices": None,
@@ -44,6 +48,8 @@ def test_fresh_setup_creates_only_the_shared_data_paths(tmp_path):
 
 def test_repeated_setup_leaves_existing_files_where_they_are(tmp_path):
     files = {
+        "server/input/article/article.txt": b"current input",
+        "input/article/article.txt": b"old input",
         "server/output/mine/mine/mine_sub.json": b"{}",
         "server/output/mine/tts/tts_0.mp3": b"partial export without json",
         "server/output/tts/Design_01.mp3": b"speech",
@@ -58,7 +64,6 @@ def test_repeated_setup_leaves_existing_files_where_they_are(tmp_path):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-    (tmp_path / "input").mkdir()
     before = _snapshot(tmp_path)
 
     for _ in range(2):
@@ -66,3 +71,15 @@ def test_repeated_setup_leaves_existing_files_where_they_are(tmp_path):
 
         assert result.returncode == 0, result.stderr
         assert _snapshot(tmp_path) == before
+
+
+def test_compose_mounts_the_app_data_directories():
+    app = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"][
+        "japanese-freq"
+    ]
+    data_root = Path(app["environment"]["APP_DATA_ROOT"])
+    mounts = {mount["target"]: mount["source"] for mount in app["volumes"]}
+
+    for directory in (paths_module.INPUT_DIR, paths_module.OUTPUT_DIR):
+        relative = directory.relative_to(paths_module.DATA_ROOT)
+        assert mounts[str(data_root / relative)] == f"./{relative}"

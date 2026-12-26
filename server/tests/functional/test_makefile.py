@@ -89,6 +89,6 @@ def test_dependency_previews(checkout, ready):
     assert ('pip" install -r requirements.txt' in preview) is not ready
     assert ('pip" install -r requirements-mlx.txt' in preview) is not ready
     assert ("npm ci" in preview) is not ready
-    assert not (checkout / "input").exists()
+    assert not (checkout / "server/input").exists()
     assert (checkout / ".direnv").exists() is ready
     assert (checkout / "client/node_modules").exists() is ready

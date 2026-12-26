@@ -401,7 +401,7 @@ MongoDB: word_list collection
 ## 13. File I/O
 
 ### Input Files
-- **Location**: One source per subdirectory of `input/`; discovered at startup.
+- **Location**: One source per subdirectory of `server/input/`; discovered at startup.
 - **Formats**: `.txt` takes precedence. Otherwise `.srt` or `.vtt` subtitles
   must be paired with `.mp4`, `.mkv`, or `.mp3` media. An optional
   `.offset` file sets the audio extraction start (default zero).

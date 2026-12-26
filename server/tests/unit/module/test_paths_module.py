@@ -7,7 +7,7 @@ def test_data_paths_use_one_checkout_root():
     repo_root = Path(__file__).resolve().parents[4]
 
     assert paths_module.DATA_ROOT == repo_root
-    assert paths_module.INPUT_DIR == repo_root / "input"
+    assert paths_module.INPUT_DIR == repo_root / "server" / "input"
     assert paths_module.OUTPUT_DIR == repo_root / "server" / "output"
     assert paths_module.MINING_OUTPUT_DIR == repo_root / "server" / "output" / "mine"
     assert paths_module.TTS_OUTPUT_DIR == repo_root / "server" / "output" / "tts"

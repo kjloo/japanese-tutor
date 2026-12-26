@@ -42,7 +42,7 @@ settings in YAML are rejected at startup with their replacement nested paths.
   runs the API and bundled client in Docker.
   Compose publishes the app on `127.0.0.1:8000` by default and MongoDB
   8.0.8 on `127.0.0.1:27017` by default. MongoDB uses a named volume;
-  the app bind-mounts `input/`, `server/output/`, `dictionaries/`,
+  the app bind-mounts `server/input/`, `server/output/`, `dictionaries/`,
   `.ignorelist.json`, and `data/voices/`.
   Neither mode starts or waits for the optional sidecars.
   The browser uses the app origin for API and Socket.IO connections.
@@ -64,7 +64,7 @@ settings in YAML are rejected at startup with their replacement nested paths.
   venv when available, without provisioning tools or packages.
   `make help` lists developer-facing commands and omits internal targets
   (prefixed with `_`).
-- **Data paths**: `input/`, `server/output/`, `dictionaries/`, and
+- **Data paths**: `server/input/`, `server/output/`, `dictionaries/`, and
   `.ignorelist.json` under the checkout root are canonical in both local and
   Docker modes. Compose mounts them at the same relative paths under
   `/server/`. `make setup` creates missing data paths and never moves or
@@ -85,13 +85,13 @@ Paths are relative to `server/app/` and `client/src/`.
 | Domain | Server | Client | Depends on |
 |--------|--------|--------|------------|
 | Inputs and frequency analysis | `controller/{io,frequency}_controller.py`, `service/{frequency,io,subtitle}_service.py`, `model/content/`, `model/frequency/` | `components/MineMenu/`, `components/ProcessSettings/`, `components/WordCheckForm.tsx` | UniDic and JMDict in `dictionaries/` (Git LFS), FFmpeg |
-| Video playback | `controller/video_controller.py`, `service/video_service.py` | `components/VideoPlayer/` | Media and subtitles in `input/` |
+| Video playback | `controller/video_controller.py`, `service/video_service.py` | `components/VideoPlayer/` | Media and subtitles in `server/input/` |
 | Known words (ignore list) | `controller/word_controller.py`, `service/word_service.py`, `repository/word/` | Word Check only | MongoDB; AnkiConnect for sync |
 | Anki | `controller/anki_controller.py`, `service/anki/`, `gateway/anki/`, `repository/anki/` | `components/AnkiCard/` | AnkiConnect; MongoDB for card configs |
 | LLM chat and voice descriptions | `controller/llm_controller.py`, `service/llm/`, `gateway/llm/` | `components/Chat/`, `components/TTS/` | The selected LLM provider |
 | Speech and voice profiles | `controller/{speech,voice_profile}_controller.py`, `service/speech/`, `gateway/speech/` | `components/TTS/` | `mlx_audio.server`; files under `data/voices/` |
 
-One directory under `input/` represents one source. A `.txt` file takes
+One directory under `server/input/` represents one source. A `.txt` file takes
 precedence; otherwise discovery requires `.srt` or `.vtt` subtitles
 together with `.mp4`, `.mkv`, or `.mp3` media. Standalone subtitles
 are not discovered. See the [README](README.md#vocabulary-mining-and-subtitles)

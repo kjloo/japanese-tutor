@@ -55,7 +55,7 @@ Local development uses the Vite server on `:5173`.
 
 ### GET /api/io/inputs
 Lists source directory names discovered at startup under the canonical
-checkout-root `input/` (`/server/input` in Docker). A `.txt` file takes
+`server/input/` (`/server/server/input` in Docker). A `.txt` file takes
 precedence over a media file (`.mp4`, `.mkv`, or `.mp3`) paired with `.srt`
 or `.vtt` subtitles. A standalone subtitle file is not a source. SRT is
 converted to WebVTT with FFmpeg. An optional `.offset` file sets the

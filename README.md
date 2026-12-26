@@ -110,28 +110,42 @@ the app image.
   credentials, set both `MONGO_USER` and `MONGO_PASSWORD` before creating
   its data volume; changing those settings doesn't update an existing user.
   Don't expose this development stack directly to the internet.
-- `input/`, `server/output/`, `dictionaries/`, and `.ignorelist.json` are the
-  canonical paths shared by local runs and Compose. All generated files go
-  under `server/output/`: mining results in `server/output/mine/<source>/`
-  and TTS MP3s in `server/output/tts/`. The app doesn't use a root `output/`
-  directory.
+- `server/input/`, `server/output/`, `dictionaries/`, and `.ignorelist.json`
+  are the canonical paths shared by local runs and Compose. All generated
+  files go under `server/output/`: mining results in
+  `server/output/mine/<source>/` and TTS MP3s in `server/output/tts/`. The app
+  doesn't use a root `input/` or `output/` directory. Both directories are on
+  the host, so their contents survive `make docker/stop` and recreating the
+  containers.
 - Use `make docker/run` to prepare the bind mounts and set the container
   user to match your host user. If rootless Docker maps your user to
   container root, use `APP_USER=0:0 make docker/run` if permissions require
   it. If an older Docker run left root-owned files, restore their ownership
   before switching to local development.
 - `make setup` only creates missing paths. It does not migrate files from
-  older layouts (root `output/`, `server/input/`, `server/dictionaries/`);
-  move anything you want to keep by hand.
+  older layouts, so move anything you want to keep by hand. To bring over a
+  root `input/` or `output/`, stop the app and run:
+
+  ```bash
+  mkdir -p server/input server/output/mine server/output/tts
+  mv -n input/* server/input/
+  mv -n output/mine/* server/output/mine/
+  mv -n output/tts/* server/output/tts/
+  ```
+
+  `mv -n` doesn't overwrite, so check the old directories for anything left
+  behind. Skip the lines for directories you don't have. Move any other
+  results from `server/output/` or `output/` into `mine/<source>/`, loose MP3s
+  into `tts/`, and `server/dictionaries/` files into `dictionaries/`.
 
 ## Use the features
 
 ### Vocabulary mining and subtitles
 
-1. Make one directory per source under `input/`. For plain Japanese text,
-   use e.g. `input/article/article.txt`. For video, put a media file and its
-   subtitles side by side, e.g. `input/episode/episode.mp4` and
-   `input/episode/episode.srt` (WebVTT is also accepted). A standalone SRT
+1. Make one directory per source under `server/input/`. For plain Japanese text,
+   use e.g. `server/input/article/article.txt`. For video, put a media file and
+   its subtitles side by side, e.g. `server/input/episode/episode.mp4` and
+   `server/input/episode/episode.srt` (WebVTT is also accepted). A standalone SRT
    with no matching media in the directory is not discovered.
 2. Restart the API so it discovers the new sources. Open **Mine** (`/mine`),
    click **Start**, select the inputs, set the frequency and word filters, and

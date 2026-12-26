@@ -38,8 +38,8 @@ services:
         source: ./server/output
         target: /server/server/output
       - <<: *local-data
-        source: ./input
-        target: /server/input
+        source: ./server/input
+        target: /server/server/input
       - <<: *local-data
         source: ./dictionaries
         target: /server/dictionaries

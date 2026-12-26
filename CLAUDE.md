@@ -35,7 +35,7 @@ text-to-speech, built with:
 
 ## Integration Architecture
 - Shared dictionary storage in `dictionaries/`
-- Media handling via `input/` (SRT/MP4) and `server/output/` directories
+- Media handling via `server/input/` (SRT/MP4) and `server/output/` directories
 - Unified Makefile for cross-stack commands
 
 ## Key Configuration
