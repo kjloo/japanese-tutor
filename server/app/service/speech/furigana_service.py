@@ -1,0 +1,98 @@
+import re
+
+from app.module.dictionary_module import wakati
+
+KANJI = re.compile(r"[々〆〇㐀-䶿一-鿿豈-﫿\U00020000-\U000323AF]+")
+KATAKANA = str.maketrans(
+    {
+        code: code - 0x60
+        for code in (*range(ord("ァ"), ord("ヶ") + 1), ord("ヽ"), ord("ヾ"))
+    }
+)
+HIRAGANA = re.compile(r"[ぁ-ゖゝゞー]+")
+
+
+def _annotate(surface: str, reading: str) -> str:
+    kanji = list(KANJI.finditer(surface))
+    if not kanji or not HIRAGANA.fullmatch(reading):
+        return surface
+
+    prefix, suffix = surface[: kanji[0].start()], surface[kanji[-1].end() :]
+    if not reading.startswith(prefix) or not reading.endswith(suffix):
+        return f"{surface}[{reading}]"
+
+    position = len(prefix)
+    end = len(reading) - len(suffix)
+    parts = [prefix]
+    for index, match in enumerate(kanji):
+        if index + 1 == len(kanji):
+            kana, stop = suffix, end
+        else:
+            kana = surface[match.end() : kanji[index + 1].start()]
+            stop = reading.find(kana, position + 1, end)
+        if stop <= position:
+            return f"{surface}[{reading}]"
+        parts.extend((f"{match[0]}[{reading[position:stop]}]", kana))
+        position = stop + len(kana)
+    return "".join(parts)
+
+
+def _reading(node) -> str:
+    feature = node.feature
+    kana = feature.kana
+    if not kana or kana == "*":
+        kana = feature.pron or ""
+    return kana.translate(KATAKANA)
+
+
+def add_furigana(text: str, tagger=wakati) -> str:
+    compact = "".join(text.split())
+    if not compact:
+        return ""
+
+    nodes = tagger(compact)
+    parts = []
+    index = 0
+    while index < len(nodes):
+        node = nodes[index]
+        index += 1
+        surface = node.surface
+        if not KANJI.search(surface):
+            parts.append(surface)
+            continue
+
+        reading = _reading(node)
+        if (
+            KANJI.fullmatch(surface)
+            and node.feature.pos1 == "接頭辞"
+            and HIRAGANA.fullmatch(reading)
+            and index < len(nodes)
+            and KANJI.fullmatch(nodes[index].surface)
+        ):
+            next_reading = _reading(nodes[index])
+            if HIRAGANA.fullmatch(next_reading):
+                surface += nodes[index].surface
+                reading += next_reading
+                index += 1
+
+        # Keep vowel-stem passive forms together across UniDic auxiliary tokens.
+        if (
+            (node.feature.cType or "").startswith(("上一段", "下一段"))
+            and index < len(nodes)
+            and nodes[index].feature.cType == "助動詞-レル"
+            and nodes[index].surface.startswith("られ")
+            and HIRAGANA.fullmatch(reading)
+        ):
+            while index < len(nodes) and nodes[index].feature.pos1 == "助動詞":
+                auxiliary = nodes[index]
+                auxiliary_reading = _reading(auxiliary)
+                if not HIRAGANA.fullmatch(auxiliary_reading):
+                    break
+                surface += auxiliary.surface
+                reading += auxiliary_reading
+                index += 1
+            parts.append(f"{surface}[{reading}]")
+        else:
+            parts.append(_annotate(surface, reading))
+
+    return "".join(parts)

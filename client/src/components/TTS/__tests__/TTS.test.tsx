@@ -9,6 +9,7 @@ import {
 import { beforeEach, expect, it, vi } from "vitest";
 import { describeVoice } from "../../../api/llm";
 import {
+  fetchFurigana,
   fetchProfiles,
   fetchLanguages,
   VoiceProfile,
@@ -136,6 +137,56 @@ async function openGenerateVoice() {
   fireEvent.click(screen.getByRole("button", { name: "Generate Voice" }));
   return screen.getByRole("button", { name: "Suggest voice description" });
 }
+
+it("copies the formatted reading without editing the text to speak", async () => {
+  vi.mocked(fetchProfiles).mockResolvedValue([]);
+  vi.mocked(fetchFurigana).mockResolvedValueOnce("高[たか]くスマホに");
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  try {
+    render(<TTS />);
+    await screen.findByRole("option", { name: "English" });
+    const field = screen.getByLabelText("Text to speak:");
+    const button = screen.getByRole("button", { name: "Copy with furigana" });
+    expect(button).toBeDisabled();
+    fireEvent.change(field, { target: { value: " \t　" } });
+    expect(button).toBeDisabled();
+
+    const source = "高く\n スマホに　";
+    fireEvent.change(field, { target: { value: source } });
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(fetchFurigana).toHaveBeenCalledWith(source);
+    expect(
+      await screen.findByText("Copied with furigana."),
+    ).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith("高[たか]くスマホに");
+    expect(field).toHaveValue(source);
+    expect(button).toBeEnabled();
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it("reports a copy failure and keeps the original text", async () => {
+  vi.mocked(fetchFurigana).mockRejectedValueOnce(new Error("Network error"));
+  await openGenerateVoice();
+  const field = screen.getByLabelText("Text to speak:");
+  fireEvent.change(field, { target: { value: "高く" } });
+  const button = screen.getByRole("button", { name: "Copy with furigana" });
+  fireEvent.click(button);
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not copy with furigana.",
+  );
+  expect(field).toHaveValue("高く");
+  expect(button).toBeEnabled();
+});
 
 it("suggests an editable voice description from the text to speak in Generate Voice only", async () => {
   const description = "An excited, energetic, lively voice.";
