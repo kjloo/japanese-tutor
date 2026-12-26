@@ -18,6 +18,4 @@ ruff===0.17.3
 httpx==0.28.1
 numpy===2.5.1
 soundfile===0.14.0
-webrtcvad===2.0.10
-setuptools===80.9.0
 python-multipart===0.0.22
