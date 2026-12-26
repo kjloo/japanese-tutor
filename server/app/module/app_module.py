@@ -215,6 +215,13 @@ def register_all_blueprints(app: FastAPI):
         def home() -> FileResponse:
             return FileResponse(INDEX_FILE)
 
+        favicon = INDEX_FILE.with_name("jffav1.png")
+        if favicon.is_file():
+
+            @app.get("/jffav1.png", include_in_schema=False)
+            def serve_favicon() -> FileResponse:
+                return FileResponse(favicon)
+
         if model_features_enabled:
             app.add_api_route("/chat", home, include_in_schema=False)
             app.add_api_route("/tts", home, include_in_schema=False)
