@@ -139,7 +139,7 @@ env_file_value() {
         return
     fi
     [[ -r .env ]] || return 0
-    while IFS= read -r line; do
+    while IFS= read -r line || [[ -n $line ]]; do
         if [[ $line =~ ^[[:space:]]*(export[[:space:]]+)?${name}[[:space:]]*= ]]; then
             value=${line#*=}
             value=${value%%#*}
@@ -165,6 +165,93 @@ openrouter_key_present() {
         }
         END { exit !present }
     ' .env
+}
+
+feature() {
+    printf '    [%s] %s: %s\n' "$1" "$2" "$3"
+}
+
+probe_service() {
+    local url_var=$1 port=$2 hint=$3
+    if [[ $mode == docker ]]; then url_var=DOCKER_$url_var; fi
+    if [[ -n $(env_file_value "$url_var") ]]; then
+        state=$warn detail="not checked; $url_var points to a configured server"
+        return
+    fi
+    port_status "$port"
+    case $? in
+        0)
+            if [[ $mode == docker && $platform == Linux ]]; then
+                state=$warn detail="listening on :$port, but container access is not checked; it must listen beyond 127.0.0.1"
+            else
+                state=$ok detail="listening on :$port"
+            fi
+            ;;
+        1) state=$warn detail=$hint ;;
+        2) state=$warn detail="not checked; no tool to inspect :$port" ;;
+    esac
+}
+
+probe_sidecar() {
+    local url_var=$1 port=$2 target=$3 hint url_name=$1
+    if [[ $mode == docker ]]; then url_name=DOCKER_$url_var; fi
+    if [[ $mlx_platform_ok != true && -z $(env_file_value "$url_name") ]]; then
+        state=$skip detail='the MLX sidecar needs an arm64 shell on Apple Silicon macOS'
+        return
+    fi
+    hint="run make $target$python_arg"
+    if [[ $mlx_venv_ok != true ]]; then
+        hint="run make sidecar/setup$python_arg, then make $target$python_arg"
+    fi
+    probe_service "$url_var" "$port" "$hint"
+}
+
+model_feature() {
+    local label=$1 provider=$2
+    if [[ $state != "$skip" ]]; then
+        if [[ $mode_ready != true ]]; then
+            state=$fail detail='blocked with this launch mode'
+        elif [[ $provider == any && $selected_provider == none ]]; then
+            if [[ $state == "$ok" ]]; then
+                state=$skip detail='available; set LLM_PROVIDER to enable it'
+            else
+                detail+='; also set LLM_PROVIDER'
+            fi
+        elif [[ $state == "$ok" && $provider != any && $selected_provider != "$provider" ]]; then
+            state=$skip detail="available; set LLM_PROVIDER=$provider to use it"
+        fi
+    fi
+    feature "$state" "$label" "$detail"
+}
+
+summarize_features() {
+    local mode=$1 mode_ready=$2 state detail
+    if [[ $mode_ready != true ]]; then
+        feature "$fail" 'Word-frequency mining' 'blocked with this launch mode'
+    elif [[ -n $startup_blocker ]]; then
+        feature "$fail" 'Word-frequency mining' "$startup_blocker"
+    else
+        feature "$ok" 'Word-frequency mining' 'ready'
+    fi
+
+    probe_service ANKI_SERVER_URL 8765 'open Anki with AnkiConnect installed'
+    if [[ $mode_ready != true ]]; then
+        state=$fail detail='blocked with this launch mode'
+    fi
+    feature "$state" 'Anki cards' "$detail"
+
+    if [[ $openrouter_key_ok == true ]]; then
+        state=$ok detail='API key is set'
+    else
+        state=$warn detail='set OPENROUTER_API_KEY in .env'
+    fi
+    model_feature 'OpenRouter chat' openrouter
+    probe_service OLLAMA_SERVER_URL 11434 'start Ollama (ollama serve)'
+    model_feature 'Ollama chat' ollama
+    probe_sidecar LLM_SERVER_URL 8080 sidecar/run
+    model_feature 'MLX chat' mlx
+    probe_sidecar TTS_SERVER_URL 8081 tts-sidecar/run
+    model_feature 'TTS voice generation and cloning' any
 }
 
 if [[ $platform == Darwin ]]; then
@@ -440,14 +527,32 @@ printf '    5. Set TTS_VOICES_DIR in `.env` only if voice profiles live somewher
 printf '    6. If you have legacy voices, run `make voices/import%s`.\n' "$python_arg"
 printf '    7. Restart the app with `make dev%s` or `make docker/run`.\n' "$python_arg"
 
+selected_provider=$(printf '%s' "${configured_provider:-none}" | tr '[:upper:]' '[:lower:]')
+startup_blocker=
+case $selected_provider in
+    none | mlx | ollama) ;;
+    openrouter)
+        if [[ $openrouter_key_ok != true ]]; then
+            startup_blocker='the API will not start until OPENROUTER_API_KEY is set, or use LLM_PROVIDER=none'
+        fi
+        ;;
+    *) startup_blocker='the API will not start; LLM_PROVIDER must be none, mlx, ollama, or openrouter' ;;
+esac
+
 printf '\nSummary (%d required failures, %d advisories)\n' "$failures" "$warnings"
+printf '[%s] works now  [%s] needs action  [%s] blocked  [%s] off or unavailable\n' "$ok" "$warn" "$fail" "$skip"
+printf 'Selected LLM_PROVIDER: %s\n' "$selected_provider"
 if (( core_failures )); then
     printf '[%s] Docker mode: blocked. Fix the core prerequisites above.\n' "$fail"
+    summarize_features docker false
 else
     printf '[%s] Docker mode: ready. Run make docker/run.\n' "$ok"
+    summarize_features docker true
 fi
 if (( failures )); then
     printf '[%s] Local dev mode: blocked. Fix the required checks above, then rerun make doctor%s.\n' "$fail" "$python_arg"
+    summarize_features local false
     exit 1
 fi
 printf '[%s] Local dev mode: ready. Run make dev%s.\n' "$ok" "$python_arg"
+summarize_features local true

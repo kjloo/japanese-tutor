@@ -213,6 +213,11 @@ def test_doctor_status_and_exit(
         assert "[SKIP] Apple Silicon" in result.stdout
         if ready:
             assert "PYTHON=" not in result.stdout
+    summary = result.stdout[result.stdout.index("Summary") :]
+    mining = "Word-frequency mining"
+    local_ready = bool(ready and core_ready)
+    assert summary.count(f"[OK] {mining}: ready") == core_ready + local_ready
+    assert summary.count(f"[FAIL] {mining}: blocked") == 2 - core_ready - local_ready
     assert "make _" not in result.stdout
     assert "make server/prepare" not in result.stdout
     assert "\x1b" not in result.stdout
@@ -220,7 +225,7 @@ def test_doctor_status_and_exit(
     assert env_file.exists() is (key is not None)
 
 
-def _voice_doctor(tmp_path, setup):
+def _voice_doctor(tmp_path, setup, tool_bodies=None, extra_env=None):
     for filename in ("Makefile", "scripts/doctor.sh"):
         destination = tmp_path / filename
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -235,6 +240,7 @@ def _voice_doctor(tmp_path, setup):
         "ss": "exit 0",
         "uname": "echo Linux",
         "docker": 'if [ "$2" = version ]; then echo 2.24.0; fi',
+        **(tool_bodies or {}),
     }.items():
         path = tools / name
         path.write_text(f"#!/bin/sh\n{body}\n")
@@ -246,10 +252,16 @@ def _voice_doctor(tmp_path, setup):
         ["make", "doctor"],
         cwd=tmp_path,
         env={
-            **os.environ,
+            **{
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith(("LLM_", "OPENROUTER_", "DOCKER_"))
+                and not key.endswith("_SERVER_URL")
+            },
             "PATH": f"{tools}:{os.environ['PATH']}",
             "PYTHON": "python3.13",
             "NO_COLOR": "1",
+            **(extra_env or {}),
         },
         capture_output=True,
         text=True,
@@ -305,3 +317,99 @@ def test_doctor_warns_when_voice_profiles_are_not_writable(tmp_path):
 
     assert "[WARN] Voice profiles in data/voices are writable" in output
     assert f"sudo chown -R {os.getuid()}:{os.getgid()} data/voices" in output
+
+
+def _docker_summary(tmp_path, *, platform="Linux", listening=(), env_file=None):
+    def setup(voices):
+        (tmp_path / "dictionaries").mkdir()
+        for filename in ("unidic-3.10.zip", "jmdict_english.zip"):
+            (tmp_path / "dictionaries" / filename).write_bytes(b"PK")
+        if env_file is not None:
+            (tmp_path / ".env").write_text(env_file)
+
+    ports = "".join(f'*":{port} "*|*":{port}") echo LISTEN ;; ' for port in listening)
+    output = _voice_doctor(
+        tmp_path,
+        setup,
+        tool_bodies={
+            "uname": f'if [ "$1" = -s ]; then echo {platform}; else echo arm64; fi',
+            "ss": f'case "$*" in {ports}esac',
+        },
+    )
+    summary = output[output.index("Summary") :]
+    return summary[
+        summary.index("Docker mode: ready") : summary.index("Local dev mode:")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("provider", "expected"),
+    [
+        (
+            "none",
+            [
+                "[SKIP] OpenRouter chat: available; set LLM_PROVIDER=openrouter",
+                "[SKIP] Ollama chat: available; set LLM_PROVIDER=ollama",
+                "[SKIP] TTS voice generation and cloning: available; set LLM_PROVIDER",
+            ],
+        ),
+        (
+            "Ollama",
+            [
+                "[OK] Ollama chat: listening on :11434",
+                "[SKIP] OpenRouter chat: available; set LLM_PROVIDER=openrouter",
+                "[OK] TTS voice generation and cloning: listening on :8081",
+            ],
+        ),
+        (
+            "openrouter",
+            [
+                "[OK] OpenRouter chat: API key is set",
+                "[SKIP] Ollama chat: available; set LLM_PROVIDER=ollama",
+            ],
+        ),
+    ],
+)
+def test_doctor_summary_follows_selected_provider(tmp_path, provider, expected):
+    summary = _docker_summary(
+        tmp_path,
+        platform="Darwin",
+        listening=(8081, 8765, 11434),
+        env_file=f"LLM_PROVIDER={provider}\nOPENROUTER_API_KEY=test-only",
+    )
+
+    for line in [*expected, "[OK] Anki cards: listening on :8765"]:
+        assert line in summary
+    assert "[WARN] MLX chat: run make sidecar/setup, then make sidecar/run" in summary
+
+
+@pytest.mark.parametrize(
+    ("env_file", "expected"),
+    [
+        (None, "[WARN] Anki cards: listening on :8765, but container access"),
+        (
+            "DOCKER_TTS_SERVER_URL=http://voices.test/v1\n",
+            (
+                "[WARN] TTS voice generation and cloning: not checked; "
+                "DOCKER_TTS_SERVER_URL points to a configured server"
+            ),
+        ),
+        (
+            "LLM_PROVIDER=openrouter\n",
+            (
+                "[FAIL] Word-frequency mining: the API will not start until "
+                "OPENROUTER_API_KEY"
+            ),
+        ),
+        (
+            "LLM_PROVIDER=typo\n",
+            "[FAIL] Word-frequency mining: the API will not start; LLM_PROVIDER",
+        ),
+    ],
+)
+def test_doctor_summary_does_not_overstate_docker_readiness(
+    tmp_path, env_file, expected
+):
+    summary = _docker_summary(tmp_path, listening=(8765,), env_file=env_file)
+
+    assert expected in summary
