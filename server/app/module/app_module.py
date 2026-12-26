@@ -14,15 +14,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.module.config_module import config
 from app.module.database_module import initialize_mongo_connection
 from app.module.logging_module import logger
-from app.module.paths_module import TTS_OUTPUT_DIR
+from app.module.paths_module import OUTPUT_DIR
 from app.module.socket_module import socketio
 
 # Built client assets (copied to /app/static in the Docker image)
 STATIC_DIR = Path("/app/static")
 INDEX_FILE = STATIC_DIR / "index.html"
-
-# Generated TTS audio (output/tts on the host, /server/output/tts in Docker)
-OUTPUT_DIR = TTS_OUTPUT_DIR
 
 
 @asynccontextmanager

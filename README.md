@@ -111,8 +111,9 @@ the app image.
   its data volume; changing those settings doesn't update an existing user.
   Don't expose this development stack directly to the internet.
 - `input/`, `output/`, `dictionaries/`, and `.ignorelist.json` are the
-  canonical paths shared by local runs and Compose. Mining results live in
-  `output/mine/<source>/`; generated TTS MP3s live in `output/tts/`. The app
+  canonical paths shared by local runs and Compose. All generated files go
+  to `output/`: mining results in `output/<source>/` and TTS MP3s directly
+  in `output/`. The app
   no longer reads or writes `server/input/`, `server/output/`, or
   `server/dictionaries/`.
 - Use `make docker/run` to prepare the bind mounts and set the container
@@ -121,9 +122,10 @@ the app image.
   it. If an older Docker run left root-owned files, restore their ownership
   before switching to local development.
 - For older local checkouts, `make setup` merges `server/input/` into the
-  root `input/`, `server/output/` into `output/mine/` or `output/tts/`, and
-  `server/dictionaries/` into the root `dictionaries/`; it then removes the
-  legacy paths when they are empty. It never overwrites a conflicting file;
+  root `input/`, `server/output/` into `output/`, and
+  `server/dictionaries/` into the root `dictionaries/`; it also moves the
+  contents of the former `output/mine/` and `output/tts/` subdirectories
+  into `output/`, then removes the old paths when they are empty. It never overwrites a conflicting file;
   resolve reported conflicts and rerun `make setup`.
 
 ## Use the features
@@ -138,7 +140,7 @@ the app image.
 2. Restart the API so it discovers the new sources. Open **Mine** (`/mine`),
    click **Start**, select the inputs, set the frequency and word filters, and
    click **Process**. Find frequency JSON in
-   `output/mine/<source>/<source>_sub.json` and extracted audio for video
+   `output/<source>/<source>_sub.json` and extracted audio for video
    occurrences alongside it.
 3. To watch with restyled subtitles, choose a video source and click
    **Play Video** instead. If extracted audio needs alignment, add a file
@@ -281,7 +283,7 @@ download on first use. Open **TTS** (`/tts`) and choose a mode:
   Use recordings you have permission to clone. Select the profile, mood and
   language, enter new text and an output filename, then click **Clone Voice**.
 
-Play the result in the TTS tab or find the MP3 in `output/tts/`.
+Play the result in the TTS tab or find the MP3 in `output/`.
 
 #### Voice storage
 

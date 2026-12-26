@@ -6,8 +6,6 @@ DATA_ROOT = Path(os.environ.get("APP_DATA_ROOT", _DEFAULT_DATA_ROOT)).expanduser
 
 INPUT_DIR = DATA_ROOT / "input"
 OUTPUT_DIR = DATA_ROOT / "output"
-MINING_OUTPUT_DIR = OUTPUT_DIR / "mine"
-TTS_OUTPUT_DIR = OUTPUT_DIR / "tts"
 DICTIONARIES_DIR = DATA_ROOT / "dictionaries"
 UNIDIC_DIR = DICTIONARIES_DIR / "unidic"
 UNIDIC_ZIP = DICTIONARIES_DIR / "unidic-3.10.zip"

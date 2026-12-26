@@ -19,8 +19,9 @@ Prepares canonical shared data directories and installs server
 (`.direnv/python-3.13` venv) and client (`node_modules`) dependencies as
 needed. It also migrates legacy `server/input/`, `server/output/`, and
 `server/dictionaries/` content into the checkout-root `input/`,
-`dictionaries/`, and split `output/mine/` / `output/tts/` paths without
-overwriting conflicts. See the README for platform prerequisites and Git LFS
+`dictionaries/`, and `output/` paths without overwriting conflicts, and
+moves files from the former `output/mine/` and `output/tts/` subdirectories
+into `output/`. See the README for platform prerequisites and Git LFS
 setup.
 
 ### Manual dependencies

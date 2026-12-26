@@ -19,10 +19,7 @@ remove_legacy_link() {
 
 merge_legacy_dir() {
     local name=$1 canonical=$2 legacy="server/$1"
-    local target item base destination
-    local items=()
-    local conflicts=()
-    local duplicates=()
+    local target
 
     remove_legacy_link "$legacy"
 
@@ -36,6 +33,16 @@ merge_legacy_dir() {
             fi
         fi
     fi
+
+    merge_dir "$legacy" "$canonical"
+}
+
+merge_dir() {
+    local legacy=$1 canonical=$2
+    local item base destination
+    local items=()
+    local conflicts=()
+    local duplicates=()
 
     [[ -d $legacy && ! -L $legacy ]] || return 0
 
@@ -109,45 +116,16 @@ migrate_ignorelist() {
     fi
 }
 
-migrate_output_layout() {
-    local output=output item base destination
-    local sources=()
-    local destinations=()
-    local conflicts=()
+flatten_output_layout() {
+    local name failed=0
 
-    [[ -d $output ]] || return 0
-
-    for item in "$output"/*.mp3; do
-        sources+=("$item")
-        destinations+=("$output/tts/${item##*/}")
-    done
-    for item in "$output"/*; do
-        [[ -d $item ]] || continue
-        base=${item##*/}
-        [[ $base == mine || $base == tts ]] && continue
-        sources+=("$item")
-        destinations+=("$output/mine/$base")
+    for name in mine tts; do
+        # A source that is itself named mine or tts keeps its directory.
+        [[ -f output/$name/${name}_sub.json ]] && continue
+        merge_dir "output/$name" output || failed=1
     done
 
-    for index in "${!sources[@]}"; do
-        destination=${destinations[$index]}
-        if [[ -e $destination || -L $destination ]]; then
-            conflicts+=("${sources[$index]}|$destination")
-        fi
-    done
-    if ((${#conflicts[@]})); then
-        for item in "${conflicts[@]}"; do
-            destination=${item##*|}
-            report_conflict "${item%%|*}" "$destination" "${destination%/*}"
-        done
-        return 1
-    fi
-
-    ((${#sources[@]})) || return 0
-    mkdir -p "$output/mine" "$output/tts"
-    for index in "${!sources[@]}"; do
-        mv "${sources[$index]}" "${destinations[$index]}"
-    done
+    return "$failed"
 }
 
 mkdir -p data/voices
@@ -156,6 +134,6 @@ merge_legacy_dir output output || status=1
 merge_legacy_dir dictionaries dictionaries || status=1
 mkdir -p input output
 migrate_ignorelist || status=1
-migrate_output_layout || status=1
+flatten_output_layout || status=1
 
 exit "$status"

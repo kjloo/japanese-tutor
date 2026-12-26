@@ -40,7 +40,7 @@ def test_removes_legacy_compatibility_links_and_empty_server_directories(tmp_pat
     assert not (tmp_path / "server/output").exists()
 
 
-def test_merges_legacy_input_and_output_into_domain_subdirectories(tmp_path):
+def test_merges_legacy_input_and_output_into_one_output_directory(tmp_path):
     legacy_media = tmp_path / "server/input/episode"
     legacy_media.mkdir(parents=True)
     (legacy_media / "episode.mp4").write_bytes(b"video")
@@ -48,19 +48,23 @@ def test_merges_legacy_input_and_output_into_domain_subdirectories(tmp_path):
     legacy_output.mkdir(parents=True)
     (legacy_output / "show_sub.json").write_text("{}")
     (tmp_path / "server/output/Fiora_legacy_01.mp3").write_bytes(b"legacy tts")
-    mining_output = tmp_path / "output/episode"
+    mining_output = tmp_path / "output/mine/episode"
     mining_output.mkdir(parents=True)
     (mining_output / "episode_sub.json").write_text("{}")
-    (tmp_path / "output/Fiora_hello_01.mp3").write_bytes(b"tts")
+    tts_output = tmp_path / "output/tts"
+    tts_output.mkdir()
+    (tts_output / "Fiora_hello_01.mp3").write_bytes(b"tts")
 
     result = _run_consolidation(tmp_path)
 
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "input/episode/episode.mp4").read_bytes() == b"video"
-    assert (tmp_path / "output/tts/Fiora_hello_01.mp3").read_bytes() == b"tts"
-    assert (tmp_path / "output/tts/Fiora_legacy_01.mp3").read_bytes() == b"legacy tts"
-    assert (tmp_path / "output/mine/episode/episode_sub.json").exists()
-    assert (tmp_path / "output/mine/show/show_sub.json").exists()
+    assert (tmp_path / "output/Fiora_hello_01.mp3").read_bytes() == b"tts"
+    assert (tmp_path / "output/Fiora_legacy_01.mp3").read_bytes() == b"legacy tts"
+    assert (tmp_path / "output/episode/episode_sub.json").exists()
+    assert (tmp_path / "output/show/show_sub.json").exists()
+    assert not (tmp_path / "output/mine").exists()
+    assert not (tmp_path / "output/tts").exists()
     assert not (tmp_path / "server/input").exists()
     assert not (tmp_path / "server/output").exists()
 
@@ -122,3 +126,42 @@ def test_conflicting_legacy_input_is_not_overwritten_or_deleted(tmp_path):
     assert "server/input/episode" in result.stderr
     assert (root_source / "episode.txt").read_text() == "root"
     assert (legacy_source / "episode.txt").read_text() == "legacy"
+
+
+def test_fresh_setup_creates_only_the_shared_data_paths(tmp_path):
+    result = _run_consolidation(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    created = {
+        path.relative_to(tmp_path).as_posix()
+        for path in tmp_path.rglob("*")
+        if path.relative_to(tmp_path).parts[0] != "scripts"
+    }
+    assert created == {"input", "output", "data", "data/voices", ".ignorelist.json"}
+
+
+def test_keeps_the_output_of_sources_named_like_the_old_subdirectories(tmp_path):
+    for name in ("mine", "tts"):
+        (tmp_path / "output" / name).mkdir(parents=True)
+        (tmp_path / "output" / name / f"{name}_sub.json").write_text("{}")
+
+    result = _run_consolidation(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "output/mine/mine_sub.json").exists()
+    assert (tmp_path / "output/tts/tts_sub.json").exists()
+
+
+def test_flattening_does_not_overwrite_conflicting_output(tmp_path):
+    flat = tmp_path / "output/clip_01.mp3"
+    split = tmp_path / "output/tts/clip_01.mp3"
+    split.parent.mkdir(parents=True)
+    flat.write_bytes(b"new")
+    split.write_bytes(b"old")
+
+    result = _run_consolidation(tmp_path)
+
+    assert result.returncode != 0
+    assert "output/tts/clip_01.mp3" in result.stderr
+    assert flat.read_bytes() == b"new"
+    assert split.read_bytes() == b"old"
