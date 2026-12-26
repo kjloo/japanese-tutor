@@ -65,6 +65,8 @@ In this repo, “native on Mac” means only the optional Apple Silicon MLX
 sidecars. The API and UI share the same local workflow on macOS and Linux,
 with MongoDB managed by Docker Compose. To use MLX, run
 `make dev LLM_PROVIDER=mlx` and `make sidecar/run` in separate terminals.
+See the [Apple Silicon setup](README.md#apple-silicon-mlx-setup) for TTS
+and for configuring the API and LLM sidecar with `LLM_MODEL_NAME`.
 
 ### Individually
 ```bash

@@ -126,10 +126,15 @@
 }
 
 /* Voice profile row */
-.profileRow {
+.profileRow,
+.descriptionHeading {
   display: flex;
   gap: 0.5em;
   align-items: center;
+}
+
+.descriptionHeading .label {
+  margin-bottom: 0;
 }
 
 .profileRow .select {

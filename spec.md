@@ -6,7 +6,9 @@ video sources with MeCab, tracks known/unknown words (MongoDB ignore list +
 Anki sync), restyles subtitles around new words, and offers LLM chat for
 study help. It also includes a text-to-speech tab (Qwen3-TTS via MLX on
 Apple Silicon) supporting voice cloning from local voice profiles and voice
-design from prompt descriptions, with MP3 output.
+design from prompt descriptions, with MP3 output. Generate Voice can
+suggest a one-time voice description from the text to speak using the
+configured LLM.
 
 Startup defaults to `none`: word-frequency and mining features, with chat
 and TTS disabled. To enable model features, select `mlx`, `ollama`, or
@@ -25,8 +27,9 @@ settings in YAML are rejected at startup with their replacement nested paths.
   Modules, axios, Socket.IO client. Routes in `App.tsx`; mint-green
   theme. See `client/spec.md`.
 - **Sidecars** (the only Mac-native services; Apple Silicon MLX, not Dockerized):
-  - `mlx_lm.server` on `:8080` — LLM chat provider
-    (`mlx-community/Qwen3.5-9B-MLX-4bit`)
+  - `mlx_lm.server` on `:8080` — provider for chat and voice descriptions.
+    The API and `make sidecar/run` use `LLM_MODEL_NAME` to override
+    `mlx-community/Qwen3.5-9B-MLX-4bit`.
   - `mlx_audio.server` on `:8081` — TTS provider exposing
     `POST /v1/audio/speech`; clone model
     `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit`, design model
@@ -56,6 +59,30 @@ settings in YAML are rejected at startup with their replacement nested paths.
   `tts.voices_dir` overrides it) holds the `voices.json` manifest and each
   mood's original and edited reference WAVs. Generated MP3s land in
   `output/` and are served at `/api/speech/output/`.
+
+## Domains
+Paths are relative to `server/app/` and `client/src/`.
+
+| Domain | Server | Client | Depends on |
+|--------|--------|--------|------------|
+| Inputs and frequency analysis | `controller/{io,frequency}_controller.py`, `service/{frequency,io,subtitle}_service.py`, `model/content/`, `model/frequency/` | `components/MineMenu/`, `components/ProcessSettings/`, `components/WordCheckForm.tsx` | UniDic and JMDict in `dictionaries/` (Git LFS), FFmpeg |
+| Video playback | `controller/video_controller.py`, `service/video_service.py` | `components/VideoPlayer/` | Media and subtitles in `input/` |
+| Known words (ignore list) | `controller/word_controller.py`, `service/word_service.py`, `repository/word/` | Word Check only | MongoDB; AnkiConnect for sync |
+| Anki | `controller/anki_controller.py`, `service/anki/`, `gateway/anki/`, `repository/anki/` | `components/AnkiCard/` | AnkiConnect; MongoDB for card configs |
+| LLM chat and voice descriptions | `controller/llm_controller.py`, `service/llm/`, `gateway/llm/` | `components/Chat/`, `components/TTS/` | The selected LLM provider |
+| Speech and voice profiles | `controller/{speech,voice_profile}_controller.py`, `service/speech/`, `gateway/speech/` | `components/TTS/` | `mlx_audio.server`; files under `data/voices/` |
+
+Current limitations:
+- **Create Anki Card** does not send the selected word: the server creates
+  a note from fixed sample values.
+- Ignore-list sync and export have API endpoints and client API wrappers
+  but no UI.
+- Input sources are discovered once, when the API starts.
+- Chat sends each message on its own, without conversation history.
+
+The known-words data flow is described in
+`docs/spec/WORD_LIST_IMPLEMENTATION.md`. Unimplemented work is tracked in
+`plans/`.
 
 ## Contributing
 Install the prerequisites in the README, run `make setup`, then

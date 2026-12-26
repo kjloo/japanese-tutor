@@ -22,10 +22,15 @@ This skill helps navigate and understand the React client components of the Japa
 
 ### 2. Key Components
 - **WelcomeCard**: Main landing page component (`client/src/components/WelcomeCard/WelcomeCard.tsx`)
-- **MineMenu**: User menu/personalization hub (`client/src/components/MineMenu/MineMenu.tsx`)
-- **Chat**: Real-time chat interface (`client/src/components/Chat/Chat.tsx`)
+- **MineMenu**: Mining hub: processing, Word Check, progress, video, Anki settings (`client/src/components/MineMenu/MineMenu.tsx`)
+- **Chat**: LLM chat over REST (`client/src/components/Chat/Chat.tsx`)
 - **VideoPlayer**: Handles media playback (`client/src/components/VideoPlayer/VideoPlayer.tsx`)
-- **ProcessSettings**: Configuration interface (`client/src/components/ProcessSettings/ProcessSettings.tsx`)
+- **ProcessSettings**: Input and processing options (`client/src/components/ProcessSettings/ProcessSettings.tsx`)
+- **WordCheckForm**: Known-word prompts (`client/src/components/WordCheckForm.tsx`)
+- **AnkiCard**: Anki card configuration (`client/src/components/AnkiCard/AnkiCard.tsx`)
+- **TTS**: Voice clone and voice design, with `VoiceProfileEditor` and `WaveformEditor` (`client/src/components/TTS/`)
+- **CapabilityGate**: Gates Chat and TTS on server capabilities (`client/src/features/`)
+- **API layer**: One module per server domain (`client/src/api/`); see `client/spec.md`
 
 ### 3. Routing Setup
 - Centralized routing in `App.tsx` (`client/src/App.tsx`)
