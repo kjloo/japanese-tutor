@@ -67,12 +67,9 @@ Ctrl-C stops the foreground web processes. For a detached stack, use
 MongoDB.
 The first API start extracts UniDic and can take longer.
 
-**Optional native Mac services (Apple Silicon): MLX sidecars only.** Start
-the app with `make dev LLM_PROVIDER=mlx` and run `make sidecar/run` and,
-optionally, `make tts-sidecar/run` in separate terminals. The sidecars
-install their shared MLX environment on first use; run `make sidecar/setup`
-first if you plan to launch both at once on a fresh checkout. The API,
-UI, and Compose-managed MongoDB use the same workflow on macOS and Linux.
+**On an M1 or newer Mac?** Follow the [Apple Silicon MLX setup](#apple-silicon-mlx-setup)
+to enable local chat, voice descriptions, and audio. The core app does not
+need the MLX sidecars.
 
 ## Run individual pieces
 
@@ -170,7 +167,7 @@ app uses `none`. No configuration file needs to be copied.
 | Mode | Local command | Setup |
 | --- | --- | --- |
 | Word frequency only | `make dev LLM_PROVIDER=none` | No model server or API key. Mining stays available; the Chat and TTS UI and API are disabled. |
-| MLX | `make dev LLM_PROVIDER=mlx` | On Apple Silicon macOS, run `make sidecar/run`. Override with `LLM_SERVER_URL` (default `http://localhost:8080/v1`) or `LLM_MODEL_NAME`. |
+| MLX | `make dev LLM_PROVIDER=mlx` | Follow the [Apple Silicon MLX setup](#apple-silicon-mlx-setup). Override `LLM_SERVER_URL` if the sidecar isn't at `http://localhost:8080/v1`. |
 | Ollama | `make dev LLM_PROVIDER=ollama` | Start Ollama and run `ollama pull qwen3:8b`. Set `OLLAMA_MODEL` for a different pulled tag, or `OLLAMA_SERVER_URL` for a different server (default `http://localhost:11434/v1`). |
 | OpenRouter | `make dev LLM_PROVIDER=openrouter` | Put `OPENROUTER_API_KEY` in `.env` and choose a model with `OPENROUTER_MODEL`. Set `OPENROUTER_BASE_URL` only to override `https://openrouter.ai/api/v1`. |
 
@@ -193,15 +190,42 @@ With a provider selected, open **Chat** (`/chat`) and send a message.
 `/api/llm/status` reports provider availability, but does not guarantee
 that the selected model will generate a reply.
 
-#### Start the MLX chat sidecar
+#### Apple Silicon MLX setup
 
-On an Apple Silicon Mac with macOS 14 or newer, run:
+Only the optional MLX sidecars are Mac-native; MongoDB still runs in Docker
+Compose. Start with an Apple Silicon Mac (M1 or newer) on **macOS 14+**, a
+native shell (`uname -m` should print `arm64`, not `x86_64` under Rosetta),
+Docker running, and `make setup` completed.
 
-```sh
-make sidecar/run
-```
+From the repo root:
 
-Keep the sidecar running and allow time for the initial model download.
+1. Run `make sidecar/setup` once to install `mlx-lm` and `mlx-audio` into
+   the shared `.direnv/mlx` environment.
+2. **Terminal 1:** Run `make sidecar/run` to start the MLX LLM on port
+   `8080`. The default is `mlx-community/Qwen3.5-9B-MLX-4bit`.
+3. **Terminal 2:** Run `make tts-sidecar/run` to start MLX audio on port
+   `8081`. This is needed only to generate audio.
+4. **Terminal 3:** Run `make dev LLM_PROVIDER=mlx` to start MongoDB via
+   Compose, the API on port `8000`, and the UI at **http://localhost:5173**.
+
+Keep the terminals running. Allow time for the first model downloads.
+
+- **16 GB or more of unified memory:** Start with the default
+  `mlx-community/Qwen3.5-9B-MLX-4bit` alongside the TTS sidecar.
+- **8 GB of unified memory:** Running the 9B model and the TTS sidecar
+  together can be tight. Set `LLM_MODEL_NAME=mlx-community/Qwen3-4B-4bit`
+  in the root `.env` to use a smaller model in both the sidecar and the API.
+  For a one-off override, pass the same `LLM_MODEL_NAME=mlx-community/Qwen3-4B-4bit`
+  to both `make sidecar/run` and `make dev LLM_PROVIDER=mlx`. Or
+  [set up OpenRouter](#set-up-a-hosted-openrouter-account), skip Terminal 1,
+  and use `make dev LLM_PROVIDER=openrouter` while keeping MLX audio local.
+
+To try it, open **TTS → Generate Voice**, select a language, enter **Text
+to speak**, and click **Suggest voice description** (the wand next to
+**Voice description**). The suggestion uses the configured LLM (port
+`8080` with MLX) and fills an editable field. **Generate MP3** uses the
+separate audio sidecar on port `8081`. Run `make doctor` to check the MLX
+environment and see whether those ports are listening.
 
 #### Set up a hosted OpenRouter account
 

@@ -27,8 +27,9 @@ settings in YAML are rejected at startup with their replacement nested paths.
   Modules, axios, Socket.IO client. Routes in `App.tsx`; mint-green
   theme. See `client/spec.md`.
 - **Sidecars** (the only Mac-native services; Apple Silicon MLX, not Dockerized):
-  - `mlx_lm.server` on `:8080` — LLM chat provider
-    (`mlx-community/Qwen3.5-9B-MLX-4bit`)
+  - `mlx_lm.server` on `:8080` — provider for chat and voice descriptions.
+    The API and `make sidecar/run` use `LLM_MODEL_NAME` to override
+    `mlx-community/Qwen3.5-9B-MLX-4bit`.
   - `mlx_audio.server` on `:8081` — TTS provider exposing
     `POST /v1/audio/speech`; clone model
     `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit`, design model
