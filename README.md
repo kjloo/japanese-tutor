@@ -56,6 +56,10 @@ Set `PYTHON=/path/to/python3.13` if `python3.13` isn't on your PATH.
 Run `make doctor` for a read-only setup report. Its **Setup actions** section
 separates what is missing for a minimal run from what is missing for each
 optional feature, with the exact Make commands and `.env` variables to use.
+The **Summary** checklist at the bottom shows, for Docker and local dev, which
+features (word-frequency mining, Anki cards, each chat provider, and TTS) work
+now, need action, are blocked, or are off or unavailable. It only checks keys
+and listening ports, not whether a model replies.
 Follow the `[✗]` or `[FAIL]` steps for your chosen mode. Missing local tools
 or dependencies make the command exit nonzero, but don't block Docker if its
 prerequisites are ready. `[!]` or `[WARN]` flags advisory items such as a

@@ -56,7 +56,10 @@ settings in YAML are rejected at startup with their replacement nested paths.
   such as voice profile write access and legacy datasets missing or newer
   than their import manifest. It then groups exact setup actions into
   minimal-run requirements and per-feature instructions with the relevant
-  Make commands and `.env` variables. Failed core or local requirements
+  Make commands and `.env` variables. It ends with a checklist of launch
+  mode and feature status (mining, Anki, each chat provider, TTS) for the
+  selected `LLM_PROVIDER`, based on keys and default listening ports; custom
+  server URLs are reported as unchecked. Failed core or local requirements
   exit nonzero; local-only failures do not block Docker mode.
   `make processes` lists project-related app, sidecar, and Compose
   processes across checkouts; `make processes/stop` stops them.
