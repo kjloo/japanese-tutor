@@ -46,8 +46,9 @@ settings in YAML are rejected at startup with their replacement nested paths.
   Local API launches and server tests also prepare the shared data paths
   independently of dependency freshness. `make doctor` is read-only. It
   reports shared prerequisites and readiness for Docker and local
-  development separately, plus next steps for optional chat, TTS, and
-  developer conveniences. Failed core or local requirements exit
+  development separately, plus next steps for optional chat, TTS
+  (including voice profile write access and un-imported legacy voices),
+  and developer conveniences. Failed core or local requirements exit
   nonzero; local-only failures do not block Docker mode.
   Optional direnv loads `.env` and activates the server
   venv when available, without provisioning tools or packages.

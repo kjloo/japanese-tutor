@@ -178,3 +178,90 @@ def test_doctor_status_and_exit(
     assert "\x1b" not in result.stdout
     assert (tmp_path / ".direnv").exists() is ready
     assert env_file.exists() is (key is not None)
+
+
+def _voice_doctor(tmp_path, setup):
+    for filename in ("Makefile", "scripts/doctor.sh"):
+        destination = tmp_path / filename
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / filename, destination)
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name, body in {
+        "git": "exit 0",
+        "direnv": "exit 1",
+        "python3.13": "exit 1",
+        "node": "echo false",
+        "ss": "exit 0",
+        "uname": "echo Linux",
+        "docker": 'if [ "$2" = version ]; then echo 2.24.0; fi',
+    }.items():
+        path = tools / name
+        path.write_text(f"#!/bin/sh\n{body}\n")
+        path.chmod(0o755)
+    voices = tmp_path / "data/voices"
+    voices.mkdir(parents=True)
+    setup(voices)
+    return subprocess.run(
+        ["make", "doctor"],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{tools}:{os.environ['PATH']}",
+            "PYTHON": "python3.13",
+            "NO_COLOR": "1",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+
+
+@pytest.mark.parametrize(
+    ("legacy", "manifest", "expected"),
+    [
+        (False, None, None),
+        (True, None, "[WARN]"),
+        (True, "older", "[WARN]"),
+        (True, "newer", "[OK]"),
+    ],
+)
+def test_doctor_legacy_voice_import_advisory(tmp_path, legacy, manifest, expected):
+    dataset = tmp_path / "my_dataset/train.jsonl"
+
+    def setup(voices):
+        if legacy:
+            dataset.parent.mkdir()
+            dataset.write_text("{}\n")
+        if manifest:
+            (voices / "voices.json").write_text("[]\n")
+            offset = 60 if manifest == "newer" else -60
+            stamp = dataset.stat().st_mtime + offset
+            os.utime(voices / "voices.json", (stamp, stamp))
+
+    output = _voice_doctor(tmp_path, setup)
+
+    tts = output[output.index("TTS voice cloning") : output.index("Developer")]
+    assert "[OK] Voice profiles in data/voices are writable" in tts
+    if expected is None:
+        assert "Legacy" not in output
+    else:
+        line = "Legacy my_dataset/train.jsonl is imported into data/voices"
+        assert f"{expected} {line}" in tts
+        warned = expected == "[WARN]"
+        assert ("run make voices/import" in tts) is warned
+    assert dataset.exists() is legacy
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write any file")
+def test_doctor_warns_when_voice_profiles_are_not_writable(tmp_path):
+    mood = tmp_path / "data/voices/profile/mood"
+    try:
+        output = _voice_doctor(
+            tmp_path, lambda voices: (mood.mkdir(parents=True), mood.chmod(0o555))
+        )
+    finally:
+        mood.chmod(0o755)
+
+    assert "[WARN] Voice profiles in data/voices are writable" in output
+    assert f"sudo chown -R {os.getuid()}:{os.getgid()} data/voices" in output

@@ -23,7 +23,7 @@ SERVER_STAMP := $(VENV)/.setup-stamp
 CLIENT_STAMP := client/node_modules/.setup-stamp
 MLX_STAMP := $(MLX_VENV)/.setup-stamp
 
-.PHONY: help setup doctor _check-python _check-node _check-tools _data/setup dev run stop infra/up docker/build docker/run docker/stop docker/logs
+.PHONY: help setup doctor _check-python _check-node _check-tools _data/setup voices/import dev run stop infra/up docker/build docker/run docker/stop docker/logs
 .PHONY: server/setup _server/ready _server/ensure _server/prepare _server/serve server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
 .PHONY: client/setup _client/ready _client/ensure client/run client/test client/lint client/format client/clean
 .PHONY: sidecar/setup _sidecar/ready _sidecar/ensure sidecar/run tts-sidecar/run hooks/install quality format clean
@@ -63,6 +63,16 @@ _data/setup:
 	done
 	mkdir -p input output data/voices
 	@test -e .ignorelist.json || printf '[]\n' > .ignorelist.json
+
+voices/import: ## 🎙️  Copy legacy my_dataset/train.jsonl voices into data/voices for cloning (rerunnable; DOCKER=1 or DOCKER=0 picks the mode)
+	@test -f my_dataset/train.jsonl || { echo 'No my_dataset/train.jsonl to import.'; exit 0; }; \
+	if [ "$(DOCKER)" = 0 ] || { [ -z "$(DOCKER)" ] && { { $(server_ready); } || $(PYTHON) -c 'import sys; sys.exit(sys.version_info[:2] != (3, 13))'; } >/dev/null 2>&1; }; then \
+		$(MAKE) --no-print-directory _server/ensure && \
+		cd server && "$(VENV)/bin/python" -m app.service.speech.import_legacy_voices $(if $(wildcard .env),--env-file ../.env); \
+	else \
+		$(MAKE) --no-print-directory _data/setup && \
+		APP_USER="$(APP_USER)" $(COMPOSE) run --rm --no-deps --build -v "$(CURDIR)/my_dataset:/server/my_dataset:ro" japanese-freq python -m app.service.speech.import_legacy_voices; \
+	fi
 
 dev: setup _check-tools ## 🔥 Run the local web stack with hot reload (Ctrl-C to stop the web processes)
 	@$(MAKE) infra/up

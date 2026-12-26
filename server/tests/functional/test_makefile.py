@@ -30,6 +30,7 @@ def test_help_lists_only_public_commands(checkout):
         "help",
         "setup",
         "doctor",
+        "voices/import",
         "dev",
         "run",
         "stop",

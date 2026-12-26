@@ -56,6 +56,14 @@ data_ready() {
     done
 }
 
+voices_writable() {
+    [[ -z $(find "$voices_dir" -exec sh -c 'for path; do [ -w "$path" ] || { echo "$path"; exit; }; done' sh {} + 2>/dev/null) ]]
+}
+
+legacy_imported() {
+    [[ -f $voices_dir/voices.json && ! $legacy_dataset -nt $voices_dir/voices.json ]]
+}
+
 archives_ready() {
     [[ $(head -c 2 dictionaries/unidic-3.10.zip) == PK &&
        $(head -c 2 dictionaries/jmdict_english.zip) == PK ]]
@@ -195,6 +203,14 @@ if [[ $platform == Darwin && $arch == arm64 ]]; then
     sidecar_port 'MLX audio' 8081 tts-sidecar/run
 else
     report SKIP 'Apple Silicon MLX audio is not available in this shell'
+fi
+voices_dir=${TTS_VOICES_DIR:-data/voices}
+legacy_dataset=my_dataset/train.jsonl
+if [[ -d $voices_dir ]]; then
+    check WARN "Voice profiles in $voices_dir are writable by $(id -un)" "Saving or importing voices needs write access; run sudo chown -R $(id -u):$(id -g) $voices_dir (a container may have written it as root)." voices_writable
+fi
+if [[ -f $legacy_dataset ]]; then
+    check WARN "Legacy $legacy_dataset is imported into $voices_dir" "To clone these voices, run make voices/import$python_arg (it never changes my_dataset/)." legacy_imported
 fi
 
 printf '\nDeveloper conveniences (optional)\n'
