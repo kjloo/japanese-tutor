@@ -199,3 +199,42 @@ it("does not overwrite manual edits made while a suggestion is pending", async (
 
   expect(field).toHaveValue("A voice of my own.");
 });
+
+it("discards a pending suggestion when switching back to Voice Clone", async () => {
+  let finish!: (value: string) => void;
+  vi.mocked(suggestVoiceDescription).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const suggest = await openGenerateVoice();
+  const selector = within(
+    screen.getByRole("group", { name: "Generation mode" }),
+  );
+  const voiceClone = selector.getByRole("button", { name: "Voice Clone" });
+  const generateVoice = selector.getByRole("button", {
+    name: "Generate Voice",
+  });
+  fireEvent.change(screen.getByLabelText("Text to speak:"), {
+    target: { value: "日本に行くぞ！" },
+  });
+  fireEvent.change(screen.getByLabelText("Voice description:"), {
+    target: { value: "Keep this description." },
+  });
+  fireEvent.click(suggest);
+  fireEvent.click(generateVoice);
+  expect(suggest).toBeDisabled();
+
+  fireEvent.click(voiceClone);
+  expect(screen.queryByLabelText("Voice description:")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Mood")).toBeInTheDocument();
+  fireEvent.click(generateVoice);
+  await act(async () => finish("The late suggestion."));
+
+  expect(screen.getByLabelText("Voice description:")).toHaveValue(
+    "Keep this description.",
+  );
+  expect(
+    screen.getByRole("button", { name: "Suggest voice description" }),
+  ).toBeEnabled();
+});

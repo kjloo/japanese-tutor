@@ -1,7 +1,6 @@
 import {
   FunctionComponent,
   MouseEventHandler,
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -27,7 +26,15 @@ import {
 import styles from "./TTS.module.css";
 import VoiceProfileEditor from "./VoiceProfileEditor";
 
-type Mode = "clone" | "generate";
+enum TTSMode {
+  VoiceClone = "clone",
+  GenerateVoice = "generate",
+}
+
+const modeLabels: Record<TTSMode, string> = {
+  [TTSMode.VoiceClone]: "Voice Clone",
+  [TTSMode.GenerateVoice]: "Generate Voice",
+};
 
 interface SamplingField {
   id: string;
@@ -66,7 +73,8 @@ function ProfileDialogAction({
 }
 
 const TTS: FunctionComponent = () => {
-  const [mode, setMode] = useState<Mode>("clone");
+  const [mode, setMode] = useState<TTSMode>(TTSMode.VoiceClone);
+  const isVoiceClone = mode === TTSMode.VoiceClone;
   const [editorVoice, setEditorVoice] = useState<{
     profileId: string;
     moodId: string;
@@ -183,6 +191,12 @@ const TTS: FunctionComponent = () => {
     setDescriptionError("");
   }
 
+  function handleModeChange(nextMode: TTSMode) {
+    if (nextMode === mode) return;
+    if (mode === TTSMode.GenerateVoice) invalidateDescriptionSuggestion();
+    setMode(nextMode);
+  }
+
   const handleSuggestDescription = async () => {
     const sentence = text.trim();
     if (!sentence || suggestingDescription) return;
@@ -219,7 +233,7 @@ const TTS: FunctionComponent = () => {
       filename,
     };
 
-    if (mode === "clone") {
+    if (isVoiceClone) {
       payload.name = selectedName;
       payload.ref = selectedMood;
     } else {
@@ -263,10 +277,9 @@ const TTS: FunctionComponent = () => {
   const commonReady = Boolean(
     text.trim() && filename.trim() && selectedLang && !generating,
   );
-  const modeReady =
-    mode === "clone"
-      ? Boolean(selectedName && selectedMood)
-      : Boolean(instruct.trim() && samplingReady);
+  const modeReady = isVoiceClone
+    ? Boolean(selectedName && selectedMood)
+    : Boolean(instruct.trim() && samplingReady);
 
   const canGenerate = commonReady && modeReady;
 
@@ -318,12 +331,6 @@ const TTS: FunctionComponent = () => {
     [temperature, topK, topP, repetitionPenalty, maxTokens],
   );
 
-  const modeButtonClass = useCallback(
-    (buttonMode: Mode) =>
-      `${styles.modeButton} ${mode === buttonMode ? styles.modeButtonActive : ""}`,
-    [mode],
-  );
-
   return (
     <div className={styles.card}>
       <header className={styles.header}>
@@ -340,26 +347,19 @@ const TTS: FunctionComponent = () => {
         aria-label="Generation mode"
         className={styles.modeGroup}
       >
-        <button
-          type="button"
-          onClick={() => {
-            if (mode !== "clone") invalidateDescriptionSuggestion();
-            setMode("clone");
-          }}
-          className={modeButtonClass("clone")}
-        >
-          Voice Clone
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode("generate")}
-          className={modeButtonClass("generate")}
-        >
-          Generate Voice
-        </button>
+        {Object.values(TTSMode).map((buttonMode) => (
+          <button
+            key={buttonMode}
+            type="button"
+            onClick={() => handleModeChange(buttonMode)}
+            className={`${styles.modeButton} ${mode === buttonMode ? styles.modeButtonActive : ""}`}
+          >
+            {modeLabels[buttonMode]}
+          </button>
+        ))}
       </div>
       <p className={styles.help}>
-        {mode === "clone"
+        {isVoiceClone
           ? "Uses the selected mood’s reference audio and transcript."
           : "Creates a voice from a text description with configurable sampling."}
       </p>
@@ -387,7 +387,7 @@ const TTS: FunctionComponent = () => {
         )}
       </div>
 
-      {mode === "clone" ? (
+      {isVoiceClone ? (
         <>
           <div className={styles.field}>
             <label htmlFor="name" className={styles.label}>
@@ -613,7 +613,7 @@ const TTS: FunctionComponent = () => {
           className={styles.input}
         />
         <p className={styles.help}>
-          {mode === "clone"
+          {isVoiceClone
             ? "Saved as <voice-profile>_<filename>_01.mp3, incrementing the number if it already exists."
             : "Saved as Design_<filename>_01.mp3, incrementing the number if it already exists."}
         </p>
@@ -629,7 +629,7 @@ const TTS: FunctionComponent = () => {
         >
           {generating
             ? "Generating..."
-            : mode === "clone"
+            : isVoiceClone
               ? "Clone Voice"
               : "Generate MP3"}
         </button>
