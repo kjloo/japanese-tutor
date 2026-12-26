@@ -59,6 +59,30 @@ settings in YAML are rejected at startup with their replacement nested paths.
   mood's original and edited reference WAVs. Generated MP3s land in
   `output/` and are served at `/api/speech/output/`.
 
+## Domains
+Paths are relative to `server/app/` and `client/src/`.
+
+| Domain | Server | Client | Depends on |
+|--------|--------|--------|------------|
+| Inputs and frequency analysis | `controller/{io,frequency}_controller.py`, `service/{frequency,io,subtitle}_service.py`, `model/content/`, `model/frequency/` | `components/MineMenu/`, `components/ProcessSettings/`, `components/WordCheckForm.tsx` | UniDic and JMDict in `dictionaries/` (Git LFS), FFmpeg |
+| Video playback | `controller/video_controller.py`, `service/video_service.py` | `components/VideoPlayer/` | Media and subtitles in `input/` |
+| Known words (ignore list) | `controller/word_controller.py`, `service/word_service.py`, `repository/word/` | Word Check only | MongoDB; AnkiConnect for sync |
+| Anki | `controller/anki_controller.py`, `service/anki/`, `gateway/anki/`, `repository/anki/` | `components/AnkiCard/` | AnkiConnect; MongoDB for card configs |
+| LLM chat and voice descriptions | `controller/llm_controller.py`, `service/llm/`, `gateway/llm/` | `components/Chat/`, `components/TTS/` | The selected LLM provider |
+| Speech and voice profiles | `controller/{speech,voice_profile}_controller.py`, `service/speech/`, `gateway/speech/` | `components/TTS/` | `mlx_audio.server`; files under `data/voices/` |
+
+Current limitations:
+- **Create Anki Card** does not send the selected word: the server creates
+  a note from fixed sample values.
+- Ignore-list sync and export have API endpoints and client API wrappers
+  but no UI.
+- Input sources are discovered once, when the API starts.
+- Chat sends each message on its own, without conversation history.
+
+The known-words data flow is described in
+`docs/spec/WORD_LIST_IMPLEMENTATION.md`. Unimplemented work is tracked in
+`plans/`.
+
 ## Contributing
 Install the prerequisites in the README, run `make setup`, then
 `make dev` for the full stack. All development rules live in

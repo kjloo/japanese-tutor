@@ -151,7 +151,8 @@ operations are also available in the API docs.
 Install AnkiConnect in the Anki desktop app and leave Anki running. In
 **Mine**, open the gear menu, choose a deck and note model, map the fields,
 and save the configuration. In **Start**, select that **Anki Config**, then
-**Play Video** and use **Create Anki Card** for a word.
+**Play Video** to use **Create Anki Card**. For now that button creates a
+sample note with your field mapping; it does not yet use a word from the video.
 
 The API defaults to `http://localhost:8765` locally and
 `http://host.docker.internal:8765` in Compose. Override with
@@ -250,7 +251,8 @@ TTS uses the MLX audio sidecar regardless of the chat provider, except in
 download on first use. Open **TTS** (`/tts`) and choose a mode:
 
 - **Generate Voice:** Choose a language, describe the voice you want, and
-  enter the text. Click **Generate MP3**. No voice profile is needed.
+  enter the text and an output filename. Click **Generate MP3**. No voice
+  profile is needed.
 - **Voice Clone:** Clone from a voice profile. A profile has one or more
   moods, and each mood needs its own reference audio (an uncompressed mono or
   stereo WAV up to 3 minutes and 32 MiB) and its transcript. Next to
@@ -269,7 +271,7 @@ download on first use. Open **TTS** (`/tts`) and choose a mode:
   audio sidecar.
 
   Use recordings you have permission to clone. Select the profile, mood and
-  language, enter new text, then click **Clone Voice**.
+  language, enter new text and an output filename, then click **Clone Voice**.
 
 The editor stores recordings, transcripts and edits in the gitignored
 `data/voices/` directory by default. Back up this directory to keep your
@@ -321,3 +323,4 @@ Plans for the Product Engineer (not changes to today's behavior):
 - [Verify the cross-platform core stack and live Ollama inference](plans/verify-cross-platform-core-stack.md).
 - [Provide a one-of example config for LLM providers](plans/llm-provider-example-config.md).
 - Related TTS work: [reduce clipping on short Japanese sentences](plans/fix-last-mora-clipping.md).
+- [Japanese language partner chat](plans/language-partner-chat.md).

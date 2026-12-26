@@ -11,14 +11,14 @@ Socket.IO for real-time word-check prompts and progress updates.
 - **Routing**: React Router 7 (centralized in `src/App.tsx`, lazy routes +
   `Suspense`)
 - **HTTP**: axios
-- **Realtime**: `socket.io-client` → `http://localhost:8000`
+- **Realtime**: `socket.io-client`, connecting to the app origin
 - **Styling**: CSS Modules per component (`*.module.css`), global `index.css`
 - **Testing**: Vitest + Testing Library (`npm test` / `make client/test`)
 
 ## Dev proxy
-`vite.config.ts` proxies `/api`, `/images`, and `/health` to
-`http://127.0.0.1:8000`. Direct `localhost:8000` URLs are used for Socket.IO
-connections and the `<video>` element's stream URL.
+`vite.config.ts` proxies `/api`, `/socket.io` (WebSocket), `/images`, and
+`/health` to `http://127.0.0.1:8000`. REST requests, Socket.IO connections,
+and the `<video>` stream URL all use the app origin.
 
 ## Routes
 | Path | Component | Purpose |
@@ -46,18 +46,19 @@ capabilities request fails.
 | `MineMenu` | Orchestrates processing; when Word Check is enabled, waits for its socket listener before starting analysis | `POST /api/frequency/process`, Socket.IO `progress`, `word_check_complete` |
 | `ProcessSettings` | Lists inputs and submits the selected processing settings | `GET /api/io/inputs`, `GET /api/anki/configs` |
 | `WordCheckForm` | Shows each word and records the user's answer | Socket.IO `word_check` → emits `word_response` |
-| `VideoPlayer` | Streams video + styled subtitles; saves words as Anki cards | `GET /api/video/stream/{src}`, `POST /api/video/subtitles/{src}`, `GET /api/anki/configs/{id}`, `POST /api/anki/decks/{id}/cards` |
+| `VideoPlayer` | Streams video + styled subtitles; **Create Anki Card** posts the selected card config only, so the server uses sample values, not a word from the video | `GET /api/video/stream/{src}`, `POST /api/video/subtitles/{src}`, `GET /api/anki/configs/{id}`, `POST /api/anki/decks/{id}/cards` |
 | `AnkiCard` | Anki deck/model browser and config editor | `GET/POST /api/anki/*` |
-| `Chat` | LLM conversation UI | `POST /api/llm/generate` |
-| `TTS` | Clone from a voice profile and mood, or design a voice via prompts; play and download generated clips. The **Edit voice profile** (pencil) and **Add voice profile** (+) icons next to the voice profile selector open `VoiceProfileEditor` in a modal dialog for the selected profile and mood, or for a new profile. | `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate` |
+| `Chat` | LLM conversation UI; each request carries only the latest message | `POST /api/llm/generate` |
+| `TTS` | Clone from a voice profile and mood, or design a voice via prompts; play and download generated clips. Generating requires an output filename and text. The **Edit voice profile** (pencil) and **Add voice profile** (+) icons next to the voice profile selector open `VoiceProfileEditor` in a modal dialog for the selected profile and mood, or for a new profile. | `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate` |
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
 | `WaveformEditor` | Shows the reference audio waveform from the original WAV. Trim handles can be dragged or moved with arrow keys (0.05 s, Shift 0.5 s); dragging across the waveform selects a middle section to play or remove, and removed sections can be restored. **Set exact times** has numeric trim and selection inputs. **Clip volume** ranges from -12 to +12 dB and warns when the edit would clip. One player switches between **Original** and **Edited**; Edited playback renders the recipe on the server when Play is clicked. **Undo** (Ctrl/Cmd+Z) and **Revert to saved** change only the audio edits. | `GET /api/speech/profiles/{profile_id}/moods/{mood_id}/audio`, `POST /api/speech/profiles/preview`, `POST /api/speech/profiles/{profile_id}/moods/{mood_id}/preview` |
 
 In **Generate Voice** only, **Suggest voice description** uses **Text to
 speak** and the selected **Language** to fill the editable **Voice description** field via
 `POST /api/llm/describe`. It is disabled for blank text and
-while a suggestion is pending. It does not generate audio or change clone
-voice profiles.
+while a suggestion is pending. A result that arrives after the text,
+language, description or mode changed is discarded, and failures show next to
+the field. It does not generate audio or change clone voice profiles.
 
 ## API Layer (`src/api/`)
 - `src/api/client.ts` provides the shared axios instance (`httpClient`),

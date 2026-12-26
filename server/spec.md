@@ -164,7 +164,8 @@ No audio is generated.
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,
 default `http://localhost:8081/v1`, endpoint `POST /v1/audio/speech`).
-Saves the MP3 under `server/output/` and returns a playable URL.
+Saves the MP3 under `server/output/` (locally a link to the root `output/`)
+and returns a playable URL.
 
 - **Body**:
   - `text` (string, required), `lang` (string, required)
@@ -182,8 +183,12 @@ When `TTS_REFERENCE_ROOT` is set, clone requests use reference paths
 relative to the voices directory, rooted at that directory on the sidecar host.
 
 ### GET /api/speech/status
-- **Response**: `{"provider": string, "available": bool, "model": string}` —
-  health-checks the TTS sidecar.
+- **Response**: `{"provider": string, "available": bool, "config": {"clone_model": string, "design_model": string, "timeout": int}}`
+  — health-checks the TTS sidecar.
+
+The models default to the Qwen3-TTS Base (clone) and VoiceDesign (generate)
+checkpoints named in the project spec; override them with `TTS_CLONE_MODEL` /
+`TTS_DESIGN_MODEL` or YAML `tts.clone_model` / `tts.design_model`.
 
 ### Voice profiles (`/api/speech/profiles`)
 
