@@ -151,8 +151,8 @@ endings, and register; callers can select another language.
 The service removes quoted input fragments, normalizes CJK punctuation,
 joins labeled fields into prose, and keeps at most two sentences. If no usable
 description remains, CJK characters persist, or the retained text exceeds 50
-words, it quotes the rejected reply in one correction attempt and returns an
-error if the retry fails.
+words or repeats a reference sentence, it quotes the rejected reply in one
+correction attempt and returns an error if the retry fails.
 This uses the same LLM gateway and provider configuration as chat, including
 the MLX sidecar; new LLM providers are integrated there without changing this
 endpoint.

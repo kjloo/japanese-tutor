@@ -56,6 +56,23 @@ def test_voice_description_keeps_at_most_two_sentences(mock_generate):
     mock_generate.assert_called_once()
 
 
+@patch("app.service.llm.llm_service.llm_gateway.generate")
+def test_voice_description_retries_a_copied_reference_sentence(mock_generate):
+    copied = "A middle-aged man, around 40, with a mid-low pitch and a warm, slightly resonant timbre."
+    original = (
+        "A teenage girl with a higher pitch and a thin, wavering timbre. "
+        "She speaks slowly with uneven spacing, ending in an anxious whisper."
+    )
+    mock_generate.side_effect = [
+        f'"{copied} He sounds frightened and walks slowly."',
+        original,
+    ]
+
+    assert voice_description_service.describe_voice("怖いよ。") == original
+    assert mock_generate.call_count == 2
+    assert "copied a reference sentence" in mock_generate.call_args.kwargs["prompt"]
+
+
 @pytest.mark.parametrize("repeat_long_reply", [False, True])
 @patch("app.service.llm.llm_service.llm_gateway.generate")
 def test_voice_description_retries_overlong_prose(mock_generate, repeat_long_reply):
