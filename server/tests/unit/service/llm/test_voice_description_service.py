@@ -7,7 +7,7 @@ from app.service.llm import voice_description_service
 from app.util.exceptions import ServiceError
 
 
-@patch("app.service.llm.llm_service.llm_gateway.generate")
+@patch("app.gateway.llm.llm_gateway.generate")
 def test_voice_description_requests_original_english_delivery_in_both_turns(
     mock_generate,
 ):
@@ -44,7 +44,7 @@ def test_voice_description_requests_original_english_delivery_in_both_turns(
     assert call["prompt"].endswith("Return only the voice description in English.")
 
 
-@patch("app.service.llm.llm_service.llm_gateway.generate")
+@patch("app.gateway.llm.llm_gateway.generate")
 def test_voice_description_keeps_at_most_two_sentences(mock_generate):
     expected = (
         "A woman in her thirties with a mid-low pitch and a bright, clear timbre. "
@@ -56,7 +56,7 @@ def test_voice_description_keeps_at_most_two_sentences(mock_generate):
     mock_generate.assert_called_once()
 
 
-@patch("app.service.llm.llm_service.llm_gateway.generate")
+@patch("app.gateway.llm.llm_gateway.generate")
 def test_voice_description_retries_a_copied_reference_sentence(mock_generate):
     copied = "A middle-aged man, around 40, with a mid-low pitch and a warm, slightly resonant timbre."
     original = (
@@ -74,7 +74,7 @@ def test_voice_description_retries_a_copied_reference_sentence(mock_generate):
 
 
 @pytest.mark.parametrize("repeat_long_reply", [False, True])
-@patch("app.service.llm.llm_service.llm_gateway.generate")
+@patch("app.gateway.llm.llm_gateway.generate")
 def test_voice_description_retries_overlong_prose(mock_generate, repeat_long_reply):
     long_reply = "A bright voice with a very " + "very " * 46 + "high pitch."
     short_reply = "A young man's bright, high voice moves quickly with amused energy."
@@ -104,7 +104,7 @@ def test_voice_description_retries_overlong_prose(mock_generate, repeat_long_rep
         "Use a low voice. Pause briefly. 然后提高音量。",
     ],
 )
-@patch("app.service.llm.llm_service.llm_gateway.generate")
+@patch("app.gateway.llm.llm_gateway.generate")
 def test_voice_description_retries_cjk_output_once(mock_generate, first_reply, caplog):
     text = "足音が近づいてくる……怖いよ。"
     mock_generate.side_effect = [first_reply, "A soft voice that’s barely audible."]
@@ -125,7 +125,7 @@ def test_voice_description_retries_cjk_output_once(mock_generate, first_reply, c
     )
 
 
-@patch("app.service.llm.llm_service.llm_gateway.generate")
+@patch("app.gateway.llm.llm_gateway.generate")
 def test_voice_description_raises_when_retry_still_contains_cjk(mock_generate, caplog):
     replies = ["A warm 声音.", "A gentle 声."]
     mock_generate.side_effect = replies
@@ -173,7 +173,7 @@ def test_voice_description_raises_when_retry_still_contains_cjk(mock_generate, c
         ),
     ],
 )
-@patch("app.service.llm.llm_service.llm_gateway.generate")
+@patch("app.gateway.llm.llm_gateway.generate")
 def test_voice_description_cleans_echoes_punctuation_and_fields(
     mock_generate, reply, expected
 ):
@@ -186,7 +186,7 @@ def test_voice_description_cleans_echoes_punctuation_and_fields(
     mock_generate.assert_called_once()
 
 
-@patch("app.service.llm.llm_service.llm_gateway.generate")
+@patch("app.gateway.llm.llm_gateway.generate")
 def test_voice_description_retries_when_reply_is_only_a_quoted_echo(mock_generate):
     text = "足音が近づいてくる……怖いよ。"
     first_reply = f"「{text}」"

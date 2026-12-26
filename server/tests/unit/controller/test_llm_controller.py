@@ -98,6 +98,17 @@ def test_suggest_voice_description_accepts_a_spoken_language(mock_generate, clie
     assert 'Spoken language: "English"' in mock_generate.call_args.kwargs["prompt"]
 
 
+def test_describe_declares_the_voice_description_response_schema(client):
+    schema = client.get("/openapi.json").json()
+    response = schema["paths"]["/api/llm/describe"]["post"]["responses"]["200"]
+    assert response["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/VoiceDescriptionResponse"
+    }
+    model = schema["components"]["schemas"]["VoiceDescriptionResponse"]
+    assert model["required"] == ["description"]
+    assert model["properties"]["description"]["type"] == "string"
+
+
 @pytest.mark.parametrize(
     "payload",
     [

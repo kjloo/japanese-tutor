@@ -2,9 +2,9 @@ import json
 import re
 from unicodedata import category, name, normalize
 
+from app.gateway.llm import llm_gateway as _llm_gateway
 from app.module.config_module import config as _config
 from app.module.logging_module import logger as _logger
-from app.service.llm.llm_service import prompt_llm as _prompt_llm
 from app.util.exceptions import ServiceError as _ServiceError
 
 _REFERENCE_PAIRS = (
@@ -150,11 +150,13 @@ def describe_voice(text: str, language: str | None = None) -> str:
     )
     prompt = user_prompt
     for attempt in range(2):
-        reply = _prompt_llm(
-            user_prompt=prompt,
+        reply = _llm_gateway.generate(
+            prompt=prompt,
             system_prompt=_VOICE_DESCRIPTION_PROMPT,
             max_tokens=_config.LLM_CONFIG.max_tokens,
         )
+        if reply is None:
+            raise _ServiceError("LLM provider returned no response. Check logs.")
         if not reply.strip():
             _logger.debug("Rejected empty voice description: %r", reply)
             raise _ServiceError("LLM provider returned an empty voice description")

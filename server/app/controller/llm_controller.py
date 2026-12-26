@@ -3,6 +3,7 @@ from fastapi.responses import JSONResponse
 
 from app.form.llm.llm_prompt_form import LLMPromptForm
 from app.form.llm.voice_description_form import VoiceDescriptionForm
+from app.model.llm.voice_description_response import VoiceDescriptionResponse
 from app.module.logging_module import logger
 from app.service.llm import llm_service, voice_description_service
 
@@ -38,8 +39,8 @@ def get_status() -> dict:
     return llm_service.get_llm_status()
 
 
-@llm_routes.post("/describe")
-def describe_voice(payload: dict):
+@llm_routes.post("/describe", response_model=VoiceDescriptionResponse)
+def describe_voice(payload: dict) -> VoiceDescriptionResponse | JSONResponse:
     try:
         form = VoiceDescriptionForm(payload)
     except ValueError as e:
