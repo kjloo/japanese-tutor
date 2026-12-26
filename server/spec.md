@@ -287,8 +287,8 @@ read-only in a one-off container.
   list, not a provider discovery call.
 
 ### GET /api/speech/output/{filename}
-Static mount of the canonical `output/`, used to serve generated MP3s. Mining
-files in its source directories are reachable through it too.
+Serves generated MP3s from the top level of the canonical `output/`.
+Subdirectories (mining results) and non-`.mp3` files return `404`.
 
 ### GET /api/debug/serde
 Debug endpoint returning a serialized sample object.

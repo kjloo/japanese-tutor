@@ -55,33 +55,20 @@ python_or_current_venv_ready() {
 }
 
 data_missing=()
-data_legacy=()
 data_ready() {
     local path
     data_missing=()
-    data_legacy=()
     for path in input output data/voices; do
         [[ -d $path ]] || data_missing+=("$path/")
     done
     [[ -f .ignorelist.json ]] || data_missing+=(".ignorelist.json")
-    for path in input output dictionaries; do
-        if [[ -e "server/$path" && ! -L "server/$path" ]]; then
-            data_legacy+=("server/$path")
-        fi
-    done
-    if [[ -f server/.ignorelist.json && ! -L server/.ignorelist.json ]]; then
-        data_legacy+=("server/.ignorelist.json")
-    fi
-    ((${#data_missing[@]} == 0 && ${#data_legacy[@]} == 0))
+    ((${#data_missing[@]} == 0))
 }
 
 print_data_details() {
     local path
     for path in "${data_missing[@]}"; do
         printf '    missing canonical path: %s\n' "$path"
-    done
-    for path in "${data_legacy[@]}"; do
-        printf '    legacy path needs consolidation: %s\n' "$path"
     done
 }
 
@@ -223,7 +210,7 @@ if data_ready; then
     report OK 'Canonical shared data paths'
 else
     data_ok=false
-    report FAIL 'Canonical shared data paths' "Run make setup$python_arg. It creates missing root data paths and consolidates legacy server/input, server/output, and server/dictionaries data without overwriting conflicts."
+    report FAIL 'Canonical shared data paths' "Run make setup$python_arg. It creates missing root data paths and never moves or overwrites existing files."
     print_data_details
 fi
 check FAIL 'Server venv is current with requirements.txt' "Run make server/setup$python_arg." make_check _server/ready
@@ -316,7 +303,7 @@ configured_provider=$(env_file_value LLM_PROVIDER)
 
 printf '\nSetup actions\n'
 printf '\nMinimal run setup\n'
-printf 'The dependency actions below are for local `make dev`; Docker mode needs only the core prerequisites and conflict-free canonical data paths.\n'
+printf 'The dependency actions below are for local `make dev`; Docker mode needs only the core prerequisites and canonical data paths.\n'
 if (( core_failures == 0 )) &&
     [[ $python_ok == true && $node_ok == true && $ffmpeg_ok == true &&
        $data_ok == true && $server_deps_ok == true && $client_deps_ok == true ]]; then
@@ -356,8 +343,7 @@ else
     if [[ $data_ok != true ]]; then
         printf '  Missing: canonical shared data setup is incomplete.\n'
         printf '    Fix: run `make setup%s`.\n' "$python_arg"
-        printf '    It creates input/, output/, data/voices/ and .ignorelist.json, then consolidates legacy server/input, server/output, and server/dictionaries data without overwriting conflicts.\n'
-        printf '    If it reports a conflict, move the files you want to keep into the canonical root path, remove the empty legacy copy, and rerun `make setup%s`.\n' "$python_arg"
+        printf '    It creates input/, output/, data/voices/ and .ignorelist.json; it never moves or overwrites existing files.\n'
     fi
     if [[ $server_deps_ok != true || $client_deps_ok != true ]]; then
         printf '  Missing: server and/or client dependencies.\n'

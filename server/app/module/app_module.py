@@ -1,4 +1,5 @@
 import asyncio
+import os
 import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -32,6 +33,15 @@ async def lifespan(app: FastAPI):
     socketio.set_loop(asyncio.get_running_loop())
     yield
     socketio.set_loop(None)
+
+
+class SpeechOutputFiles(StaticFiles):
+    """Serve top-level MP3s only; mining results share the output directory."""
+
+    def lookup_path(self, path: str) -> tuple[str, os.stat_result | None]:
+        if os.path.dirname(path) or not path.endswith(".mp3"):
+            return "", None
+        return super().lookup_path(path)
 
 
 # Initialize FastAPI app
@@ -195,7 +205,9 @@ def register_all_blueprints(app: FastAPI):
         # Serve generated MP3s so the client can play and download them.
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         app.mount(
-            "/api/speech/output", StaticFiles(directory=OUTPUT_DIR), name="output"
+            "/api/speech/output",
+            SpeechOutputFiles(directory=OUTPUT_DIR),
+            name="output",
         )
 
     # Serve the built client (available in the Docker image)

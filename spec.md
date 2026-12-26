@@ -66,11 +66,8 @@ settings in YAML are rejected at startup with their replacement nested paths.
   (prefixed with `_`).
 - **Data paths**: `input/`, `output/`, `dictionaries/`, and
   `.ignorelist.json` at the checkout root are canonical in both local and
-  Docker modes. Compose mounts them at `/server/`. Legacy `server/input/`,
-  `server/output/`, and `server/dictionaries/` trees are migrated by
-  `make setup` into the root paths without overwriting conflicting files.
-  It also moves the contents of the former `output/mine/` and `output/tts/`
-  subdirectories into `output/`.
+  Docker modes. Compose mounts them at `/server/`. `make setup` creates
+  missing data paths and never moves or overwrites existing files.
 - **Voice profiles**: each `VoiceProfile` has one or more `VoiceMood`s,
   and each mood has a required reference audio WAV and transcript.
   `data/voices/` at repo root (gitignored; `TTS_VOICES_DIR` or YAML
@@ -79,7 +76,7 @@ settings in YAML are rejected at startup with their replacement nested paths.
   `DOCKER_TTS_REFERENCE_ROOT` to the host checkout's `data/voices/` so the
   sidecar can open the reference WAVs. Generated TTS MP3s land in
   `output/` and are served at `/api/speech/output/`. Mining outputs share
-  `output/`, in one directory per source.
+  `output/`, in one directory per source, and are not served by that route.
 
 ## Domains
 Paths are relative to `server/app/` and `client/src/`.

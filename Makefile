@@ -55,7 +55,7 @@ _check-tools:
 	@command -v ffmpeg >/dev/null || { echo 'Install FFmpeg before running the app. See make doctor.' >&2; exit 1; }
 
 _data/setup:
-	@bash scripts/consolidate_data.sh
+	@bash scripts/setup_data.sh
 	@for archive in dictionaries/unidic-3.10.zip dictionaries/jmdict_english.zip; do \
 		if [ "$$(head -c 2 "$$archive" 2>/dev/null)" != PK ]; then \
 			echo "Missing dictionary: $$archive. Run git lfs install && git lfs pull." >&2; \

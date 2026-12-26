@@ -1,0 +1,66 @@
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def _run_setup(tmp_path):
+    script = tmp_path / "scripts" / "setup_data.sh"
+    script.parent.mkdir(exist_ok=True)
+    shutil.copyfile(ROOT / "scripts" / "setup_data.sh", script)
+    return subprocess.run(
+        ["bash", str(script)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _snapshot(tmp_path):
+    return {
+        path.relative_to(tmp_path).as_posix(): (
+            path.read_bytes() if path.is_file() else None
+        )
+        for path in tmp_path.rglob("*")
+        if path.relative_to(tmp_path).parts[0] != "scripts"
+    }
+
+
+def test_fresh_setup_creates_only_the_shared_data_paths(tmp_path):
+    result = _run_setup(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert _snapshot(tmp_path) == {
+        "input": None,
+        "output": None,
+        "data": None,
+        "data/voices": None,
+        ".ignorelist.json": b"[]\n",
+    }
+
+
+def test_repeated_setup_leaves_existing_files_where_they_are(tmp_path):
+    files = {
+        "output/mine/mine_sub.json": b"{}",
+        "output/mine/mine_0.mp3": b"clip",
+        "output/tts/tts_0.mp3": b"partial export without json",
+        "output/Design_01.mp3": b"speech",
+        "server/output/show/show_sub.json": b"old",
+        "server/.ignorelist.json": b'["old"]',
+        "data/voices/voices.json": b"{}",
+        ".ignorelist.json": b'["known"]',
+    }
+    for name, content in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+    (tmp_path / "input").mkdir()
+    before = _snapshot(tmp_path)
+
+    for _ in range(2):
+        result = _run_setup(tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert _snapshot(tmp_path) == before

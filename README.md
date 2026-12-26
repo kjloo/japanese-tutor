@@ -121,12 +121,9 @@ the app image.
   container root, use `APP_USER=0:0 make docker/run` if permissions require
   it. If an older Docker run left root-owned files, restore their ownership
   before switching to local development.
-- For older local checkouts, `make setup` merges `server/input/` into the
-  root `input/`, `server/output/` into `output/`, and
-  `server/dictionaries/` into the root `dictionaries/`; it also moves the
-  contents of the former `output/mine/` and `output/tts/` subdirectories
-  into `output/`, then removes the old paths when they are empty. It never overwrites a conflicting file;
-  resolve reported conflicts and rerun `make setup`.
+- `make setup` only creates missing paths. It does not migrate files from
+  older layouts (`server/input/`, `server/output/`, `server/dictionaries/`,
+  `output/mine/`, `output/tts/`); move anything you want to keep by hand.
 
 ## Use the features
 
