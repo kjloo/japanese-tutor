@@ -53,13 +53,13 @@ make dev
 
 If the dictionaries weren't downloaded at clone time, run `git lfs pull`.
 Set `PYTHON=/path/to/python3.13` if `python3.13` isn't on your PATH.
-Run `make doctor` for a read-only setup report. It groups tooling, project
-files and dependencies, MongoDB and app ports, and optional Mac-native MLX
-checks. Follow the next step on any `[✗]` or `[FAIL]` line and rerun the
-command. `[!]` or `[WARN]` flags advisory items (for example, MongoDB is
-stopped before the first launch or the optional `.env` is absent). Only
-required failures make the command exit nonzero. Port checks report
-listeners, not app health.
+Run `make doctor` for a read-only report with separate next steps for
+Docker and local development, plus setup for optional chat and
+text-to-speech. Follow the `[✗]` or `[FAIL]` steps for your chosen mode.
+Missing local tools or dependencies make the command exit nonzero, but
+don't block Docker if its prerequisites are ready. `[!]` or `[WARN]`
+flags advisory items such as a stopped MongoDB or missing optional
+configuration. Port checks report listeners, not app health.
 
 Open **http://localhost:5173** (API docs: http://localhost:8000/docs).
 Ctrl-C stops the foreground web processes. For a detached stack, use
@@ -67,12 +67,9 @@ Ctrl-C stops the foreground web processes. For a detached stack, use
 MongoDB.
 The first API start extracts UniDic and can take longer.
 
-**Optional native Mac services (Apple Silicon): MLX sidecars only.** Start
-the app with `make dev LLM_PROVIDER=mlx` and run `make sidecar/run` and,
-optionally, `make tts-sidecar/run` in separate terminals. The sidecars
-install their shared MLX environment on first use; run `make sidecar/setup`
-first if you plan to launch both at once on a fresh checkout. The API,
-UI, and Compose-managed MongoDB use the same workflow on macOS and Linux.
+**On an M1 or newer Mac?** Follow the [Apple Silicon MLX setup](#apple-silicon-mlx-setup)
+to enable local chat, voice descriptions, and audio. The core app does not
+need the MLX sidecars.
 
 ## Run individual pieces
 
@@ -111,10 +108,10 @@ the app image.
   its data volume; changing those settings doesn't update an existing user.
   Don't expose this development stack directly to the internet.
 - `input/`, `output/`, `dictionaries/`, and `.ignorelist.json` are shared
-  between local runs and Compose. If you use Compose directly, run
-  `make data/setup` first and export `APP_USER="$(id -u):$(id -g)"` so the
-  bind mounts stay writable. With rootless Docker that maps your user to
-  container root, use `APP_USER=0:0 make docker/run` if permissions require it.
+  between local runs and Compose. Use `make docker/run` to prepare the
+  bind mounts and set the container user to match your host user. If
+  rootless Docker maps your user to container root, use
+  `APP_USER=0:0 make docker/run` if permissions require it.
   If an older Docker run left root-owned files, restore their ownership
   before switching to local development.
 - For older local checkouts, setup links an empty root `input/` to a
@@ -154,7 +151,8 @@ operations are also available in the API docs.
 Install AnkiConnect in the Anki desktop app and leave Anki running. In
 **Mine**, open the gear menu, choose a deck and note model, map the fields,
 and save the configuration. In **Start**, select that **Anki Config**, then
-**Play Video** and use **Create Anki Card** for a word.
+**Play Video** to use **Create Anki Card**. For now that button creates a
+sample note with your field mapping; it does not yet use a word from the video.
 
 The API defaults to `http://localhost:8765` locally and
 `http://host.docker.internal:8765` in Compose. Override with
@@ -170,7 +168,7 @@ app uses `none`. No configuration file needs to be copied.
 | Mode | Local command | Setup |
 | --- | --- | --- |
 | Word frequency only | `make dev LLM_PROVIDER=none` | No model server or API key. Mining stays available; the Chat and TTS UI and API are disabled. |
-| MLX | `make dev LLM_PROVIDER=mlx` | On Apple Silicon macOS, run `make sidecar/run`. Override with `LLM_SERVER_URL` (default `http://localhost:8080/v1`) or `LLM_MODEL_NAME`. |
+| MLX | `make dev LLM_PROVIDER=mlx` | Follow the [Apple Silicon MLX setup](#apple-silicon-mlx-setup). Override `LLM_SERVER_URL` if the sidecar isn't at `http://localhost:8080/v1`. |
 | Ollama | `make dev LLM_PROVIDER=ollama` | Start Ollama and run `ollama pull qwen3:8b`. Set `OLLAMA_MODEL` for a different pulled tag, or `OLLAMA_SERVER_URL` for a different server (default `http://localhost:11434/v1`). |
 | OpenRouter | `make dev LLM_PROVIDER=openrouter` | Put `OPENROUTER_API_KEY` in `.env` and choose a model with `OPENROUTER_MODEL`. Set `OPENROUTER_BASE_URL` only to override `https://openrouter.ai/api/v1`. |
 
@@ -193,15 +191,42 @@ With a provider selected, open **Chat** (`/chat`) and send a message.
 `/api/llm/status` reports provider availability, but does not guarantee
 that the selected model will generate a reply.
 
-#### Start the MLX chat sidecar
+#### Apple Silicon MLX setup
 
-On an Apple Silicon Mac with macOS 14 or newer, run:
+Only the optional MLX sidecars are Mac-native; MongoDB still runs in Docker
+Compose. Start with an Apple Silicon Mac (M1 or newer) on **macOS 14+**, a
+native shell (`uname -m` should print `arm64`, not `x86_64` under Rosetta),
+Docker running, and `make setup` completed.
 
-```sh
-make sidecar/run
-```
+From the repo root:
 
-Keep the sidecar running and allow time for the initial model download.
+1. Run `make sidecar/setup` once to install `mlx-lm` and `mlx-audio` into
+   the shared `.direnv/mlx` environment.
+2. **Terminal 1:** Run `make sidecar/run` to start the MLX LLM on port
+   `8080`. The default is `mlx-community/Qwen3.5-9B-MLX-4bit`.
+3. **Terminal 2:** Run `make tts-sidecar/run` to start MLX audio on port
+   `8081`. This is needed only to generate audio.
+4. **Terminal 3:** Run `make dev LLM_PROVIDER=mlx` to start MongoDB via
+   Compose, the API on port `8000`, and the UI at **http://localhost:5173**.
+
+Keep the terminals running. Allow time for the first model downloads.
+
+- **16 GB or more of unified memory:** Start with the default
+  `mlx-community/Qwen3.5-9B-MLX-4bit` alongside the TTS sidecar.
+- **8 GB of unified memory:** Running the 9B model and the TTS sidecar
+  together can be tight. Set `LLM_MODEL_NAME=mlx-community/Qwen3-4B-4bit`
+  in the root `.env` to use a smaller model in both the sidecar and the API.
+  For a one-off override, pass the same `LLM_MODEL_NAME=mlx-community/Qwen3-4B-4bit`
+  to both `make sidecar/run` and `make dev LLM_PROVIDER=mlx`. Or
+  [set up OpenRouter](#set-up-a-hosted-openrouter-account), skip Terminal 1,
+  and use `make dev LLM_PROVIDER=openrouter` while keeping MLX audio local.
+
+To try it, open **TTS → Generate Voice**, select a language, enter **Text
+to speak**, and click **Suggest voice description** (the wand next to
+**Voice description**). The suggestion uses the configured LLM (port
+`8080` with MLX) and fills an editable field. **Generate MP3** uses the
+separate audio sidecar on port `8081`. Run `make doctor` to check the MLX
+environment and see whether those ports are listening.
 
 #### Set up a hosted OpenRouter account
 
@@ -226,7 +251,8 @@ TTS uses the MLX audio sidecar regardless of the chat provider, except in
 download on first use. Open **TTS** (`/tts`) and choose a mode:
 
 - **Generate Voice:** Choose a language, describe the voice you want, and
-  enter the text. Click **Generate MP3**. No voice profile is needed.
+  enter the text and an output filename. Click **Generate MP3**. No voice
+  profile is needed.
 - **Voice Clone:** Clone from a voice profile. A profile has one or more
   moods, and each mood needs its own reference audio (an uncompressed mono or
   stereo WAV up to 3 minutes and 32 MiB) and its transcript. Next to
@@ -245,7 +271,7 @@ download on first use. Open **TTS** (`/tts`) and choose a mode:
   audio sidecar.
 
   Use recordings you have permission to clone. Select the profile, mood and
-  language, enter new text, then click **Clone Voice**.
+  language, enter new text and an output filename, then click **Clone Voice**.
 
 Play the result in the TTS tab or find the MP3 in `output/`.
 
@@ -267,7 +293,8 @@ to keep them. Each `VoiceMood` stores `original.wav` (the upload) and
 directory, skips moods already there (including renamed profiles), and
 never changes `my_dataset/`, so rerun it after adding entries. It uses the
 local server venv when Python 3.13 is available, otherwise the server
-container with `my_dataset/` mounted read-only (`DOCKER=1` forces Docker).
+container with `my_dataset/` mounted read-only (`DOCKER=1` forces Docker,
+`DOCKER=0` the local venv).
 `make doctor` warns when `train.jsonl` is newer than the import or when you
 cannot write to the voices directory, for example after a container wrote
 it as root.
@@ -317,3 +344,4 @@ Plans for the Product Engineer (not changes to today's behavior):
 - [Verify the cross-platform core stack and live Ollama inference](plans/verify-cross-platform-core-stack.md).
 - [Provide a one-of example config for LLM providers](plans/llm-provider-example-config.md).
 - Related TTS work: [reduce clipping on short Japanese sentences](plans/fix-last-mora-clipping.md).
+- [Japanese language partner chat](plans/language-partner-chat.md).

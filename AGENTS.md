@@ -22,12 +22,16 @@ platform prerequisites and Git LFS setup.
 ### Manual dependencies
 ```bash
 direnv allow          # optionally load .env and activate Make's venv; never installs dependencies
-make doctor           # report tooling, project, service, and optional MLX status with next steps
+make doctor           # report local and Docker readiness and optional feature setup
 make voices/import    # copy legacy my_dataset/train.jsonl voices into data/voices (rerunnable; never modifies my_dataset/)
 make hooks/install    # optionally install the pre-commit hook after setup
 ```
 
-`make doctor` is read-only. Required failures exit nonzero; optional
+`make help` lists developer commands only. Targets prefixed with `_` are
+internal prerequisites, not commands to run manually.
+
+`make doctor` is read-only. Failed core or local requirements exit
+nonzero; local-only failures do not block Docker mode. Optional feature
 configuration and services not yet started are advisory.
 
 ## Running the Project
@@ -62,6 +66,8 @@ In this repo, “native on Mac” means only the optional Apple Silicon MLX
 sidecars. The API and UI share the same local workflow on macOS and Linux,
 with MongoDB managed by Docker Compose. To use MLX, run
 `make dev LLM_PROVIDER=mlx` and `make sidecar/run` in separate terminals.
+See the [Apple Silicon setup](README.md#apple-silicon-mlx-setup) for TTS
+and for configuring the API and LLM sidecar with `LLM_MODEL_NAME`.
 
 ### Individually
 ```bash

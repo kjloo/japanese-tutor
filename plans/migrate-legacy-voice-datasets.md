@@ -50,13 +50,13 @@ first step; `plans/deprecate-legacy-voice-datasets.md` covers the rest.
      confirm the destination path and ownership (especially for custom
      YAML paths or Docker).
 3. **Run the explicit import against the actual target store.**
-   - Local: `make voices/import/local` (override the interpreter with
+   - Local: `make voices/import DOCKER=0` (override the interpreter with
      `PYTHON=/path/to/python3.13` if needed).
    - Docker: `make voices/import DOCKER=1` (runs a one-off container
      without MongoDB, mounts `./my_dataset` read-only at
      `/server/my_dataset:ro`, and runs as the caller's UID/GID).
    - Avoid relying on `make voices/import` auto-selection on machines that
-     have both local Python 3.13 and Docker; pick the target that matches
+     have both local Python 3.13 and Docker; pick the mode that matches
      how the API runs.
 4. **Reconcile every source row, not just the imported count.**
    - Classify each row in `train.jsonl` as **imported**, **matched and

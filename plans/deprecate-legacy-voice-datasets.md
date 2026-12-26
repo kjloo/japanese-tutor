@@ -28,7 +28,7 @@ and clone API stay in place throughout.
   `voices.json` only if absent, without reading `my_dataset/`.
 - Keep the `lifespan()` call and lazy initialization for normal store
   setup; keep `import_legacy()`, `import_legacy_voices.py`, the
-  `make voices/import*` targets, and the `make doctor` legacy advisory
+  `make voices/import` target, and the `make doctor` legacy advisory
   during this phase.
 - Update `README.md`, `AGENTS.md`, `spec.md`, and `server/spec.md` in the
   same PR to document explicit-only migration.
@@ -47,7 +47,7 @@ has been exercised.
 | --- | --- | --- |
 | `server/app/module/config/tts_config.py` | `TTSConfig.legacy_dataset` | `voices_dir`, `reference_root`, current TTS config |
 | `server/app/service/speech/voice_profile_repository.py` | Legacy constructor arg, `LEGACY_ERRORS`, `_legacy_id()`, `_legacy_moods()`, `_merge_legacy()`, `import_legacy()`, unused imports | `voices.json` schema, stored models, existing IDs, atomic writes, path containment, upload/edit/lookup, empty-store `initialize()` |
-| `server/app/service/speech/import_legacy_voices.py` and `Makefile` | CLI module; `voices/import`, `voices/import/local`, `voices/import/docker` (plus `.PHONY` entries and the one-off `/server/my_dataset:ro` mount) | `data/setup`, regular Docker targets, caller UID/GID defaults, Compose voices bind mount |
+| `server/app/service/speech/import_legacy_voices.py` and `Makefile` | CLI module; `voices/import` (plus its `.PHONY` entry and the one-off `/server/my_dataset:ro` mount) | `_data/setup`, regular Docker targets, caller UID/GID defaults, Compose voices bind mount |
 | `scripts/doctor.sh` | `legacy_imported()` and the `train.jsonl` advisory | `voices_writable()` and all other checks |
 | Tests and docs | `test_import_legacy_voices.py`, legacy-importer tests in `test_voice_profile_repository.py` and `test_doctor.py`, legacy fixture wiring in `conftest.py`, current-version import docs | Current-store and permissions tests; link to the pinned late-upgrader runbook |
 | `.gitignore` | Nothing | Keep `my_dataset/` and `data/` ignored so archived recordings are not accidentally committed |

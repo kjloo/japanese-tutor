@@ -37,7 +37,10 @@ Server code generator for FastAPI architecture following project patterns. Autom
 - `repository` – Data‑access layer (MongoDB) used by services.
 - `mapper` – Functions translating between domain objects and JSON/Mongo formats.
 - `model` – Domain model definitions.
-- `util` – Helper utilities (logging, config, etc.).
+- `gateway` – Clients for external systems (`anki`, `llm`, `speech`).
+- `module` – App wiring: config (`module/config/`), logging, database, sockets, providers.
+- `serde` – JSON encoding and responses.
+- `util` – Shared exceptions and TTS path helpers.
 
 #### Router Registration
 `server/app/main.py` imports `register_all_blueprints(app)` from `app/module/app_module.py`, which imports each router from `app/controller/*` and registers them via `app.include_router`.
@@ -57,7 +60,8 @@ app = socketio.ASGIApp(socket_module.server, other_asgi_app=app)
 All form classes inherit from `BaseForm` (defined in `app/form/base_form.py`). Sub‑folders under `app/form`:
 - `anki` – Anki card and settings forms
 - `frequency` – Frequency analysis forms
-- `llm` – LLM chat forms
+- `llm` – LLM chat and voice description forms
+- `speech` – TTS generation form
 
 Example form class:
 
