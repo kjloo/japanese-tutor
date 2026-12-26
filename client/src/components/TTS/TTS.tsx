@@ -15,7 +15,7 @@ import {
   faWandMagicSparkles,
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
-import { suggestVoiceDescription } from "../../api/llm";
+import { describeVoice } from "../../api/llm";
 import {
   fetchProfiles,
   fetchLanguages,
@@ -205,7 +205,10 @@ const TTS: FunctionComponent = () => {
     setSuggestingDescription(true);
     setDescriptionError("");
     try {
-      const description = await suggestVoiceDescription(sentence);
+      const description = await describeVoice(
+        sentence,
+        selectedLang || undefined,
+      );
       if (descriptionRevision.current === revision) setInstruct(description);
     } catch (err) {
       if (descriptionRevision.current === revision) {
@@ -372,7 +375,10 @@ const TTS: FunctionComponent = () => {
         <select
           id="language"
           value={selectedLang}
-          onChange={(e) => setSelectedLang(e.target.value)}
+          onChange={(e) => {
+            invalidateDescriptionSuggestion();
+            setSelectedLang(e.target.value);
+          }}
           disabled={languagesLoading}
           className={styles.select}
         >

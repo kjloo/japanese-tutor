@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { suggestVoiceDescription } from "../../../api/llm";
+import { describeVoice } from "../../../api/llm";
 import {
   fetchProfiles,
   fetchLanguages,
@@ -60,7 +60,7 @@ const profile = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(fetchLanguages).mockResolvedValue(["English"]);
+  vi.mocked(fetchLanguages).mockResolvedValue(["Japanese", "English"]);
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
     configurable: true,
     value(this: HTMLDialogElement) {
@@ -140,7 +140,7 @@ async function openGenerateVoice() {
 it("suggests an editable voice description from the text to speak in Generate Voice only", async () => {
   const description = "An excited, energetic, lively voice.";
   let finish!: (value: string) => void;
-  vi.mocked(suggestVoiceDescription).mockReturnValueOnce(
+  vi.mocked(describeVoice).mockReturnValueOnce(
     new Promise((resolve) => {
       finish = resolve;
     }),
@@ -153,7 +153,7 @@ it("suggests an editable voice description from the text to speak in Generate Vo
   fireEvent.click(button);
 
   expect(button).toBeDisabled();
-  expect(suggestVoiceDescription).toHaveBeenCalledWith("日本に行くぞ！");
+  expect(describeVoice).toHaveBeenCalledWith("日本に行くぞ！", "Japanese");
   await act(async () => finish(description));
   const field = screen.getByLabelText("Voice description:");
   expect(field).toHaveValue(description);
@@ -163,7 +163,7 @@ it("suggests an editable voice description from the text to speak in Generate Vo
 });
 
 it("preserves the current voice description when a suggestion fails", async () => {
-  vi.mocked(suggestVoiceDescription).mockRejectedValueOnce(
+  vi.mocked(describeVoice).mockRejectedValueOnce(
     new Error("Could not suggest a voice description"),
   );
   const button = await openGenerateVoice();
@@ -183,7 +183,7 @@ it("preserves the current voice description when a suggestion fails", async () =
 
 it("does not overwrite manual edits made while a suggestion is pending", async () => {
   let finish!: (value: string) => void;
-  vi.mocked(suggestVoiceDescription).mockReturnValueOnce(
+  vi.mocked(describeVoice).mockReturnValueOnce(
     new Promise((resolve) => {
       finish = resolve;
     }),
@@ -202,7 +202,7 @@ it("does not overwrite manual edits made while a suggestion is pending", async (
 
 it("discards a pending suggestion when switching back to Voice Clone", async () => {
   let finish!: (value: string) => void;
-  vi.mocked(suggestVoiceDescription).mockReturnValueOnce(
+  vi.mocked(describeVoice).mockReturnValueOnce(
     new Promise((resolve) => {
       finish = resolve;
     }),
@@ -237,4 +237,34 @@ it("discards a pending suggestion when switching back to Voice Clone", async () 
   expect(
     screen.getByRole("button", { name: "Suggest voice description" }),
   ).toBeEnabled();
+});
+
+it("uses the selected language and discards suggestions for a previous language", async () => {
+  let finish!: (value: string) => void;
+  vi.mocked(describeVoice)
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    )
+    .mockResolvedValueOnce("A bright English-speaking voice.");
+  const suggest = await openGenerateVoice();
+  fireEvent.change(screen.getByLabelText("Text to speak:"), {
+    target: { value: "Ready to go?" },
+  });
+  fireEvent.click(suggest);
+
+  fireEvent.change(screen.getByLabelText("Language:"), {
+    target: { value: "English" },
+  });
+  await act(async () => finish("A late Japanese-speaking voice."));
+  expect(screen.getByLabelText("Voice description:")).toHaveValue("");
+
+  fireEvent.click(suggest);
+  expect(describeVoice).toHaveBeenLastCalledWith("Ready to go?", "English");
+  await waitFor(() => {
+    expect(screen.getByLabelText("Voice description:")).toHaveValue(
+      "A bright English-speaking voice.",
+    );
+  });
 });

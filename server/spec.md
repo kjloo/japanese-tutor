@@ -140,22 +140,26 @@ Generates text from the configured LLM provider (MLX sidecar, Ollama, or OpenRou
 ### GET /api/llm/status
 - **Response**: `{"provider": string, "available": bool, "config": {"temperature": float, "max_tokens": int, "timeout": int}}`
 
-### POST /api/llm/voice-description
+### POST /api/llm/describe
 Suggests a one-time Qwen3-TTS VoiceDesign description for the text to
-speak. The prompt asks for an original vocal personality and delivery
-grounded in that line's wording and punctuation, without sample descriptions
-to copy. The server requests an English-only description in both the system
-and user messages. It removes quoted fragments of the input, normalizes CJK
-punctuation, and joins labeled voice fields into prose. If no usable description
-remains or it still contains CJK characters, the server quotes the rejected
-reply in one correction attempt and returns an error if the retry fails.
+speak. The prompt uses three style references and asks for an original,
+English description in one or two sentences (aiming for 25–45 words).
+It asks for the native speaker's gender, age, pitch, timbre, pace, phrasing
+or articulation, and emotion, with an accent only when appropriate. Japanese
+is the default spoken language, with guidance on pitch accent, sentence
+endings, and register; callers can select another language.
+The service removes quoted input fragments, normalizes CJK punctuation,
+joins labeled fields into prose, and keeps at most two sentences. If no usable
+description remains, CJK characters persist, or the retained text exceeds 50
+words, it quotes the rejected reply in one correction attempt and returns an
+error if the retry fails.
 This uses the same LLM gateway and provider configuration as chat, including
 the MLX sidecar; new LLM providers are integrated there without changing this
 endpoint.
 No audio is generated.
 
-- **Body**: `{"text": string}` (must contain non-whitespace text)
-- **Response**: `{"description": string}`, `400` on invalid text, `500` on provider failure, empty output, or CJK characters after retry
+- **Body**: `{"text": string, "language"?: string}` (both must be non-blank if supplied; `text` is required)
+- **Response**: `{"description": string}`, `400` on invalid input, `500` on provider failure, empty output, or a rejected retry
 
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,

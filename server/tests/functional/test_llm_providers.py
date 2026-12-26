@@ -83,9 +83,7 @@ def test_configured_provider_serves_chat(
         post.return_value.json.return_value = {
             "choices": [{"message": {"content": "A bright, excited voice."}}]
         }
-        suggestion = client.post(
-            "/api/llm/voice-description", json={"text": "日本に行くぞ！"}
-        )
+        suggestion = client.post("/api/llm/describe", json={"text": "日本に行くぞ！"})
         assert suggestion.status_code == 200
         assert suggestion.json() == {"description": "A bright, excited voice."}
         assert post.call_args.args == (f"{base_url}/chat/completions",)

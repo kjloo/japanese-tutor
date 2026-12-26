@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { httpClient } from "../../client";
-import {
-  fetchLlmStatus,
-  generateLlmResponse,
-  suggestVoiceDescription,
-} from "../index";
+import { fetchLlmStatus, generateLlmResponse, describeVoice } from "../index";
 
 describe("api/llm", () => {
   afterEach(() => {
@@ -53,12 +49,26 @@ describe("api/llm", () => {
       data: { description: "A bright, lively voice." },
     });
 
-    expect(await suggestVoiceDescription("日本に行くぞ！")).toBe(
+    expect(await describeVoice("日本に行くぞ！")).toBe(
       "A bright, lively voice.",
     );
     expect(postSpy).toHaveBeenCalledWith(
-      "/api/llm/voice-description",
+      "/api/llm/describe",
       { text: "日本に行くぞ！" },
+      undefined,
+    );
+  });
+
+  it("includes the spoken language when provided", async () => {
+    const postSpy = vi.spyOn(httpClient, "post").mockResolvedValueOnce({
+      data: { description: "A bright, lively voice." },
+    });
+
+    await describeVoice("Ready to go?", "English");
+
+    expect(postSpy).toHaveBeenCalledWith(
+      "/api/llm/describe",
+      { text: "Ready to go?", language: "English" },
       undefined,
     );
   });

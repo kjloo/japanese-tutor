@@ -2,8 +2,9 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from app.form.llm.llm_prompt_form import LLMPromptForm
+from app.form.llm.voice_description_form import VoiceDescriptionForm
 from app.module.logging_module import logger
-from app.service.llm import llm_service
+from app.service.llm import llm_service, voice_description_service
 
 llm_routes = APIRouter(prefix="/api/llm", tags=["llm"])
 
@@ -37,14 +38,19 @@ def get_status() -> dict:
     return llm_service.get_llm_status()
 
 
-@llm_routes.post("/voice-description")
-def suggest_voice_description(payload: dict):
-    text = payload.get("text")
-    if not isinstance(text, str) or not text.strip():
-        return JSONResponse({"error": "Text to speak is required"}, status_code=400)
+@llm_routes.post("/describe")
+def describe_voice(payload: dict):
+    try:
+        form = VoiceDescriptionForm(payload)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
 
     try:
-        return {"description": llm_service.suggest_voice_description(text.strip())}
+        return {
+            "description": voice_description_service.describe_voice(
+                form.text, form.language
+            )
+        }
     except Exception as e:  # noqa: BLE001
         logger.error("Voice description generation failed: %s", e)
         return JSONResponse(

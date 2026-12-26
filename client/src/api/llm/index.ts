@@ -32,11 +32,14 @@ export async function generateLlmResponse(
   return data.response || "No response received";
 }
 
-export async function suggestVoiceDescription(text: string): Promise<string> {
-  const data = await llmClient.post<{ description: string }, { text: string }>(
-    "voice-description",
-    { text },
-  );
+export async function describeVoice(
+  text: string,
+  language?: string,
+): Promise<string> {
+  const data = await llmClient.post<
+    { description: string },
+    { text: string; language?: string }
+  >("describe", language === undefined ? { text } : { text, language });
   return data.description;
 }
 

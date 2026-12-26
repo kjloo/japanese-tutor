@@ -54,8 +54,8 @@ capabilities request fails.
 | `WaveformEditor` | Shows the reference audio waveform from the original WAV. Trim handles can be dragged or moved with arrow keys (0.05 s, Shift 0.5 s); dragging across the waveform selects a middle section to play or remove, and removed sections can be restored. **Set exact times** has numeric trim and selection inputs. **Clip volume** ranges from -12 to +12 dB and warns when the edit would clip. One player switches between **Original** and **Edited**; Edited playback renders the recipe on the server when Play is clicked. **Undo** (Ctrl/Cmd+Z) and **Revert to saved** change only the audio edits. | `GET /api/speech/profiles/{profile_id}/moods/{mood_id}/audio`, `POST /api/speech/profiles/preview`, `POST /api/speech/profiles/{profile_id}/moods/{mood_id}/preview` |
 
 In **Generate Voice** only, **Suggest voice description** uses **Text to
-speak** to fill the editable **Voice description** field via
-`POST /api/llm/voice-description`. It is disabled for blank text and
+speak** and the selected **Language** to fill the editable **Voice description** field via
+`POST /api/llm/describe`. It is disabled for blank text and
 while a suggestion is pending. It does not generate audio or change clone
 voice profiles.
 
