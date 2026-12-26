@@ -9,6 +9,7 @@ import {
 import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
+  faCopy,
   faDice,
   faPen,
   faPlus,
@@ -17,6 +18,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { describeVoice } from "../../api/llm";
 import {
+  fetchFurigana,
   fetchProfiles,
   fetchLanguages,
   generateSpeech,
@@ -118,11 +120,20 @@ const TTS: FunctionComponent = () => {
   const [maxTokens, setMaxTokens] = useState("2048");
 
   const [text, setText] = useState("");
+  const [copyStatus, setCopyStatus] = useState<
+    "idle" | "copying" | "copied" | "error"
+  >("idle");
   const [filename, setFilename] = useState("");
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
   const [mp3Url, setMp3Url] = useState("");
   const [mp3Filename, setMp3Filename] = useState("");
+
+  useEffect(() => {
+    if (copyStatus !== "copied") return;
+    const timeout = window.setTimeout(() => setCopyStatus("idle"), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [copyStatus]);
 
   // Fetch languages on mount
   useEffect(() => {
@@ -220,6 +231,19 @@ const TTS: FunctionComponent = () => {
       }
     } finally {
       setSuggestingDescription(false);
+    }
+  };
+
+  const handleCopyFurigana = async () => {
+    if (!text.trim() || copyStatus === "copying") return;
+
+    setCopyStatus("copying");
+    try {
+      const formatted = await fetchFurigana(text);
+      await navigator.clipboard.writeText(formatted);
+      setCopyStatus("copied");
+    } catch {
+      setCopyStatus("error");
     }
   };
 
@@ -589,20 +613,45 @@ const TTS: FunctionComponent = () => {
 
       {/* Text Input */}
       <div className={styles.field}>
-        <label htmlFor="text" className={styles.label}>
-          Text to speak:
-        </label>
+        <div className={styles.descriptionHeading}>
+          <label htmlFor="text" className={styles.label}>
+            Text to speak:
+          </label>
+          <button
+            type="button"
+            className={styles.iconButton}
+            aria-label="Copy with furigana"
+            title="Copy with furigana"
+            disabled={!text.trim() || copyStatus === "copying"}
+            onClick={handleCopyFurigana}
+          >
+            <FontAwesomeIcon icon={faCopy} />
+          </button>
+        </div>
         <textarea
           id="text"
           rows={3}
           value={text}
           onChange={(e) => {
             invalidateDescriptionSuggestion();
+            if (copyStatus !== "copying") setCopyStatus("idle");
             setText(e.target.value);
           }}
           placeholder="Enter the text you want to convert to speech..."
           className={styles.input}
         />
+        {(copyStatus === "copying" || copyStatus === "copied") && (
+          <p role="status" className={styles.help}>
+            {copyStatus === "copying"
+              ? "Copying with furigana…"
+              : "Copied with furigana."}
+          </p>
+        )}
+        {copyStatus === "error" && (
+          <p role="alert" className={`${styles.help} ${styles.helpError}`}>
+            Could not copy with furigana.
+          </p>
+        )}
       </div>
 
       {/* Filename Input */}

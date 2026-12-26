@@ -161,6 +161,14 @@ No audio is generated.
 - **Body**: `{"text": string, "language"?: string}` (both must be non-blank if supplied; `text` is required)
 - **Response**: `{"description": string}`, `400` on invalid input, `500` on provider failure, empty output, or a rejected retry
 
+### POST /api/speech/furigana
+
+Accepts `{"text": string}` and returns `{"text": string}` with all whitespace
+removed and known Japanese readings added in brackets as hiragana. For
+example, `高く スマホに` becomes `高[たか]くスマホに`. Unknown readings are left
+unchanged. A missing, non-string or blank `text` returns `400`. No TTS sidecar
+request is made.
+
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,
 default `http://localhost:8081/v1`, endpoint `POST /v1/audio/speech`).

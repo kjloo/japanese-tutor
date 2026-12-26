@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axios from "axios";
 import { ApiError, httpClient } from "../../client";
 import {
+  fetchFurigana,
   fetchProfiles,
   fetchLanguages,
   fetchSpeechStatus,
@@ -19,6 +20,18 @@ describe("api/speech", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("posts the original text to the furigana endpoint and returns the formatted text", async () => {
+    const post = vi.spyOn(httpClient, "post").mockResolvedValueOnce({
+      data: { text: "高[たか]く" },
+    });
+    await expect(fetchFurigana(" 高く ")).resolves.toBe("高[たか]く");
+    expect(post).toHaveBeenCalledWith(
+      "/api/speech/furigana",
+      { text: " 高く " },
+      undefined,
+    );
   });
 
   it("sends multipart voiceMood updates and requests WAV previews as blobs", async () => {

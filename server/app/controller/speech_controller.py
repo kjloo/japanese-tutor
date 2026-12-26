@@ -5,10 +5,21 @@ from app.controller.voice_profile_controller import profile_routes
 from app.form.speech.generate_form import GenerateForm
 from app.module.logging_module import logger
 from app.service.speech import tts_service
+from app.service.speech.furigana_service import add_furigana
 from app.service.speech.language_service import LanguageService
 
 speech_routes = APIRouter(prefix="/api/speech", tags=["speech"])
 speech_routes.include_router(profile_routes)
+
+
+@speech_routes.post("/furigana")
+def format_furigana(payload: dict):
+    text = payload.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return JSONResponse(
+            {"error": "Text must be a non-blank string"}, status_code=400
+        )
+    return {"text": add_furigana(text)}
 
 
 @speech_routes.post("/generate")

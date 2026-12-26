@@ -126,6 +126,11 @@ export async function fetchSpeechStatus(): Promise<SpeechStatus> {
   return speechClient.get<SpeechStatus>("status");
 }
 
+export async function fetchFurigana(text: string): Promise<string> {
+  const data = await speechClient.post<{ text: string }>("furigana", { text });
+  return data.text;
+}
+
 export async function generateSpeech(
   payload: GenerateSpeechPayload,
 ): Promise<GenerateSpeechResult> {
