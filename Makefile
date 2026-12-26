@@ -23,7 +23,7 @@ SERVER_STAMP := $(VENV)/.setup-stamp
 CLIENT_STAMP := client/node_modules/.setup-stamp
 MLX_STAMP := $(MLX_VENV)/.setup-stamp
 
-.PHONY: help setup doctor _check-python _check-node _check-tools _data/setup voices/import dev run stop infra/up docker/build docker/run docker/stop docker/logs
+.PHONY: help setup doctor _check-python _check-node _check-tools _data/setup voices/import dev run stop processes processes/stop infra/up docker/build docker/run docker/stop docker/logs
 .PHONY: server/setup _server/ready _server/ensure _server/prepare _server/serve server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
 .PHONY: client/setup _client/ready _client/ensure client/run client/test client/lint client/format client/clean
 .PHONY: sidecar/setup _sidecar/ready _sidecar/ensure sidecar/run tts-sidecar/run hooks/install quality format clean
@@ -55,14 +55,13 @@ _check-tools:
 	@command -v ffmpeg >/dev/null || { echo 'Install FFmpeg before running the app. See make doctor.' >&2; exit 1; }
 
 _data/setup:
+	@bash scripts/consolidate_data.sh
 	@for archive in dictionaries/unidic-3.10.zip dictionaries/jmdict_english.zip; do \
 		if [ "$$(head -c 2 "$$archive" 2>/dev/null)" != PK ]; then \
 			echo "Missing dictionary: $$archive. Run git lfs install && git lfs pull." >&2; \
 			exit 1; \
 		fi; \
 	done
-	mkdir -p input output data/voices
-	@test -e .ignorelist.json || printf '[]\n' > .ignorelist.json
 
 voices/import: ## 🎙️  Copy legacy my_dataset/train.jsonl voices into data/voices for cloning (rerunnable; DOCKER=1 or DOCKER=0 picks the mode)
 	@test -f my_dataset/train.jsonl || { echo 'No my_dataset/train.jsonl to import.'; exit 0; }; \
@@ -98,6 +97,12 @@ stop: ## 🛑 Stop background web processes and Compose services
 		rm -f "$$pidfile"; \
 	done
 	$(COMPOSE) down
+
+processes: ## 🔎 List running app, sidecar, and Docker processes for this project
+	@bash scripts/processes.sh list
+
+processes/stop: ## 🧹 Stop all app, sidecar, and Docker processes for this project
+	@bash scripts/processes.sh stop
 
 ##@ 🗄️  Infra & Docker
 
@@ -138,18 +143,6 @@ server/setup: _check-python ## 🐍 Create the Python 3.13 environment and insta
 	@touch "$(SERVER_STAMP)"
 
 _server/prepare: _server/ensure _data/setup
-	@if [ -d server/input ] && [ ! -L server/input ] && ! [ input -ef server/input ]; then \
-		if ! rmdir server/input 2>/dev/null; then \
-			if ! rmdir input 2>/dev/null; then \
-				echo "Both input/ and legacy server/input/ contain data. Consolidate media in input/, remove the empty server/input/, then rerun your original make command." >&2; \
-				exit 1; \
-			fi; \
-			ln -s server/input input || exit 1; \
-		fi; \
-	fi
-	@for path in input output dictionaries .ignorelist.json; do \
-		[ -e "server/$$path" ] || [ -L "server/$$path" ] || ln -s "../$$path" "server/$$path" || exit 1; \
-	done
 
 server/run: _server/prepare _check-tools ## ⚡ Run the local API with MongoDB and hot reload on :8000
 	@$(MAKE) infra/up

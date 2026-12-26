@@ -15,9 +15,13 @@ text-to-speech generation:
 ## Project Setup
 
 ### `make setup`
-Prepares shared directories and installs server (`.direnv/python-3.13` venv)
-and client (`node_modules`) dependencies as needed. See the README for
-platform prerequisites and Git LFS setup.
+Prepares canonical shared data directories and installs server
+(`.direnv/python-3.13` venv) and client (`node_modules`) dependencies as
+needed. It also migrates legacy `server/input/`, `server/output/`, and
+`server/dictionaries/` content into the checkout-root `input/`,
+`dictionaries/`, and split `output/mine/` / `output/tts/` paths without
+overwriting conflicts. See the README for platform prerequisites and Git LFS
+setup.
 
 ### Manual dependencies
 ```bash
@@ -30,9 +34,11 @@ make hooks/install    # install the Git hook after setup and installing pre-comm
 `make help` lists developer commands only. Targets prefixed with `_` are
 internal prerequisites, not commands to run manually.
 
-`make doctor` is read-only. Failed core or local requirements exit
-nonzero; local-only failures do not block Docker mode. Optional feature
-configuration and services not yet started are advisory.
+`make doctor` is read-only. Its Setup actions section separates minimal-run
+requirements from per-feature instructions and names the Make commands and
+`.env` variables involved. Failed core or local requirements exit nonzero;
+local-only failures do not block Docker mode. Optional feature configuration
+and services not yet started are advisory.
 
 ## Running the Project
 
@@ -58,6 +64,8 @@ for model and endpoint overrides. Only TTS requires the MLX audio sidecar.
 make dev          # attached, hot reload — MongoDB + Uvicorn + Vite
 make run          # detached — same services, logs in logs/
 make stop         # stop detached web processes and Compose
+make processes    # list app, sidecar, and Compose processes for this project
+make processes/stop # stop those project processes across checkouts
 make docker/run   # bundled UI/API + MongoDB in Docker
 make docker/stop  # stop Compose, keeping MongoDB data
 ```

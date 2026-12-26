@@ -19,6 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 COPY --from=server-deps /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 WORKDIR /server
+ENV APP_DATA_ROOT=/server
 COPY server/app ./app
 COPY --from=client-builder /app/dist /app/static
 EXPOSE 8000

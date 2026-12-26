@@ -40,19 +40,48 @@ check() {
     local severity=$1 label=$2 fix=$3
     shift 3
     if "$@" >/dev/null 2>&1; then
+        last_check_passed=true
         report OK "$label"
     else
+        last_check_passed=false
         report "$severity" "$label" "$fix"
     fi
 }
 
 make_check() { "$make_cmd" -s --no-print-directory "PYTHON=$python_cmd" "$1"; }
 
+python_or_current_venv_ready() {
+    make_check _check-python || make_check _server/ready
+}
+
+data_missing=()
+data_legacy=()
 data_ready() {
     local path
-    [[ -d input && -d output && -d data/voices && -f .ignorelist.json ]] || return 1
-    for path in input output dictionaries .ignorelist.json; do
-        [[ "server/$path" -ef "$path" ]] || return 1
+    data_missing=()
+    data_legacy=()
+    for path in input output data/voices; do
+        [[ -d $path ]] || data_missing+=("$path/")
+    done
+    [[ -f .ignorelist.json ]] || data_missing+=(".ignorelist.json")
+    for path in input output dictionaries; do
+        if [[ -e "server/$path" && ! -L "server/$path" ]]; then
+            data_legacy+=("server/$path")
+        fi
+    done
+    if [[ -f server/.ignorelist.json && ! -L server/.ignorelist.json ]]; then
+        data_legacy+=("server/.ignorelist.json")
+    fi
+    ((${#data_missing[@]} == 0 && ${#data_legacy[@]} == 0))
+}
+
+print_data_details() {
+    local path
+    for path in "${data_missing[@]}"; do
+        printf '    missing canonical path: %s\n' "$path"
+    done
+    for path in "${data_legacy[@]}"; do
+        printf '    legacy path needs consolidation: %s\n' "$path"
     done
 }
 
@@ -84,19 +113,45 @@ port_status() {
 app_port() {
     port_status "$2"
     case $? in
-        0) report WARN "$1 (:$2) is in use" "If not already running the app, inspect with ${port_command}$2. Stop a detached stack with make stop, or the Docker stack with make docker/stop." ;;
+        0) report WARN "$1 (:$2) is in use" "Inspect project processes with make processes. Stop them with make processes/stop, a detached stack with make stop, or the Docker stack with make docker/stop." ;;
         1) report OK "$1 (:$2) is free" ;;
         2) report SKIP "$1 (:$2): no listener tool" "Run $install lsof to check ports." ;;
     esac
 }
 
 sidecar_port() {
+    sidecar_port_passed=false
     port_status "$2"
     case $? in
-        0) report OK "$1: listener on :$2" ;;
+        0)
+            sidecar_port_passed=true
+            report OK "$1: listener on :$2"
+            ;;
         1) report WARN "$1: not listening on :$2" "If needed, run make $3$python_arg." ;;
         2) report SKIP "$1 (:$2): no listener tool" "Run $install lsof to check ports." ;;
     esac
+}
+
+env_file_value() {
+    local name=$1 line value=
+    if [[ -n ${!name:-} ]]; then
+        printf '%s' "${!name}"
+        return
+    fi
+    [[ -r .env ]] || return 0
+    while IFS= read -r line; do
+        if [[ $line =~ ^[[:space:]]*(export[[:space:]]+)?${name}[[:space:]]*= ]]; then
+            value=${line#*=}
+            value=${value%%#*}
+            value=${value%"${value##*[![:space:]]}"}
+            value=${value#"${value%%[![:space:]]*}"}
+            value=${value%\"}
+            value=${value#\"}
+            value=${value%\'}
+            value=${value#\'}
+        fi
+    done < .env
+    printf '%s' "$value"
 }
 
 openrouter_key_present() {
@@ -119,30 +174,35 @@ else
     install='sudo apt install'
     docker_start='Start Docker (Docker Engine: sudo systemctl start docker).'
 fi
-port_command="lsof -nP -iTCP:"
-if command -v ss >/dev/null 2>&1; then port_command="ss -ltn sport = :"; fi
-
 printf 'Core prerequisites (both launch modes)\n'
 printf 'Docker Compose runs MongoDB for both modes; Git LFS supplies the word dictionaries.\n'
 check FAIL 'Git' "Run $install git." git --version
+git_ok=$last_check_passed
 check FAIL 'Git LFS' "Run $install git-lfs, then git lfs install." git lfs version
+git_lfs_ok=$last_check_passed
 check FAIL 'Git LFS dictionaries' 'Run git lfs install && git lfs pull.' archives_ready
+dictionaries_ok=$last_check_passed
 
 compose_ready=false
+docker_action=
 if ! command -v docker >/dev/null 2>&1; then
-    report FAIL 'Docker CLI is missing' 'Install Docker Engine or Docker Desktop and start it.'
+    docker_action='Install Docker Engine or Docker Desktop and start it.'
+    report FAIL 'Docker CLI is missing' "$docker_action"
 elif ! compose_version=$(docker compose version --short 2>/dev/null) ||
     [[ ! $compose_version =~ ^v?([0-9]+)\.([0-9]+) ]] ||
     (( BASH_REMATCH[1] < 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] < 24) )); then
-    report FAIL 'Docker Compose 2.24+ is required' 'Update the Docker Compose plugin or Docker Desktop, then run docker compose version.'
+    docker_action='Update the Docker Compose plugin or Docker Desktop, then run docker compose version.'
+    report FAIL 'Docker Compose 2.24+ is required' "$docker_action"
 elif ! docker info >/dev/null 2>&1; then
-    report FAIL 'Docker daemon is not reachable' "$docker_start"
+    docker_action=$docker_start
+    report FAIL 'Docker daemon is not reachable' "$docker_action"
 else
     report OK "Docker and Compose ($compose_version)"
     if mongo_id=$(docker compose ps -q mongodb 2>/dev/null); then
         compose_ready=true
     else
-        report FAIL 'Compose project status unavailable' 'Run docker compose ps mongodb to see the error.'
+        docker_action='Run docker compose ps mongodb to see the Compose project error.'
+        report FAIL 'Compose project status unavailable' "$docker_action"
     fi
 fi
 core_failures=$failures
@@ -152,12 +212,24 @@ printf 'Runs the bundled UI, API, and MongoDB. Python, Node.js, and FFmpeg are b
 
 printf '\nLocal dev mode (make dev)\n'
 printf 'Runs the API and Vite on your host for hot reload, with MongoDB in Docker.\n'
-check FAIL 'Python 3.13 (API)' 'Install Python 3.13 (macOS: brew install python@3.13) or run make doctor PYTHON=/path/to/python3.13.' make_check _check-python
+check FAIL 'Python 3.13 (API)' 'Install Python 3.13 (macOS: brew install python@3.13) or run make doctor PYTHON=/path/to/python3.13. Not needed while the server venv is already current.' python_or_current_venv_ready
+python_ok=$last_check_passed
 check FAIL 'Node.js 24+ and npm (Vite)' 'Run nvm install 24 (or brew install node@24 and add it to PATH).' make_check _check-node
+node_ok=$last_check_passed
 check FAIL 'FFmpeg (media processing)' "Run $install ffmpeg." make_check _check-tools
-check FAIL 'Shared data directories and server links' "Run make setup$python_arg. If it reports conflicting media directories, follow its instructions." data_ready
+ffmpeg_ok=$last_check_passed
+if data_ready; then
+    data_ok=true
+    report OK 'Canonical shared data paths'
+else
+    data_ok=false
+    report FAIL 'Canonical shared data paths' "Run make setup$python_arg. It creates missing root data paths and consolidates legacy server/input, server/output, and server/dictionaries data without overwriting conflicts."
+    print_data_details
+fi
 check FAIL 'Server venv is current with requirements.txt' "Run make server/setup$python_arg." make_check _server/ready
+server_deps_ok=$last_check_passed
 check FAIL 'Client dependencies are current with the lockfile' 'Run make client/setup.' make_check _client/ready
+client_deps_ok=$last_check_passed
 if ! "$compose_ready"; then
     report SKIP 'MongoDB: Compose is not ready' 'Fix Docker or Compose above.'
 elif [[ -z $mongo_id ]]; then
@@ -174,22 +246,31 @@ printf '\nLLM chat (optional)\n'
 printf 'Word frequency only: LLM_PROVIDER=none is the default when no provider is configured.\n'
 printf 'To enable chat, set LLM_PROVIDER in .env or pass it to make dev or make docker/run.\n'
 if openrouter_key_present; then
+    openrouter_key_ok=true
     report OK 'OpenRouter (LLM_PROVIDER=openrouter): API key is set' 'Set OPENROUTER_MODEL to an available model for hosted chat.'
 else
+    openrouter_key_ok=false
     report WARN 'OpenRouter (LLM_PROVIDER=openrouter): API key is not set' 'Put OPENROUTER_API_KEY in .env and set OPENROUTER_MODEL to an available model for hosted chat.'
 fi
 printf 'Ollama (LLM_PROVIDER=ollama): start Ollama locally and run ollama pull qwen3:8b, or set OLLAMA_MODEL to a model you have.\n'
 port_status 11434
-case $? in
+ollama_port_status=$?
+case $ollama_port_status in
     0) report OK 'Ollama: listener on the default port :11434' 'Check that the model you want is installed with ollama list.' ;;
     1) report WARN 'Ollama: no listener on the default port :11434' 'Start the local Ollama app or run ollama serve; for a different server, see README.' ;;
     2) report SKIP 'Ollama: no listener tool' "Run $install lsof to check ports." ;;
 esac
 printf 'MLX (LLM_PROVIDER=mlx): run make sidecar/setup%s and make sidecar/run%s on Apple Silicon macOS.\n' "$python_arg" "$python_arg"
+mlx_platform_ok=false
+mlx_venv_ok=false
+mlx_chat_listening=false
 if [[ $platform == Darwin && $arch == arm64 ]]; then
+    mlx_platform_ok=true
     report OK 'Apple Silicon macOS (arm64 shell)'
     check WARN 'MLX venv is current with requirements-mlx.txt' "Run make sidecar/setup$python_arg." make_check _sidecar/ready
+    mlx_venv_ok=$last_check_passed
     sidecar_port 'MLX chat' 8080 sidecar/run
+    mlx_chat_listening=$sidecar_port_passed
 elif [[ $platform == Darwin && $(sysctl -n hw.optional.arm64 2>/dev/null) == 1 ]]; then
     report WARN 'Apple Silicon detected; shell is not arm64' "Run arch -arm64 zsh, then make doctor$python_arg."
 else
@@ -199,8 +280,10 @@ fi
 printf '\nTTS voice cloning (optional)\n'
 printf 'Requires an app launch with any provider other than none and the MLX audio sidecar on Apple Silicon macOS.\n'
 printf 'Run make sidecar/setup%s for the shared MLX venv, then make tts-sidecar/run%s on :8081.\n' "$python_arg" "$python_arg"
+mlx_audio_listening=false
 if [[ $platform == Darwin && $arch == arm64 ]]; then
     sidecar_port 'MLX audio' 8081 tts-sidecar/run
+    mlx_audio_listening=$sidecar_port_passed
 else
     report SKIP 'Apple Silicon MLX audio is not available in this shell'
 fi
@@ -223,7 +306,139 @@ elif [[ ${DIRENV_DIR:-} != "-$PWD" ]]; then
 else
     report OK 'direnv hook and .envrc'
 fi
-check WARN '.env is present (optional)' 'Run cp -n .env.example .env if you need overrides; otherwise use the defaults.' test -f .env
+if [[ -f .env ]]; then
+    report OK '.env is present for persistent overrides (optional)'
+else
+    report WARN '.env is not present (optional)' 'Run cp -n .env.example .env if you need overrides; otherwise use the defaults.'
+fi
+
+configured_provider=$(env_file_value LLM_PROVIDER)
+
+printf '\nSetup actions\n'
+printf '\nMinimal run setup\n'
+printf 'The dependency actions below are for local `make dev`; Docker mode needs only the core prerequisites and conflict-free canonical data paths.\n'
+if (( core_failures == 0 )) &&
+    [[ $python_ok == true && $node_ok == true && $ffmpeg_ok == true &&
+       $data_ok == true && $server_deps_ok == true && $client_deps_ok == true ]]; then
+    printf 'No missing minimal setup actions. Run `make dev%s` for local development or `make docker/run` for Docker.\n' "$python_arg"
+else
+    if [[ $git_ok != true ]]; then
+        printf '  Missing: Git.\n'
+        printf '    Fix: run `%s git`.\n' "$install"
+    fi
+    if [[ $git_lfs_ok != true ]]; then
+        printf '  Missing: Git LFS.\n'
+        printf '    Fix: run `%s git-lfs`, then `git lfs install`.\n' "$install"
+    fi
+    if [[ $dictionaries_ok != true ]]; then
+        printf '  Missing: dictionary archives are absent or still Git LFS pointers.\n'
+        printf '    Fix: from the checkout, run `git lfs install && git lfs pull`.\n'
+    fi
+    if [[ -n $docker_action ]]; then
+        printf '  Missing: Docker Compose cannot run MongoDB or the Docker app.\n'
+        printf '    Fix: %s\n' "$docker_action"
+    fi
+    if [[ $python_ok != true ]]; then
+        printf '  Missing: Python 3.13 for the local API.\n'
+        printf '    Fix: install Python 3.13 (macOS: `brew install python@3.13`).\n'
+        printf '    PYTHON is a Make variable. If python3.13 is not on PATH, put it on the Make command line:\n'
+        printf '      make setup PYTHON=/path/to/python3.13\n'
+        printf '    You may also export PYTHON in your shell. `.env` supplies it only when you use direnv.\n'
+    fi
+    if [[ $node_ok != true ]]; then
+        printf '  Missing: Node.js 24+ and npm for the Vite UI.\n'
+        printf '    Fix: run `nvm install 24` (or install node@24 with Homebrew and add it to PATH).\n'
+    fi
+    if [[ $ffmpeg_ok != true ]]; then
+        printf '  Missing: FFmpeg for media processing.\n'
+        printf '    Fix: run `%s ffmpeg`.\n' "$install"
+    fi
+    if [[ $data_ok != true ]]; then
+        printf '  Missing: canonical shared data setup is incomplete.\n'
+        printf '    Fix: run `make setup%s`.\n' "$python_arg"
+        printf '    It creates input/, output/, data/voices/ and .ignorelist.json, then consolidates legacy server/input, server/output, and server/dictionaries data without overwriting conflicts.\n'
+        printf '    If it reports a conflict, move the files you want to keep into the canonical root path, remove the empty legacy copy, and rerun `make setup%s`.\n' "$python_arg"
+    fi
+    if [[ $server_deps_ok != true || $client_deps_ok != true ]]; then
+        printf '  Missing: server and/or client dependencies.\n'
+        printf '    Fix: run `make setup%s` after the host tools above are available.\n' "$python_arg"
+    fi
+    printf '  Ordered fix:\n'
+    printf '    1. Complete the missing host tool actions above.\n'
+    printf '    2. Run `make setup%s` to prepare canonical data paths and local dependencies.\n' "$python_arg"
+    printf '    3. Rerun `make doctor%s`.\n' "$python_arg"
+    printf '    4. Launch with `make dev%s` or `make docker/run`.\n' "$python_arg"
+fi
+
+printf '\nFeature setup\n'
+printf 'Environment variables below go in the gitignored `.env` file at the checkout root unless a step says otherwise.\n'
+
+printf '\nOpenRouter chat\n'
+if [[ $openrouter_key_ok == true ]]; then
+    printf '  Detected: OPENROUTER_API_KEY is set. The key value is not shown.\n'
+else
+    printf '  Missing now: OPENROUTER_API_KEY.\n'
+fi
+printf '  To enable:\n'
+printf '    1. Add or update these lines in `.env`:\n'
+printf '       LLM_PROVIDER=openrouter\n'
+printf '       OPENROUTER_API_KEY=<your OpenRouter key>\n'
+printf '       OPENROUTER_MODEL=<an available model>\n'
+printf '    2. Set OPENROUTER_BASE_URL in `.env` only to override https://openrouter.ai/api/v1.\n'
+printf '    3. Restart with `make dev` or `make docker/run`.\n'
+
+printf '\nOllama chat\n'
+case $ollama_port_status in
+    0) printf '  Detected: Ollama is listening on :11434.\n' ;;
+    1) printf '  Missing now: Ollama is not listening on :11434.\n' ;;
+    2) printf '  Missing now: no tool is available to check whether Ollama is listening.\n' ;;
+esac
+printf '  To enable:\n'
+printf '    1. Start the Ollama app or run `ollama serve`.\n'
+printf '    2. Run `ollama pull qwen3:8b`, or pull another model you want.\n'
+printf '    3. Add or update these lines in `.env`:\n'
+printf '       LLM_PROVIDER=ollama\n'
+printf '       OLLAMA_MODEL=qwen3:8b\n'
+printf '    4. Set OLLAMA_SERVER_URL in `.env` only if local Ollama is not at http://localhost:11434/v1; use DOCKER_OLLAMA_SERVER_URL for Docker.\n'
+printf '    5. Restart with `make dev` or `make docker/run`.\n'
+
+printf '\nMLX chat\n'
+if [[ $mlx_platform_ok != true ]]; then
+    printf '  Missing now: an arm64 Apple Silicon shell.\n'
+elif [[ $mlx_venv_ok != true ]]; then
+    printf '  Missing now: the MLX virtual environment is absent or stale.\n'
+elif [[ $mlx_chat_listening != true ]]; then
+    printf '  Missing now: the MLX chat sidecar is not listening on :8080.\n'
+else
+    printf '  Detected: the MLX chat sidecar is listening on :8080.\n'
+fi
+printf '  To enable on Apple Silicon macOS:\n'
+printf '    1. Run `make sidecar/setup%s` if the MLX environment is absent or stale.\n' "$python_arg"
+printf '    2. Run `make sidecar/run%s` and keep that terminal open.\n' "$python_arg"
+printf '    3. Add or update these lines in `.env`:\n'
+printf '       LLM_PROVIDER=mlx\n'
+printf '       LLM_MODEL_NAME=mlx-community/Qwen3.5-9B-MLX-4bit\n'
+printf '    4. Change LLM_MODEL_NAME in `.env` if you want another MLX model.\n'
+printf '    5. Set LLM_SERVER_URL in `.env` only for a nondefault local sidecar; use DOCKER_LLM_SERVER_URL for Docker.\n'
+printf '    6. Restart the app with `make dev%s` or `make docker/run`.\n' "$python_arg"
+
+printf '\nTTS voice cloning\n'
+if [[ $mlx_audio_listening != true ]]; then
+    printf '  Missing now: the MLX audio sidecar is not listening on :8081.\n'
+else
+    printf '  Detected: the MLX audio sidecar is listening on :8081.\n'
+fi
+if [[ -z $configured_provider || $configured_provider == none ]]; then
+    printf '  Missing now: LLM_PROVIDER is unset or `none`, so the TTS and Chat APIs are disabled.\n'
+fi
+printf '  To enable:\n'
+printf '    1. Choose any chat provider other than `none` and set it in `.env`, for example `LLM_PROVIDER=openrouter` or `LLM_PROVIDER=mlx`.\n'
+printf '    2. Run `make sidecar/setup%s` if the shared MLX environment is absent or stale.\n' "$python_arg"
+printf '    3. Run `make tts-sidecar/run%s` and keep that terminal open.\n' "$python_arg"
+printf '    4. Set TTS_SERVER_URL in `.env` only for a nondefault local sidecar; use DOCKER_TTS_SERVER_URL for Docker.\n'
+printf '    5. Set TTS_VOICES_DIR in `.env` only if voice profiles live somewhere other than data/voices/.\n'
+printf '    6. If you have legacy voices, run `make voices/import%s`.\n' "$python_arg"
+printf '    7. Restart the app with `make dev%s` or `make docker/run`.\n' "$python_arg"
 
 printf '\nSummary (%d required failures, %d advisories)\n' "$failures" "$warnings"
 if (( core_failures )); then

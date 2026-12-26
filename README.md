@@ -53,18 +53,21 @@ make dev
 
 If the dictionaries weren't downloaded at clone time, run `git lfs pull`.
 Set `PYTHON=/path/to/python3.13` if `python3.13` isn't on your PATH.
-Run `make doctor` for a read-only report with separate next steps for
-Docker and local development, plus setup for optional chat and
-text-to-speech. Follow the `[✗]` or `[FAIL]` steps for your chosen mode.
-Missing local tools or dependencies make the command exit nonzero, but
-don't block Docker if its prerequisites are ready. `[!]` or `[WARN]`
-flags advisory items such as a stopped MongoDB or missing optional
-configuration. Port checks report listeners, not app health.
+Run `make doctor` for a read-only setup report. Its **Setup actions** section
+separates what is missing for a minimal run from what is missing for each
+optional feature, with the exact Make commands and `.env` variables to use.
+Follow the `[✗]` or `[FAIL]` steps for your chosen mode. Missing local tools
+or dependencies make the command exit nonzero, but don't block Docker if its
+prerequisites are ready. `[!]` or `[WARN]` flags advisory items such as a
+stopped MongoDB or missing optional configuration. Port checks report
+listeners, not app health.
 
 Open **http://localhost:5173** (API docs: http://localhost:8000/docs).
 Ctrl-C stops the foreground web processes. For a detached stack, use
 `make run` and `make stop`; logs are in `logs/`. `make stop` also stops
-MongoDB.
+MongoDB. Use `make processes` to list running app, sidecar, and Compose
+processes for this project, including processes started from another
+checkout or worktree. Use `make processes/stop` to stop them all.
 The first API start extracts UniDic and can take longer.
 
 **On an M1 or newer Mac?** Follow the [Apple Silicon MLX setup](#apple-silicon-mlx-setup)
@@ -107,17 +110,21 @@ the app image.
   credentials, set both `MONGO_USER` and `MONGO_PASSWORD` before creating
   its data volume; changing those settings doesn't update an existing user.
   Don't expose this development stack directly to the internet.
-- `input/`, `output/`, `dictionaries/`, and `.ignorelist.json` are shared
-  between local runs and Compose. Use `make docker/run` to prepare the
-  bind mounts and set the container user to match your host user. If
-  rootless Docker maps your user to container root, use
-  `APP_USER=0:0 make docker/run` if permissions require it.
-  If an older Docker run left root-owned files, restore their ownership
+- `input/`, `output/`, `dictionaries/`, and `.ignorelist.json` are the
+  canonical paths shared by local runs and Compose. Mining results live in
+  `output/mine/<source>/`; generated TTS MP3s live in `output/tts/`. The app
+  no longer reads or writes `server/input/`, `server/output/`, or
+  `server/dictionaries/`.
+- Use `make docker/run` to prepare the bind mounts and set the container
+  user to match your host user. If rootless Docker maps your user to
+  container root, use `APP_USER=0:0 make docker/run` if permissions require
+  it. If an older Docker run left root-owned files, restore their ownership
   before switching to local development.
-- For older local checkouts, setup links an empty root `input/` to a
-  populated `server/input/` rather than moving media. If both contain media,
-  consolidate it in the root `input/`, remove the now-empty legacy
-  directory, and rerun `make setup`.
+- For older local checkouts, `make setup` merges `server/input/` into the
+  root `input/`, `server/output/` into `output/mine/` or `output/tts/`, and
+  `server/dictionaries/` into the root `dictionaries/`; it then removes the
+  legacy paths when they are empty. It never overwrites a conflicting file;
+  resolve reported conflicts and rerun `make setup`.
 
 ## Use the features
 
@@ -130,8 +137,9 @@ the app image.
    with no matching media in the directory is not discovered.
 2. Restart the API so it discovers the new sources. Open **Mine** (`/mine`),
    click **Start**, select the inputs, set the frequency and word filters, and
-   click **Process**. Find frequency JSON in `output/<source>/<source>_sub.json`
-   and extracted audio for video occurrences alongside it.
+   click **Process**. Find frequency JSON in
+   `output/mine/<source>/<source>_sub.json` and extracted audio for video
+   occurrences alongside it.
 3. To watch with restyled subtitles, choose a video source and click
    **Play Video** instead. If extracted audio needs alignment, add a file
    such as `episode.offset` in that source directory, with a timestamp such
@@ -273,7 +281,7 @@ download on first use. Open **TTS** (`/tts`) and choose a mode:
   Use recordings you have permission to clone. Select the profile, mood and
   language, enter new text and an output filename, then click **Clone Voice**.
 
-Play the result in the TTS tab or find the MP3 in `output/`.
+Play the result in the TTS tab or find the MP3 in `output/tts/`.
 
 #### Voice storage
 

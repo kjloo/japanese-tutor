@@ -118,9 +118,49 @@ def test_doctor_status_and_exit(
         "LLM chat (optional)",
         "TTS voice cloning (optional)",
         "Developer conveniences (optional)",
+        "Setup actions",
+        "Minimal run setup",
+        "Feature setup",
         "Summary",
     ):
         assert section in result.stdout
+    minimal_setup = result.stdout[
+        result.stdout.index("Minimal run setup") : result.stdout.index("Feature setup")
+    ]
+    if ready and core_ready:
+        assert "No missing minimal setup actions" in minimal_setup
+    else:
+        assert "make setup" in minimal_setup or "make docker/run" in minimal_setup
+    if not ready and not override_python:
+        assert "PYTHON is a Make variable" in minimal_setup
+        for missing_path in ("input/", "output/", "data/voices/", ".ignorelist.json"):
+            assert f"missing canonical path: {missing_path}" in result.stdout
+    feature_setup = result.stdout[result.stdout.index("Feature setup") :]
+    openrouter = feature_setup[
+        feature_setup.index("OpenRouter chat") : feature_setup.index("Ollama chat")
+    ]
+    assert "OPENROUTER_API_KEY" in openrouter
+    assert "OPENROUTER_MODEL" in openrouter
+    assert "OPENROUTER_BASE_URL" in openrouter
+    assert "LLM_PROVIDER=openrouter" in openrouter
+    assert ".env" in openrouter
+    ollama = feature_setup[
+        feature_setup.index("Ollama chat") : feature_setup.index("MLX chat")
+    ]
+    assert "OLLAMA_MODEL" in ollama
+    assert "LLM_PROVIDER=ollama" in ollama
+    assert ".env" in ollama
+    mlx = feature_setup[
+        feature_setup.index("MLX chat") : feature_setup.index("TTS voice cloning")
+    ]
+    assert "LLM_PROVIDER=mlx" in mlx
+    assert "LLM_MODEL_NAME" in mlx
+    assert ".env" in mlx
+    assert "make sidecar/run" in mlx
+    tts = feature_setup[feature_setup.index("TTS voice cloning") :]
+    assert "make tts-sidecar/run" in tts
+    assert "LLM_PROVIDER" in tts
+    assert ".env" in tts
     assert "LLM_PROVIDER=none" in result.stdout
     assert "ollama pull qwen3:8b" in result.stdout
     assert "Python, Node.js, and FFmpeg are bundled" in result.stdout
