@@ -24,7 +24,7 @@ platform prerequisites and Git LFS setup.
 direnv allow          # optionally load .env and activate Make's venv; never installs dependencies
 make doctor           # report local and Docker readiness and optional feature setup
 make voices/import    # copy legacy my_dataset/train.jsonl voices into data/voices (rerunnable; never modifies my_dataset/)
-make hooks/install    # optionally install the pre-commit hook after setup
+make hooks/install    # install the Git hook after setup and installing pre-commit
 ```
 
 `make help` lists developer commands only. Targets prefixed with `_` are
@@ -133,11 +133,13 @@ but recoverable conditions, and `error` for failed operations.
   rules: `.claude/skills/node-client-helper/SKILL.md`.
 - **Development requires that both server and client tests pass before
   committing.**
-- The test targets do not run lint or formatting. PR CI runs
-  `make server/lint` and `make client/lint` in separate jobs.
-  Run `make server/format` and `make client/format` separately, or use
-  `make quality` to run the lint and format hooks for all matching files.
-  `make hooks/install` enables those hooks for matching staged files.
+- The test targets do not run lint or formatting. Install the Git hook
+  with `make hooks/install` to lint and format matching staged files.
+  The hooks apply fixes where possible and block the commit if they
+  change files or report errors. Review and re-stage fixes before retrying.
+- PR CI runs the same pre-commit lint and format hooks on all matching
+  tracked files, separately from the test jobs. Run `make quality`
+  locally for the same checks.
 
 ## Workflow Constraints
 - **Do not auto-commit or auto-push changes** unless explicitly
