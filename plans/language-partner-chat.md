@@ -1,4 +1,11 @@
-# LANG_PARTNER_SPEC.md
+# Plan: Japanese language partner chat
+
+- **Status:** proposed
+- **Created:** 2026-05-04
+- **PR:** https://github.com/kjloo/japanese-tutor/pull/30
+
+Nothing below is implemented. The paths and commands it names predate the
+current layout; follow `AGENTS.md` when picking this up.
 
 ## Project Overview
 A LLM-powered Japanese language learning companion that combines speech processing, interactive learning modes, and bilingual conversation. Builds upon existing `japanese-freq` architecture with new LLM integration.

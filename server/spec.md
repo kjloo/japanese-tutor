@@ -140,10 +140,32 @@ Generates text from the configured LLM provider (MLX sidecar, Ollama, or OpenRou
 ### GET /api/llm/status
 - **Response**: `{"provider": string, "available": bool, "config": {"temperature": float, "max_tokens": int, "timeout": int}}`
 
+### POST /api/llm/describe
+Suggests a one-time Qwen3-TTS VoiceDesign description for the text to
+speak. The prompt uses three style references and asks for an original,
+English description in one or two sentences (aiming for 25–45 words).
+It asks for the native speaker's gender, age, pitch, timbre, pace, phrasing
+or articulation, and emotion, with an accent only when appropriate. Japanese
+is the default spoken language, with guidance on pitch accent, sentence
+endings, and register; callers can select another language.
+The service removes quoted input fragments, normalizes CJK punctuation,
+joins labeled fields into prose, and keeps at most two sentences. If no usable
+description remains, CJK characters persist, or the retained text exceeds 50
+words or repeats a reference sentence, it quotes the rejected reply in one
+correction attempt and returns an error if the retry fails.
+This uses the same LLM gateway and provider configuration as chat, including
+the MLX sidecar; new LLM providers are integrated there without changing this
+endpoint.
+No audio is generated.
+
+- **Body**: `{"text": string, "language"?: string}` (both must be non-blank if supplied; `text` is required)
+- **Response**: `{"description": string}`, `400` on invalid input, `500` on provider failure, empty output, or a rejected retry
+
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,
 default `http://localhost:8081/v1`, endpoint `POST /v1/audio/speech`).
-Saves the MP3 under `server/output/` and returns a playable URL.
+Saves the MP3 under `server/output/` (locally a link to the root `output/`)
+and returns a playable URL.
 
 - **Body**:
   - `text` (string, required), `lang` (string, required)
@@ -161,8 +183,12 @@ When `TTS_REFERENCE_ROOT` is set, clone requests use reference paths
 relative to the voices directory, rooted at that directory on the sidecar host.
 
 ### GET /api/speech/status
-- **Response**: `{"provider": string, "available": bool, "model": string}` —
-  health-checks the TTS sidecar.
+- **Response**: `{"provider": string, "available": bool, "config": {"clone_model": string, "design_model": string, "timeout": int}}`
+  — health-checks the TTS sidecar.
+
+The models default to the Qwen3-TTS Base (clone) and VoiceDesign (generate)
+checkpoints named in the project spec; override them with `TTS_CLONE_MODEL` /
+`TTS_DESIGN_MODEL` or YAML `tts.clone_model` / `tts.design_model`.
 
 ### Voice profiles (`/api/speech/profiles`)
 

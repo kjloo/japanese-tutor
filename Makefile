@@ -4,6 +4,11 @@ PYTHON ?= python3.13
 VENV := $(CURDIR)/.direnv/python-3.13
 MLX_VENV := $(CURDIR)/.direnv/mlx
 MLX_HOST ?= 127.0.0.1
+LLM_MODEL_NAME ?= $(or $(shell awk '/^[[:space:]]*(export[[:space:]]+)?LLM_MODEL_NAME[[:space:]]*=/ { \
+	sub(/^[^=]*=[[:space:]]*/, ""); \
+	sub(/[[:space:]]+\043.*$$/, ""); sub(/[[:space:]]+$$/, ""); \
+	sub(/^["\047]/, ""); sub(/["\047]$$/, ""); model = $$0 \
+	} END { print model }' $(wildcard .env) </dev/null),mlx-community/Qwen3.5-9B-MLX-4bit)
 APP_USER ?= $(shell id -u):$(shell id -g)
 export DOCKER_TTS_REFERENCE_ROOT ?= $(CURDIR)/data/voices
 UVICORN := "$(VENV)/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app $(if $(wildcard .env),--env-file ../.env)
@@ -32,7 +37,7 @@ help: ## 📖 Show commands plus the local/Docker quickstart
 	@echo "    Run make doctor for setup checks and the next step for each issue."
 	@echo ""
 	@echo "  Optional native Mac services (Apple Silicon): MLX sidecars only."
-	@echo "    Run make sidecar/run (chat) and optionally make tts-sidecar/run in separate terminals."
+	@echo "    Run make sidecar/setup once, then make sidecar/run (LLM) and make tts-sidecar/run (audio) in separate terminals."
 	@echo "    Start the app with make dev LLM_PROVIDER=mlx."
 	@echo ""
 	@echo "  Run in Docker (bundled UI + API):"
@@ -235,7 +240,7 @@ sidecar/setup: sidecar/check-platform check-python ## 🧠 Install optional MLX 
 	@touch "$(MLX_STAMP)"
 
 sidecar/run: sidecar/ensure ## 💬 Run the optional MLX chat sidecar on :8080 (foreground)
-	"$(MLX_VENV)/bin/mlx_lm.server" --model mlx-community/Qwen3.5-9B-MLX-4bit --host "$(MLX_HOST)"
+	"$(MLX_VENV)/bin/mlx_lm.server" --model '$(subst ','"'"',$(LLM_MODEL_NAME))' --host "$(MLX_HOST)"
 
 tts-sidecar/run: sidecar/ensure ## 🔊 Run the optional MLX speech sidecar on :8081 (foreground)
 	"$(MLX_VENV)/bin/mlx_audio.server" --host "$(MLX_HOST)" --port 8081
