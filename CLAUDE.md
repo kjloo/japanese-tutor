@@ -35,7 +35,7 @@ text-to-speech, built with:
 
 ## Integration Architecture
 - Shared dictionary storage in `dictionaries/`
-- Media handling via `input/` (SRT/MP4) and `output/` directories
+- Media handling via `server/input/` (SRT/MP4) and `server/output/` directories
 - Unified Makefile for cross-stack commands
 
 ## Key Configuration
@@ -43,4 +43,4 @@ text-to-speech, built with:
 - `.pre-commit-config.yaml` - Automated code quality hooks
 - `Makefile` - Centralized build/test/command interface
 - `data/voices/` - Gitignored TTS voice profiles and reference WAVs
-- `output/tts/` - Generated MP3s, served at `/api/speech/output/`
+- `server/output/tts/` - Generated MP3s, served at `/api/speech/output/`

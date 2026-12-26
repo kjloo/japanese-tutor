@@ -15,13 +15,11 @@ text-to-speech generation:
 ## Project Setup
 
 ### `make setup`
-Prepares canonical shared data directories and installs server
-(`.direnv/python-3.13` venv) and client (`node_modules`) dependencies as
-needed. It also migrates legacy `server/input/`, `server/output/`, and
-`server/dictionaries/` content into the checkout-root `input/`,
-`dictionaries/`, and split `output/mine/` / `output/tts/` paths without
-overwriting conflicts. See the README for platform prerequisites and Git LFS
-setup.
+Prepares canonical shared data directories (`server/input/`, `server/output/`,
+`data/voices/`) and installs server (`.direnv/python-3.13` venv) and client
+(`node_modules`) dependencies as needed. It only creates missing paths; it
+never moves or overwrites existing files. See the README for platform
+prerequisites and Git LFS setup.
 
 ### Manual dependencies
 ```bash

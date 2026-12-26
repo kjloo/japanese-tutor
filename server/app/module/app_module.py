@@ -21,7 +21,7 @@ from app.module.socket_module import socketio
 STATIC_DIR = Path("/app/static")
 INDEX_FILE = STATIC_DIR / "index.html"
 
-# Generated TTS audio (output/tts on the host, /server/output/tts in Docker)
+# Generated TTS audio (server/output/tts)
 OUTPUT_DIR = TTS_OUTPUT_DIR
 
 

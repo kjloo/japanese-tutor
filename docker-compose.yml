@@ -35,11 +35,11 @@ services:
       - host.docker.internal:host-gateway
     volumes:
       - <<: *local-data
-        source: ./output
-        target: /server/output
+        source: ./server/output
+        target: /server/server/output
       - <<: *local-data
-        source: ./input
-        target: /server/input
+        source: ./server/input
+        target: /server/server/input
       - <<: *local-data
         source: ./dictionaries
         target: /server/dictionaries

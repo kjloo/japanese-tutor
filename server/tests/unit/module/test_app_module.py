@@ -74,3 +74,21 @@ def test_none_mode_only_serves_mining(tmp_path, monkeypatch):
         assert client.post("/api/llm/generate", json={}).status_code == 404
         assert client.post("/api/llm/describe", json={}).status_code == 404
         assert client.post("/api/speech/generate", json={}).status_code == 404
+
+
+def test_speech_output_does_not_serve_mining_data(tmp_path, monkeypatch):
+    for name in ("tts/clip.mp3", "mine/show/show_sub.json", "mine/show/show_0.mp3"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(name.encode())
+    monkeypatch.setattr(app_module, "OUTPUT_DIR", tmp_path / "tts")
+    app = FastAPI()
+    app_module.register_all_blueprints(app)
+
+    with TestClient(app) as client:
+        assert client.get("/api/speech/output/clip.mp3").content == b"tts/clip.mp3"
+        for path in (
+            "mine/show/show_sub.json",
+            "%2E%2E/mine/show/show_sub.json",
+            "..%2Fmine%2Fshow%2Fshow_0.mp3",
+        ):
+            assert client.get(f"/api/speech/output/{path}").status_code == 404, path
