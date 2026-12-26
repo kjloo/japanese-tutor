@@ -64,11 +64,9 @@ def test_doctor_status_and_exit(
         for filename in ("unidic-3.10.zip", "jmdict_english.zip"):
             (tmp_path / "dictionaries" / filename).write_bytes(b"PK")
     if ready:
-        for directory in ("input", "output", "data/voices", "server"):
+        for directory in ("input", "server/output", "data/voices"):
             (tmp_path / directory).mkdir(parents=True)
         (tmp_path / ".ignorelist.json").write_text("[]")
-        for path in ("input", "output", "dictionaries", ".ignorelist.json"):
-            (tmp_path / "server" / path).symlink_to(f"../{path}")
         venv = tmp_path / ".direnv/python-3.13"
         modules = tmp_path / "client/node_modules"
         for directory, filenames in (
@@ -133,7 +131,12 @@ def test_doctor_status_and_exit(
         assert "make setup" in minimal_setup or "make docker/run" in minimal_setup
     if not ready and not override_python:
         assert "PYTHON is a Make variable" in minimal_setup
-        for missing_path in ("input/", "output/", "data/voices/", ".ignorelist.json"):
+        for missing_path in (
+            "input/",
+            "server/output/",
+            "data/voices/",
+            ".ignorelist.json",
+        ):
             assert f"missing canonical path: {missing_path}" in result.stdout
     feature_setup = result.stdout[result.stdout.index("Feature setup") :]
     openrouter = feature_setup[

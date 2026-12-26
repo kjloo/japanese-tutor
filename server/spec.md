@@ -71,8 +71,8 @@ Each word is represented internally by a `WordEntry` with its dictionary
 definition and one sentence reference per occurrence. Results are ordered by
 descending frequency and exported to JSON keyed by word, with
 `frequency`, `definition` (an object or `false`), and `sentences` fields.
-Each source writes `output/<source>/<source>_sub.json`
-(`/server/output/<source>/` in Docker); mined media cues can produce
+Each source writes `server/output/mine/<source>/<source>_sub.json`
+(`/server/server/output/mine/<source>/` in Docker); mined media cues can produce
 MP3s alongside it. If no selected names match discovered sources, the
 request still returns `started`, but no files or events are produced.
 
@@ -205,7 +205,7 @@ request is made.
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,
 default `http://localhost:8081/v1`, endpoint `POST /v1/audio/speech`).
-Saves the MP3 under the canonical checkout-root `output/` (`/server/output`
+Saves the MP3 under the canonical `server/output/tts/` (`/server/server/output/tts`
 in Docker) and returns a playable URL.
 
 - **Body**:
@@ -287,8 +287,7 @@ read-only in a one-off container.
   list, not a provider discovery call.
 
 ### GET /api/speech/output/{filename}
-Serves generated MP3s from the top level of the canonical `output/`.
-Subdirectories (mining results) and non-`.mp3` files return `404`.
+Static mount serving generated MP3s from the canonical `server/output/tts/`.
 
 ### GET /api/debug/serde
 Debug endpoint returning a serialized sample object.

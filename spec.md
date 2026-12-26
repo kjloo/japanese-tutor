@@ -42,7 +42,7 @@ settings in YAML are rejected at startup with their replacement nested paths.
   runs the API and bundled client in Docker.
   Compose publishes the app on `127.0.0.1:8000` by default and MongoDB
   8.0.8 on `127.0.0.1:27017` by default. MongoDB uses a named volume;
-  the app bind-mounts `input/`, `output/`, `dictionaries/`,
+  the app bind-mounts `input/`, `server/output/`, `dictionaries/`,
   `.ignorelist.json`, and `data/voices/`.
   Neither mode starts or waits for the optional sidecars.
   The browser uses the app origin for API and Socket.IO connections.
@@ -64,10 +64,11 @@ settings in YAML are rejected at startup with their replacement nested paths.
   venv when available, without provisioning tools or packages.
   `make help` lists developer-facing commands and omits internal targets
   (prefixed with `_`).
-- **Data paths**: `input/`, `output/`, `dictionaries/`, and
-  `.ignorelist.json` at the checkout root are canonical in both local and
-  Docker modes. Compose mounts them at `/server/`. `make setup` creates
-  missing data paths and never moves or overwrites existing files.
+- **Data paths**: `input/`, `server/output/`, `dictionaries/`, and
+  `.ignorelist.json` under the checkout root are canonical in both local and
+  Docker modes. Compose mounts them at the same relative paths under
+  `/server/`. `make setup` creates missing data paths and never moves or
+  overwrites existing files.
 - **Voice profiles**: each `VoiceProfile` has one or more `VoiceMood`s,
   and each mood has a required reference audio WAV and transcript.
   `data/voices/` at repo root (gitignored; `TTS_VOICES_DIR` or YAML
@@ -75,8 +76,8 @@ settings in YAML are rejected at startup with their replacement nested paths.
   mood's original and edited reference WAVs. In Docker, Make defaults
   `DOCKER_TTS_REFERENCE_ROOT` to the host checkout's `data/voices/` so the
   sidecar can open the reference WAVs. Generated TTS MP3s land in
-  `output/` and are served at `/api/speech/output/`. Mining outputs share
-  `output/`, in one directory per source, and are not served by that route.
+  `server/output/tts/` and are served at `/api/speech/output/`. Mining outputs
+  use separate source directories under `server/output/mine/`.
 
 ## Domains
 Paths are relative to `server/app/` and `client/src/`.

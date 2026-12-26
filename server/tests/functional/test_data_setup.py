@@ -34,7 +34,8 @@ def test_fresh_setup_creates_only_the_shared_data_paths(tmp_path):
     assert result.returncode == 0, result.stderr
     assert _snapshot(tmp_path) == {
         "input": None,
-        "output": None,
+        "server": None,
+        "server/output": None,
         "data": None,
         "data/voices": None,
         ".ignorelist.json": b"[]\n",
@@ -43,11 +44,12 @@ def test_fresh_setup_creates_only_the_shared_data_paths(tmp_path):
 
 def test_repeated_setup_leaves_existing_files_where_they_are(tmp_path):
     files = {
-        "output/mine/mine_sub.json": b"{}",
-        "output/mine/mine_0.mp3": b"clip",
-        "output/tts/tts_0.mp3": b"partial export without json",
-        "output/Design_01.mp3": b"speech",
-        "server/output/show/show_sub.json": b"old",
+        "server/output/mine/mine/mine_sub.json": b"{}",
+        "server/output/mine/tts/tts_0.mp3": b"partial export without json",
+        "server/output/tts/Design_01.mp3": b"speech",
+        "server/output/show/show_sub.json": b"old flat layout",
+        "output/mine/show/show_sub.json": b"old root layout",
+        "output/tts/Design_01.mp3": b"old speech",
         "server/.ignorelist.json": b'["old"]',
         "data/voices/voices.json": b"{}",
         ".ignorelist.json": b'["known"]',

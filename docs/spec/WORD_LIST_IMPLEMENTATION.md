@@ -409,7 +409,7 @@ MongoDB: word_list collection
   `VideoContent` converts SRT to WebVTT with FFmpeg during discovery.
 
 ### Output Files
-- **Location**: `output/<source>/<source>_sub.json`, with extracted media cue
+- **Location**: `server/output/mine/<source>/<source>_sub.json`, with extracted media cue
   MP3s alongside it
 - **Format**: JSON with word frequency data
 - **Contains**: `{word: {frequency, definition, sentences}}`

@@ -110,20 +110,19 @@ the app image.
   credentials, set both `MONGO_USER` and `MONGO_PASSWORD` before creating
   its data volume; changing those settings doesn't update an existing user.
   Don't expose this development stack directly to the internet.
-- `input/`, `output/`, `dictionaries/`, and `.ignorelist.json` are the
+- `input/`, `server/output/`, `dictionaries/`, and `.ignorelist.json` are the
   canonical paths shared by local runs and Compose. All generated files go
-  to `output/`: mining results in `output/<source>/` and TTS MP3s directly
-  in `output/`. The app
-  no longer reads or writes `server/input/`, `server/output/`, or
-  `server/dictionaries/`.
+  under `server/output/`: mining results in `server/output/mine/<source>/`
+  and TTS MP3s in `server/output/tts/`. The app doesn't use a root `output/`
+  directory.
 - Use `make docker/run` to prepare the bind mounts and set the container
   user to match your host user. If rootless Docker maps your user to
   container root, use `APP_USER=0:0 make docker/run` if permissions require
   it. If an older Docker run left root-owned files, restore their ownership
   before switching to local development.
 - `make setup` only creates missing paths. It does not migrate files from
-  older layouts (`server/input/`, `server/output/`, `server/dictionaries/`,
-  `output/mine/`, `output/tts/`); move anything you want to keep by hand.
+  older layouts (root `output/`, `server/input/`, `server/dictionaries/`);
+  move anything you want to keep by hand.
 
 ## Use the features
 
@@ -137,7 +136,7 @@ the app image.
 2. Restart the API so it discovers the new sources. Open **Mine** (`/mine`),
    click **Start**, select the inputs, set the frequency and word filters, and
    click **Process**. Find frequency JSON in
-   `output/<source>/<source>_sub.json` and extracted audio for video
+   `server/output/mine/<source>/<source>_sub.json` and extracted audio for video
    occurrences alongside it.
 3. To watch with restyled subtitles, choose a video source and click
    **Play Video** instead. If extracted audio needs alignment, add a file
@@ -280,7 +279,7 @@ download on first use. Open **TTS** (`/tts`) and choose a mode:
   Use recordings you have permission to clone. Select the profile, mood and
   language, enter new text and an output filename, then click **Clone Voice**.
 
-Play the result in the TTS tab or find the MP3 in `output/`.
+Play the result in the TTS tab or find the MP3 in `server/output/tts/`.
 
 #### Voice storage
 

@@ -58,7 +58,7 @@ data_missing=()
 data_ready() {
     local path
     data_missing=()
-    for path in input output data/voices; do
+    for path in input server/output data/voices; do
         [[ -d $path ]] || data_missing+=("$path/")
     done
     [[ -f .ignorelist.json ]] || data_missing+=(".ignorelist.json")
@@ -343,7 +343,7 @@ else
     if [[ $data_ok != true ]]; then
         printf '  Missing: canonical shared data setup is incomplete.\n'
         printf '    Fix: run `make setup%s`.\n' "$python_arg"
-        printf '    It creates input/, output/, data/voices/ and .ignorelist.json; it never moves or overwrites existing files.\n'
+        printf '    It creates input/, server/output/, data/voices/ and .ignorelist.json; it never moves or overwrites existing files.\n'
     fi
     if [[ $server_deps_ok != true || $client_deps_ok != true ]]; then
         printf '  Missing: server and/or client dependencies.\n'
