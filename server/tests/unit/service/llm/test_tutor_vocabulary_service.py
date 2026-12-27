@@ -29,6 +29,19 @@ def test_ignores_numerals_pronouns_and_grammatical_words():
     assert result.is_n_plus_one
 
 
+def test_common_n5_words_and_grammatical_expressions_do_not_spend_budget():
+    analysis = analyze_n_plus_one(
+        "おはようございます。ありがとうございます。行く。忘れるかもしれない。",
+        [],
+        [],
+        jlpt_level=JLPTLevel.N5,
+    )
+
+    assert {"行く", "忘れる"} <= set(analysis.level_familiar_used)
+    assert not {"ござる", "御座る", "しれる", "知れる"} & set(analysis.content_words)
+    assert analysis.unknown_words == []
+
+
 def test_target_and_learner_words_do_not_use_extra_vocabulary_budget():
     result = analyze_n_plus_one(
         "駅で財布の忘れ物を見つけたよ。",

@@ -30,24 +30,13 @@ def test_prompt_includes_level_register_and_mode(
     assert register_instruction in prompt
     assert mode_instruction in prompt
     assert "N+1" in prompt
-    assert "相手の立場になって話さない" in prompt
     assert "一、二文" in prompt
-    assert "英語やローマ字を混ぜず" in prompt
-    assert "最初の一言からその場のせりふだけを話す" in prompt
-    assert "練習の案内や目標、場面の説明はしない" in prompt
-    assert (
-        "学習者が変えたいと言わない限り、前のやり取りで決まった場所や状況を変えない"
-        in prompt
-    )
-    assert "まず自分の立場から具体的に答える" in prompt
-    assert "自分が相手のいる場所へ向かうときは「行く」" in prompt
-    assert "待つのは相手" in prompt
-    assert "このレベルまでのよく使う語彙と文法は知っているものとして使う" in prompt
-    assert "あまり使わない語は必要なときだけ、二語くらいまで" in prompt
+    assert "自然な日本語で" in prompt
+    assert "質問にはまず具体的に答える" in prompt
+    assert "時刻・場所・役割を保つ" in prompt
+    assert "難しい語は二語まで" in prompt
     if mode != TutorMode.EVERYDAY:
-        assert "無理に足したり繰り返したりしない" in prompt
-        assert "場所とそこで起きたことが伝わる" in prompt
-        assert "名乗っていない名前で呼ばない" in prompt
+        assert "ふつうの会話の中で自然に使い直す" in prompt
 
 
 @pytest.mark.parametrize(
@@ -65,10 +54,9 @@ def test_prompt_keeps_the_exact_target_in_context(mode, target, instruction):
     )
 
     assert f"今回の目標：「{target}」" in prompt
-    assert f"最初の返事で「{target}」を会話のせりふとして実際に使う" in prompt
+    assert "流れに沿って今回の答えに目標を使う" in prompt
     assert instruction in prompt
     assert "知っている語：見る、資料" in prompt
-    assert "リストにない語も、このレベルでよく使うなら使ってよい" in prompt
     assert "名詞＋「でもいいですか」" not in prompt
     assert "確認してもいいですか" not in prompt
 
@@ -78,8 +66,59 @@ def test_prompt_keeps_the_previous_target_when_one_is_not_supplied():
         JLPTLevel.N4, TutorRegister.CASUAL, TutorMode.VOCABULARY, None, []
     )
 
-    assert "すでに出てきた目標があれば同じものを使い続ける" in prompt
+    assert "既出の目標を使い続ける" in prompt
     assert "知っている語：" not in prompt
+
+
+def test_tutor_rules_leave_room_for_history():
+    prompt = service.build_system_prompt(
+        JLPTLevel.N5, TutorRegister.CASUAL, TutorMode.VOCABULARY, "約束", []
+    )
+
+    assert len(prompt) <= 400
+    assert "学習者の予定や行動を自分のこととして話さない" in prompt
+
+
+def test_prompt_constrains_opening_to_one_shared_situation():
+    settings = (JLPTLevel.N5, TutorRegister.CASUAL, TutorMode.VOCABULARY, "約束", [])
+    opening = service.build_system_prompt(*settings)
+    followup = service.build_system_prompt(*settings, opening=False)
+
+    assert "相手が示した場面で話し始める" in opening
+    assert "二人に関わる場面を一つ選ぶ" in opening
+    assert "相手が示した場面で話し始める" not in followup
+
+
+@pytest.mark.parametrize("register", list(TutorRegister))
+def test_prompt_keeps_a_friendly_exchange_moving_in_either_register(register):
+    prompt = service.build_system_prompt(
+        JLPTLevel.N5, register, TutorMode.EVERYDAY, None, [], opening=False
+    )
+
+    assert "親しみのある会話相手" in prompt
+    assert "解説せず" in prompt
+    assert "相手の話題に沿い" in prompt
+    assert "聞いていない話を既出にしない" in prompt
+    assert "質問ばかりせず" in prompt
+    assert "相づちだけなら今の話題で新しい提案を一つ" in prompt
+    assert "場面・口調・レベルに合う、よく使う表現だけ" in prompt
+    assert "無理に入れたり作ったりしない" in prompt
+
+
+@pytest.mark.parametrize("opening", [True, False])
+def test_prompt_prioritizes_clarification_over_target_reuse(opening):
+    prompt = service.build_system_prompt(
+        JLPTLevel.N5,
+        TutorRegister.CASUAL,
+        TutorMode.VOCABULARY,
+        "約束",
+        [],
+        opening=opening,
+    )
+
+    assert "意味が曖昧なら" in prompt
+    assert "分からない部分だけを短く聞き返す" in prompt
+    assert "聞き返すときは目標を使わなくてよい" in prompt
 
 
 def test_chat_preserves_thread_and_bounds_known_words(monkeypatch):
@@ -304,6 +343,9 @@ def test_chat_corrects_invalid_reply(
         {"role": "assistant", "content": "OnePlusで話そう。"},
         {"role": "user", "content": "うん。"},
     ]
+    if reason == "目標":
+        messages = messages[:1]
+    original_messages = messages.copy()
 
     def respond(history, max_tokens):
         calls.append(history)
@@ -318,7 +360,7 @@ def test_chat_corrects_invalid_reply(
     )
     assert len(calls) == 2
     assert calls[0][1:] == calls[1][1:] == messages
-    assert len(messages) == 3
+    assert messages == original_messages
     assert calls[1][0]["content"].startswith(calls[0][0]["content"])
     correction = calls[1][0]["content"][len(calls[0][0]["content"]) :]
     assert reason in correction
@@ -432,14 +474,14 @@ def test_chat_returns_best_usable_reply_when_corrections_fail(
     assert next(remaining, "exhausted") == "exhausted"
 
 
-def test_chat_requires_vocabulary_on_opening_and_after_a_turn_without_it(monkeypatch):
+def test_chat_encourages_vocabulary_after_a_reply_without_it(monkeypatch):
     replies = iter(
         [
             "駅にいるよ。",
             "駅で忘れ物を見つけたよ。",
             "八時なら駅に着くよ。",
-            "東口で待ってるね。",
-            "東口で忘れ物を渡すね。",
+            "うん、東口で会おうね。",
+            "うん、東口で忘れ物を渡すね。",
         ]
     )
     prompts = []
@@ -453,7 +495,7 @@ def test_chat_requires_vocabulary_on_opening_and_after_a_turn_without_it(monkeyp
     for learner, expected in [
         ("忘れ物の練習をしたいな。", "駅で忘れ物を見つけたよ。"),
         ("何時なら来られる？", "八時なら駅に着くよ。"),
-        ("じゃあ、東口で会おう。", "東口で忘れ物を渡すね。"),
+        ("じゃあ、東口で会おう。", "うん、東口で忘れ物を渡すね。"),
     ]:
         messages.append({"role": "user", "content": learner})
         reply = service.chat(
@@ -468,11 +510,38 @@ def test_chat_requires_vocabulary_on_opening_and_after_a_turn_without_it(monkeyp
         messages.append({"role": "assistant", "content": reply})
 
     assert len(prompts) == 5
-    assert "修正点" in prompts[1] and "修正点" in prompts[4]
-    assert "場所とそこで起きたことが伝わる" in prompts[0]
-    assert "場所とそこで起きたことが伝わる" not in prompts[2]
-    assert "次の返事では" not in prompts[2]
-    assert "次の返事では「忘れ物」" in prompts[3]
+    assert "修正点" in prompts[1]
+    assert "相手が示した場面で話し始める" in prompts[0]
+    assert "相手が示した場面で話し始める" not in prompts[2]
+    assert "今回の答えに目標を使う" not in prompts[2]
+    assert "今回の目標：「忘れ物」" in prompts[3]
+    assert "今回の答えに目標を使う" in prompts[3]
+    assert "相手の質問に答えること" in prompts[4]
+
+
+def test_missing_vocabulary_on_followup_does_not_block_an_usable_reply(monkeypatch):
+    reply = "何のお店か、もう一度教えてくれる？"
+    responses = iter([reply, None])
+    monkeypatch.setattr(
+        service.llm_gateway, "chat", lambda *args, **kwargs: next(responses)
+    )
+
+    assert (
+        service.chat(
+            [
+                {"role": "user", "content": "駅の近くに静かなお店はある？"},
+                {"role": "assistant", "content": "駅の裏に静かなお店があるよ。"},
+                {"role": "user", "content": "ラニスってある？"},
+            ],
+            JLPTLevel.N5,
+            TutorRegister.CASUAL,
+            TutorMode.VOCABULARY,
+            "喫茶店",
+            [],
+        )
+        == reply
+    )
+    assert next(responses, "exhausted") == "exhausted"
 
 
 @pytest.mark.parametrize(
@@ -535,6 +604,135 @@ def test_chat_regenerates_mirrored_questions(
     )
 
 
+@pytest.mark.parametrize("quoted", ["「相談」", "『相談』", '"相談"', "“相談”"])
+def test_chat_retries_quoted_vocabulary_even_when_target_is_optional(
+    monkeypatch, quoted
+):
+    messages = [
+        {"role": "user", "content": "今日はどうしたの？"},
+        {"role": "assistant", "content": "ちょっと相談があるんだ。"},
+        {"role": "user", "content": "何の話？"},
+    ]
+    prompts = []
+    answer = "仕事のことだよ。"
+
+    def respond(history, max_tokens):
+        prompts.append(history[0]["content"])
+        return f"{quoted}の話だよ。" if len(prompts) == 1 else answer
+
+    monkeypatch.setattr(service.llm_gateway, "chat", respond)
+    assert (
+        service.chat(
+            messages,
+            JLPTLevel.N4,
+            TutorRegister.CASUAL,
+            TutorMode.VOCABULARY,
+            "相談",
+            [],
+        )
+        == answer
+    )
+    assert len(prompts) == 2
+    assert "目標の語は「」で囲まず" in prompts[0]
+    assert "目標の語を「」で囲まず" in prompts[1]
+
+
+@pytest.mark.parametrize(
+    ("learner", "answer", "register"),
+    [
+        (
+            "東口で待ってるね。",
+            "友達も駅で待ってるよ。すぐ行くね。",
+            TutorRegister.CASUAL,
+        ),
+        (
+            "いつ会社に来ますか？",
+            "午後に着きます。田中さんも後から来ます。",
+            TutorRegister.PROFESSIONAL,
+        ),
+    ],
+)
+def test_chat_accepts_third_party_waiting_and_arrival(
+    monkeypatch, learner, answer, register
+):
+    calls = []
+
+    def respond(history, max_tokens):
+        calls.append(history)
+        return answer
+
+    monkeypatch.setattr(service.llm_gateway, "chat", respond)
+    assert (
+        service.chat(
+            [{"role": "user", "content": learner}],
+            JLPTLevel.N4,
+            register,
+            TutorMode.EVERYDAY,
+            known_words=[],
+        )
+        == answer
+    )
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("learner", "answer", "register"),
+    [
+        ("東口で待ってるね。", "東口で待っててね。すぐ行くよ。", TutorRegister.CASUAL),
+        (
+            "東口で待ってるね。",
+            "東口で待っていてね。すぐ行くよ。",
+            TutorRegister.CASUAL,
+        ),
+        (
+            "東口でお待ちしています。",
+            "そのままお待ちください。すぐ向かいます。",
+            TutorRegister.PROFESSIONAL,
+        ),
+    ],
+)
+def test_chat_accepts_asking_waiting_learner_to_keep_waiting(
+    monkeypatch, learner, answer, register
+):
+    calls = []
+
+    def respond(history, max_tokens):
+        calls.append(history)
+        return answer
+
+    monkeypatch.setattr(service.llm_gateway, "chat", respond)
+    assert (
+        service.chat(
+            [{"role": "user", "content": learner}],
+            JLPTLevel.N4,
+            register,
+            TutorMode.EVERYDAY,
+            known_words=[],
+        )
+        == answer
+    )
+    assert len(calls) == 1
+
+
+def test_chat_prefers_an_on_topic_answer_to_a_quoted_target(monkeypatch):
+    answer = "公園で少し休もうよ。"
+    replies = iter(["『遠足』っていう映画を見よう。", answer, "「遠足」はどう？"])
+    monkeypatch.setattr(
+        service.llm_gateway, "chat", lambda *args, **kwargs: next(replies)
+    )
+    assert (
+        service.chat(
+            [{"role": "user", "content": "公園で少し時間があるね。"}],
+            JLPTLevel.N4,
+            TutorRegister.CASUAL,
+            TutorMode.VOCABULARY,
+            "遠足",
+            [],
+        )
+        == answer
+    )
+
+
 @pytest.mark.parametrize(
     ("learner", "answer", "mode", "target", "register"),
     [
@@ -583,3 +781,230 @@ def test_chat_keeps_concrete_answers_with_related_followups(
         == answer
     )
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("previous", "repeated"),
+    [
+        ("駅前に本屋があるよ！", "駅前に本屋があるよ!"),
+        ("駅前に本屋があるよ。中は広いよ。", "いいね。駅前に本屋があるよ。"),
+    ],
+)
+def test_chat_retries_a_normalized_repeat_of_its_previous_sentence(
+    monkeypatch, previous, repeated
+):
+    answer = "その本屋なら駅からすぐだよ。"
+    replies = iter([repeated, answer])
+    prompts = []
+
+    def respond(history, max_tokens):
+        prompts.append(history[0]["content"])
+        return next(replies)
+
+    monkeypatch.setattr(service.llm_gateway, "chat", respond)
+    assert (
+        service.chat(
+            [
+                {"role": "user", "content": "本を買いたいな。"},
+                {"role": "assistant", "content": previous},
+                {"role": "user", "content": "うん。"},
+            ],
+            JLPTLevel.N4,
+            TutorRegister.CASUAL,
+            TutorMode.VOCABULARY,
+            "本屋",
+            [],
+        )
+        == answer
+    )
+    assert len(prompts) == 2
+    assert "前の自分の返事を繰り返さず、話題を少し前に進める" in prompts[1]
+
+
+@pytest.mark.parametrize(
+    ("register", "previous", "draft", "answer"),
+    [
+        (
+            TutorRegister.CASUAL,
+            "駅前の店はどう？",
+            "歩いて五分だよ。行ってみる？",
+            "歩いて五分だよ。",
+        ),
+        (
+            TutorRegister.PROFESSIONAL,
+            "駅前のお店はどうですか。",
+            "歩いて五分です。行ってみませんか。",
+            "歩いて五分です。",
+        ),
+        (
+            TutorRegister.CASUAL,
+            "この近くにもあるかな",
+            "そっちなら五分だよ。少し遠いかも？",
+            "そっちなら五分だよ。",
+        ),
+        (
+            TutorRegister.CASUAL,
+            "駅から近いか？",
+            "歩ける距離だよ。少し遠いかな？",
+            "歩ける距離だよ。",
+        ),
+    ],
+)
+def test_chat_coaches_against_consecutive_question_endings(
+    monkeypatch, register, previous, draft, answer
+):
+    replies = iter([draft, answer])
+    prompts = []
+
+    def respond(history, max_tokens):
+        prompts.append(history[0]["content"])
+        return next(replies)
+
+    monkeypatch.setattr(service.llm_gateway, "chat", respond)
+    assert (
+        service.chat(
+            [
+                {"role": "user", "content": "本を買えるところはある？"},
+                {"role": "assistant", "content": previous},
+                {"role": "user", "content": "駅から何分ぐらい？"},
+            ],
+            JLPTLevel.N4,
+            register,
+            TutorMode.EVERYDAY,
+            known_words=[],
+        )
+        == answer
+    )
+    assert len(prompts) == 2
+    assert "前の返事で質問したので" in prompts[0]
+    assert "修正点：質問で終わらず、感想や提案で会話をつなぐ" in prompts[1]
+
+
+def test_chat_allows_a_question_after_a_reply_ending_in_a_statement(monkeypatch):
+    reply = "その店なら駅の前だよ。先に本を買う？"
+    prompts = []
+
+    def respond(history, max_tokens):
+        prompts.append(history[0]["content"])
+        return reply
+
+    monkeypatch.setattr(service.llm_gateway, "chat", respond)
+    assert (
+        service.chat(
+            [
+                {"role": "user", "content": "本を買いたいな。"},
+                {
+                    "role": "assistant",
+                    "content": "どの店がいい？駅の前にもお店があるよ。",
+                },
+                {"role": "user", "content": "駅の近くがいいな。"},
+            ],
+            JLPTLevel.N4,
+            TutorRegister.CASUAL,
+            TutorMode.EVERYDAY,
+            known_words=[],
+        )
+        == reply
+    )
+    assert len(prompts) == 1
+    assert "前の返事で質問したので" not in prompts[0]
+
+
+def test_chat_prefers_moving_forward_to_repeating_the_target(monkeypatch):
+    repetition = "駅の近くにお店があるよ。本屋なんだ。"
+    suggestion = "駅の東口を出るとすぐだよ。"
+    replies = iter([repetition, suggestion, repetition])
+    monkeypatch.setattr(
+        service.llm_gateway, "chat", lambda *args, **kwargs: next(replies)
+    )
+    assert (
+        service.chat(
+            [
+                {"role": "user", "content": "本を買いたいな。"},
+                {"role": "assistant", "content": "駅の近くにお店があるよ。"},
+                {"role": "user", "content": "うん。"},
+            ],
+            JLPTLevel.N4,
+            TutorRegister.CASUAL,
+            TutorMode.VOCABULARY,
+            "本屋",
+            [],
+        )
+        == suggestion
+    )
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["どの色が似合うかな？", "どの色が似合う", "何色にするの", "青も似合うか"],
+)
+def test_chat_retries_opening_with_another_question_instead_of_an_answer(
+    monkeypatch, question
+):
+    answer = "青がいいと思うよ。"
+    replies = iter(["水色は好き？青もいいと思うよ。", answer])
+    prompts = []
+
+    def respond(history, max_tokens):
+        prompts.append(history[0]["content"])
+        return next(replies)
+
+    monkeypatch.setattr(service.llm_gateway, "chat", respond)
+    assert (
+        service.chat(
+            [{"role": "user", "content": question}],
+            JLPTLevel.N5,
+            TutorRegister.CASUAL,
+            TutorMode.EVERYDAY,
+            known_words=[],
+        )
+        == answer
+    )
+    assert len(prompts) == 2
+    assert "意味が明らかなら、一文目で質問に具体的に答える" in prompts[1]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "どこかに置いた",
+        "何を買うか決めた",
+        "どうしても行きたい",
+        "それは私の",
+        "そうか",
+    ],
+)
+def test_statement_is_not_mistaken_for_a_spoken_question(statement):
+    assert not service._looks_like_learner_question(statement)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "どこに置いた",
+        "いつ行く",
+        "どうしたらいい",
+        "これですか",
+        "行きますか",
+        "いつでしょうか",
+    ],
+)
+def test_spoken_question_markers_without_punctuation(question):
+    assert service._looks_like_learner_question(question)
+
+
+def test_chat_can_still_return_a_needed_clarification(monkeypatch):
+    clarification = "どの服のこと？"
+    monkeypatch.setattr(
+        service.llm_gateway, "chat", lambda *args, **kwargs: clarification
+    )
+    assert (
+        service.chat(
+            [{"role": "user", "content": "それには何色がいいかな？"}],
+            JLPTLevel.N5,
+            TutorRegister.CASUAL,
+            TutorMode.EVERYDAY,
+            known_words=[],
+        )
+        == clarification
+    )

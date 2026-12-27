@@ -7,7 +7,10 @@ from app.module.config.llm_config import LLMProviderType
 
 
 @patch("app.gateway.llm.llm_gateway.llm_provider")
-def test_chat_delegates_to_provider(mock_provider):
+def test_chat_delegates_to_provider(mock_provider, monkeypatch):
+    monkeypatch.setattr(
+        llm_gateway, "llm_config", MagicMock(provider=LLMProviderType.OLLAMA)
+    )
     messages = [{"role": "user", "content": "こんにちは"}]
     mock_provider.chat.return_value = "はじめまして"
 
@@ -18,6 +21,25 @@ def test_chat_delegates_to_provider(mock_provider):
 @patch("app.gateway.llm.llm_gateway.llm_provider", None)
 def test_chat_without_provider():
     assert llm_gateway.chat([{"role": "user", "content": "こんにちは"}], 100) is None
+
+
+@pytest.mark.parametrize(
+    ("provider", "temperature", "expected"),
+    [(LLMProviderType.MLX, 0.7, 0.3), (LLMProviderType.MLX, 0.1, 0.1)],
+)
+def test_mlx_tutor_respects_configured_temperature_below_cap(
+    monkeypatch, provider, temperature, expected
+):
+    mock_provider = MagicMock()
+    monkeypatch.setattr(llm_gateway, "llm_provider", mock_provider)
+    monkeypatch.setattr(
+        llm_gateway, "llm_config", MagicMock(provider=provider, temperature=temperature)
+    )
+    messages = [{"role": "user", "content": "こんにちは"}]
+
+    llm_gateway.chat(messages, 100)
+
+    mock_provider.chat.assert_called_once_with(messages, 100, temperature=expected)
 
 
 @patch("app.gateway.llm.llm_gateway.llm_provider")

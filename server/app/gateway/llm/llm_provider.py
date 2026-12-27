@@ -19,7 +19,13 @@ class LLMProvider(ABC):
         """
 
     @abstractmethod
-    def chat(self, messages: list[dict[str, str]], max_tokens: int) -> str | None:
+    def chat(
+        self,
+        messages: list[dict[str, str]],
+        max_tokens: int,
+        *,
+        temperature: float | None = None,
+    ) -> str | None:
         """Generate a reply to an ordered conversation."""
 
     @abstractmethod

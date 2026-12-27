@@ -1,5 +1,8 @@
+from app.module.config.llm_config import LLMProviderType
 from app.module.llm_module import llm_config, llm_provider
 from app.module.logging_module import logger
+
+_MLX_TUTOR_MAX_TEMPERATURE = 0.3
 
 
 def generate(prompt: str, system_prompt: str, max_tokens: int) -> str | None:
@@ -23,6 +26,12 @@ def generate(prompt: str, system_prompt: str, max_tokens: int) -> str | None:
 def chat(messages: list[dict[str, str]], max_tokens: int) -> str | None:
     if llm_provider is None:
         return None
+    if llm_config.provider is LLMProviderType.MLX:
+        return llm_provider.chat(
+            messages,
+            max_tokens,
+            temperature=min(llm_config.temperature, _MLX_TUTOR_MAX_TEMPERATURE),
+        )
     return llm_provider.chat(messages, max_tokens)
 
 
