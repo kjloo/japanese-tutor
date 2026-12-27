@@ -25,6 +25,17 @@ unknown providers and validates the selected provider's settings. The three
 chat providers use the same OpenAI-compatible client. Legacy flat provider
 settings in YAML are rejected at startup with their replacement nested paths.
 
+### Chat and Tutor
+
+Chat pairs a spoken or typed Japanese Conversation Partner with a separate,
+collapsible, text-only Tutor panel beside the conversation on desktop.
+Learners can study any Partner reply while continuing to chat. Tutor quotes
+the selected reply at the top, then shows Context, Sentence Breakdown,
+Grammar, and Words, Slang & Expressions where available. Individual
+sentences, grammar notes, and expressions appear in distinct boxed cards.
+Audio playback and download belong to the conversation, not the lesson.
+See the [client feature spec](client/spec.md#components) for interaction details.
+
 ## Architecture
 - **Server** (`server/`): Python 3.13, FastAPI + python-socketio on `:8000`.
   Controllers (`app/controller/`) → forms (`app/form/`) → services
@@ -99,7 +110,7 @@ Paths are relative to `server/app/` and `client/src/`.
 | Video playback | `controller/video_controller.py`, `service/video_service.py` | `components/VideoPlayer/` | Media and subtitles in `server/input/` |
 | Known words (ignore list) | `controller/word_controller.py`, `service/word_service.py`, `repository/word/` | Word Check only | MongoDB; AnkiConnect for sync |
 | Anki | `controller/anki_controller.py`, `service/anki/`, `gateway/anki/`, `repository/anki/` | `components/AnkiCard/` | AnkiConnect; MongoDB for card configs |
-| LLM chat and voice descriptions | `controller/llm_controller.py`, `service/llm/`, `gateway/llm/` | `components/Chat/`, `components/TTS/` | The selected LLM provider |
+| Conversation Partner chat, Tutor lessons, and voice descriptions | `controller/llm_controller.py`, `service/llm/`, `gateway/llm/` | `components/Chat/`, `components/TTS/` | The selected LLM provider |
 | Speech recognition | `controller/transcription_controller.py`, `service/speech/stt_service.py`, `gateway/speech/stt_*`, `gateway/speech/faster_whisper_provider.py` | `components/AudioRecorder/`, `api/speech/` | faster-whisper model (downloaded on first use) |
 | Speech and voice profiles | `controller/{speech,voice_profile}_controller.py`, `service/speech/`, `gateway/speech/` | `components/TTS/` | `mlx_audio.server`; files under `data/voices/` |
 

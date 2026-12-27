@@ -1,13 +1,15 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { forwardRef, useImperativeHandle, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../api/client";
 import {
   ChatRole,
+  explainPartnerReply,
   JLPTLevel,
   sendTutorChat,
   TutorMode,
   TutorRegister,
+  type TutorLessonResponse,
 } from "../../../api/llm";
 import { generateSpeech, transcribeSpeech } from "../../../api/speech";
 import { fetchCapabilities } from "../../../api/system";
@@ -16,6 +18,7 @@ import Chat from "../Chat";
 
 vi.mock("../../../api/llm", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../api/llm")>()),
+  explainPartnerReply: vi.fn(),
   sendTutorChat: vi.fn(),
 }));
 
@@ -94,9 +97,14 @@ vi.mock("../../AudioRecorder/AudioRecorder", () => ({
 }));
 
 const send = vi.mocked(sendTutorChat);
+const explain = vi.mocked(explainPartnerReply);
 const speak = vi.mocked(generateSpeech);
 const transcribe = vi.mocked(transcribeSpeech);
 const capabilities = vi.mocked(fetchCapabilities);
+
+function lesson(context: string): TutorLessonResponse {
+  return { context, sentences: [], grammar: [], expressions: [] };
+}
 
 function transcription(text: string) {
   return {
@@ -138,6 +146,7 @@ function submit(content: string) {
 describe("Chat", () => {
   beforeEach(() => {
     send.mockReset();
+    explain.mockReset();
     transcribe.mockReset();
     speak.mockReset();
     speak.mockResolvedValue({ url: "blob:reply", filename: "reply.mp3" });
@@ -145,6 +154,115 @@ describe("Chat", () => {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
     URL.revokeObjectURL = vi.fn();
+  });
+
+  it("studies an earlier reply while Chat continues and reuses cached lessons", async () => {
+    send
+      .mockResolvedValueOnce("えっ、ほんと？")
+      .mockResolvedValueOnce("いいね！")
+      .mockResolvedValueOnce("それは楽しみだね。");
+    explain
+      .mockResolvedValueOnce(lesson("The first reply shows surprise."))
+      .mockResolvedValueOnce(lesson("The second reply shows approval."));
+    render(<Chat />);
+    expect(
+      screen.getByRole("log", { name: "Conversation Partner chat" }),
+    ).toBeVisible();
+    expect(
+      screen.getByPlaceholderText("Message your conversation partner..."),
+    ).toBeVisible();
+    const tutorToggle = screen.getByRole("button", { name: "Tutor" });
+    expect(tutorToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(tutorToggle);
+    expect(
+      screen.getByText(/choose a conversation partner reply/i),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Hide tutor" }));
+
+    submit("聞いて！");
+    await screen.findByText("えっ、ほんと？");
+    submit("明日行くよ。");
+    await screen.findByText("いいね！");
+
+    const [first, second] = screen.getAllByRole("button", {
+      name: "Study with Tutor",
+    });
+    fireEvent.click(first);
+    expect(explain).toHaveBeenNthCalledWith(1, {
+      messages: [
+        { role: ChatRole.USER, content: "聞いて！" },
+        { role: ChatRole.ASSISTANT, content: "えっ、ほんと？" },
+      ],
+      jlpt_level: JLPTLevel.N5,
+      register: TutorRegister.CASUAL,
+      mode: TutorMode.EVERYDAY,
+    });
+    const tutor = within(screen.getByRole("complementary", { name: "Tutor" }));
+    expect(
+      await tutor.findByText("The first reply shows surprise."),
+    ).toBeVisible();
+    expect(tutor.getByText("えっ、ほんと？")).toBeVisible();
+
+    submit("楽しみ！");
+    await screen.findByText("それは楽しみだね。");
+    expect(tutor.getByText("The first reply shows surprise.")).toBeVisible();
+    fireEvent.click(second);
+    expect(
+      await screen.findByText("The second reply shows approval."),
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Study with Tutor" })[0],
+    );
+    expect(screen.getByText("The first reply shows surprise.")).toBeVisible();
+    expect(explain).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide tutor" }));
+    expect(
+      screen.queryByRole("complementary", { name: "Tutor" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tutor" }));
+    expect(screen.getByText("The first reply shows surprise.")).toBeVisible();
+    expect(explain).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a lesson and ignores an earlier session's in-flight lesson", async () => {
+    send.mockResolvedValue("そうなんだ。");
+    let resolveOldLesson!: (result: TutorLessonResponse) => void;
+    explain
+      .mockRejectedValueOnce(new ApiError("Model unavailable"))
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveOldLesson = resolve;
+        }),
+      )
+      .mockResolvedValueOnce(lesson("The new session's lesson."));
+    render(<Chat />);
+    submit("最初");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Study with Tutor" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Model unavailable",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.getByText("Preparing your lesson…")).toBeVisible();
+    expect(explain).toHaveBeenNthCalledWith(2, explain.mock.calls[0][0]);
+
+    fireEvent.click(screen.getByRole("button", { name: "New Session" }));
+    expect(
+      screen.getByText(/choose a conversation partner reply/i),
+    ).toBeVisible();
+    submit("次");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Study with Tutor" }),
+    );
+    expect(await screen.findByText("The new session's lesson.")).toBeVisible();
+
+    await act(async () => resolveOldLesson(lesson("Outdated lesson")));
+    expect(screen.queryByText("Outdated lesson")).not.toBeInTheDocument();
+    expect(screen.getByText("The new session's lesson.")).toBeVisible();
+    expect(explain).toHaveBeenCalledTimes(3);
   });
 
   it("shows the session title at the top, defaults in setup, and skips blank messages", () => {
@@ -303,7 +421,7 @@ describe("Chat", () => {
       "どういたしまして。",
     ]);
     const downloads = await vi.waitFor(() => {
-      const links = screen.getAllByRole("link", { name: "Download" });
+      const links = screen.getAllByRole("link", { name: "Download audio" });
       expect(links).toHaveLength(2);
       return links;
     });
@@ -397,7 +515,9 @@ describe("Chat", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     resolve({ url: "blob:reply", filename: "reply.mp3" });
 
-    expect(await screen.findByRole("button", { name: "Play" })).toBeDisabled();
+    expect(
+      await screen.findByRole("button", { name: "Play reply" }),
+    ).toBeDisabled();
     expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
   });
 

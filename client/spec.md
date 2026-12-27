@@ -30,7 +30,7 @@ and the `<video>` stream URL all use the app origin.
 |------|-----------|---------|
 | `/` | `WelcomeCard` | Landing page |
 | `/mine` | `MineMenu` | Processing hub: pick inputs, run analysis, watch progress |
-| `/chat` | `Chat` | Multi-turn Japanese tutor (`POST /api/llm/chat`) |
+| `/chat` | `Chat` | Japanese conversation with a separate Tutor study panel |
 | `/tts` | `TTS` | Text-to-speech: voice clone + voice design (`/api/speech/*`) |
 | `*` | — | "Page not found" |
 
@@ -54,7 +54,7 @@ to FastAPI.
 | `WordCheckForm` | Shows each word and accepts answers via buttons or `y`/`n` | Socket.IO `word_check` → emits `word_response` |
 | `VideoPlayer` | Plays the first selected source, using sanitized styled cues but not the returned frequency map; **Create Anki Card** posts the selected card config only, so the server uses sample values, not a word from the video | `GET /api/video/stream/{src}`, `POST /api/video/subtitles/{src}`, `GET /api/anki/configs/{id}`, `POST /api/anki/decks/{id}/cards` |
 | `AnkiCard` | Anki deck/model browser and config editor | `GET/POST /api/anki/*` |
-| `Chat` | Spoken and typed Japanese tutor with an in-memory conversation thread | `POST /api/llm/chat`, `POST /api/speech/transcribe`, `POST /api/speech/generate` |
+| `Chat` | Spoken and typed practice with the Conversation Partner and on-demand Tutor lessons based on selected replies | `POST /api/llm/chat`, `POST /api/llm/explain`, `POST /api/speech/transcribe`, `POST /api/speech/generate` |
 | `TTS` | Clone or design a voice; play and download generated clips. Both modes require a filename, text, and language. Clone also requires a profile and mood; Generate Voice requires a voice description and valid sampling inputs. The pencil and + icons open `VoiceProfileEditor` for the selected profile and mood or for a new profile. | `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate` |
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
 | `WaveformEditor` | Shows the reference audio waveform from the original WAV. Trim handles can be dragged or moved with arrow keys (0.05 s, Shift 0.5 s); dragging across the waveform selects a middle section to play or remove, and removed sections can be restored. **Set exact times** has numeric trim and selection inputs. **Clip volume** ranges from -12 to +12 dB and warns when the edit would clip. One player switches between **Original** and **Edited**; Edited playback renders the recipe on the server when Play is clicked. **Undo** (Ctrl/Cmd+Z) and **Revert to saved** change only the audio edits. | `GET /api/speech/profiles/{profile_id}/moods/{mood_id}/audio`, `POST /api/speech/profiles/preview`, `POST /api/speech/profiles/{profile_id}/moods/{mood_id}/preview` |
@@ -65,12 +65,29 @@ alongside a **Session setup** / **Hide setup** toggle and **New Session**.
 The hideable **What do you want to practice?** setup panel lets learners pick
 a **Mode** (Everyday, Vocabulary, or Grammar), **JLPT Level** (N5–N1), and
 **Register** (Casual or Professional), revealing an optional **Target** field
-only for Vocabulary and Grammar; when blank, the tutor chooses the target.
+only for Vocabulary and Grammar; when blank, the Conversation Partner chooses
+the target.
 Setup opens by default on an empty thread, collapses automatically on the
 first sent message, and can be toggled at any time. Learners can ask for a
 situation or let one develop in the conversation. Each send includes the
 thread, excluding local error bubbles. **New Session** clears the conversation
-and draft but keeps the tutor settings. The conversation is not persisted.
+and draft but keeps the conversation settings. The conversation is not persisted.
+
+The **Tutor** / **Hide tutor** header toggle opens or collapses the text-only
+study panel, which sits beside the conversation on desktop. Its header shows
+a mint-green illustrated AI Tutor badge beside the **Tutor** title. Choose **Study
+with Tutor** on any Conversation Partner reply to open the panel, quote
+that reply at the top, and request a lesson using the thread up to and
+including that reply (excluding local errors). The lesson uses clearly
+headed sections for Context, Sentence Breakdown, Grammar, and Words, Slang
+& Expressions; sections without content are omitted. Each sentence, grammar
+note, and expression is shown in a separate boxed card for easy scanning.
+Readings that are empty or repeat the source text (ignoring whitespace and
+punctuation) are hidden. The notes include in-context explanations of
+interjections, onomatopoeia, and media or cultural references when present.
+Failed requests can be retried. Continuing Chat or hiding the
+panel preserves the selection and the in-memory cache of lessons for this
+session. **New Session** clears the selection and cached lessons.
 
 When the `stt` capability is on, a compact microphone icon button sits inside
 the message box. Clicking it — or pressing `Alt+M` anywhere in Chat, or
@@ -78,11 +95,12 @@ the message box. Clicking it — or pressing `Alt+M` anywhere in Chat, or
 `Escape` cancels an active recording without sending. While listening, a
 status bar above the message box shows live listening feedback with an elapsed
 timer and a **Cancel** button. Completed transcripts are sent as the learner's
-message without editing, leaving any typed draft alone. Every tutor reply has
+message without editing, leaving any typed draft alone. Every Conversation Partner reply has
 a `TutorReplyPlayer`, which generates speech in **Generate Voice** mode, and
 the newest one plays when it arrives. Reply audio pauses, and does not start,
-while recording. Once a reply's audio exists, **Download** saves that same MP3
-without generating it again.
+while recording. Compact play/pause and download icons sit alongside
+**Study with Tutor**, with labels on hover and keyboard focus. Once a reply's
+audio exists, **Download audio** saves that same MP3 without generating it again.
 
 `AudioRecorder` (used by `Chat`) renders a compact microphone/stop icon button,
 exposes imperative `toggle` and `cancel` controls, records with `MediaRecorder`

@@ -3,6 +3,54 @@ from unittest.mock import patch
 import pytest
 
 
+@patch("app.controller.llm_controller.tutor_lesson_service.explain")
+def test_explain_returns_a_lesson(mock_explain, client):
+    messages = [{"role": "assistant", "content": "こんにちは！"}]
+    lesson = {
+        "context": "A greeting.",
+        "sentences": [],
+        "grammar": [],
+        "expressions": [],
+    }
+    mock_explain.return_value = lesson
+
+    response = client.post("/api/llm/explain", json={"messages": messages})
+
+    assert response.status_code == 200
+    assert response.json() == lesson
+    mock_explain.assert_called_once_with(
+        messages=messages,
+        jlpt_level="N5",
+        register="casual",
+        mode="everyday",
+        target_item=None,
+        max_tokens=1200,
+    )
+
+
+@patch("app.controller.llm_controller.tutor_lesson_service.explain")
+def test_explain_rejects_a_final_user_message(mock_explain, client):
+    response = client.post(
+        "/api/llm/explain", json={"messages": [{"role": "user", "content": "Hi"}]}
+    )
+
+    assert response.status_code == 400
+    assert "assistant" in response.json()["error"]
+    mock_explain.assert_not_called()
+
+
+@patch("app.controller.llm_controller.tutor_lesson_service.explain")
+def test_explain_returns_generic_error_on_service_failure(mock_explain, client):
+    mock_explain.side_effect = RuntimeError("Provider error")
+    response = client.post(
+        "/api/llm/explain",
+        json={"messages": [{"role": "assistant", "content": "こんにちは！"}]},
+    )
+
+    assert response.status_code == 500
+    assert response.json() == {"error": "Internal model error"}
+
+
 @pytest.mark.usefixtures("client")
 # Patch the service where it is used in the controller
 @patch("app.controller.llm_controller.llm_service.prompt_llm")

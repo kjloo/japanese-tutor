@@ -4,7 +4,16 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
+import {
+  faDownload,
+  faPause,
+  faPlay,
+  faRotateRight,
+  faSpinner,
+} from "@fortawesome/free-solid-svg-icons";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   generateSpeech,
   GenerateSpeechPayload,
@@ -33,6 +42,7 @@ export interface TutorReplyPlayerProps {
   autoPlay?: boolean;
   disabled?: boolean;
   className?: string;
+  children?: ReactNode;
 }
 
 interface ReplyAudioProps {
@@ -40,6 +50,7 @@ interface ReplyAudioProps {
   autoPlay: boolean;
   disabled: boolean;
   className?: string;
+  children?: ReactNode;
 }
 
 function ReplyAudio({
@@ -47,6 +58,7 @@ function ReplyAudio({
   autoPlay,
   disabled,
   className,
+  children,
 }: ReplyAudioProps) {
   const [status, setStatus] = useState(PlaybackStatus.IDLE);
   const [error, setError] = useState("");
@@ -163,15 +175,18 @@ function ReplyAudio({
   }, [autoPlay, disabled, listen, status]);
 
   const action = {
-    [PlaybackStatus.IDLE]: "Listen",
-    [PlaybackStatus.LOADING]: "Generating audio…",
-    [PlaybackStatus.READY]: finished ? "Replay" : "Play",
-    [PlaybackStatus.PLAYING]: "Pause",
-    [PlaybackStatus.ERROR]: "Retry",
+    [PlaybackStatus.IDLE]: { label: "Play reply", icon: faPlay },
+    [PlaybackStatus.LOADING]: { label: "Generating audio…", icon: faSpinner },
+    [PlaybackStatus.READY]: {
+      label: finished ? "Replay reply" : "Play reply",
+      icon: faPlay,
+    },
+    [PlaybackStatus.PLAYING]: { label: "Pause reply", icon: faPause },
+    [PlaybackStatus.ERROR]: { label: "Retry audio", icon: faRotateRight },
   }[status];
 
   return (
-    <div className={[styles.player, className].filter(Boolean).join(" ")}>
+    <div className={className}>
       <audio
         ref={media}
         preload="none"
@@ -190,31 +205,42 @@ function ReplyAudio({
           }
         }}
       />
-      <button
-        type="button"
-        className={styles.button}
-        disabled={disabled || status === PlaybackStatus.LOADING}
-        onClick={() => {
-          if (status === PlaybackStatus.PLAYING) {
-            pause();
-          } else if (status === PlaybackStatus.READY) {
-            void play(finished);
-          } else {
-            void listen();
-          }
-        }}
-      >
-        {action}
-      </button>
-      {audio && (
-        <a
-          className={styles.downloadLink}
-          href={audio.url}
-          download={audio.filename}
+      <div className={styles.controls}>
+        <button
+          type="button"
+          className={styles.iconButton}
+          aria-label={action.label}
+          title={action.label}
+          disabled={disabled || status === PlaybackStatus.LOADING}
+          onClick={() => {
+            if (status === PlaybackStatus.PLAYING) {
+              pause();
+            } else if (status === PlaybackStatus.READY) {
+              void play(finished);
+            } else {
+              void listen();
+            }
+          }}
         >
-          Download
-        </a>
-      )}
+          <FontAwesomeIcon
+            icon={action.icon}
+            spin={status === PlaybackStatus.LOADING}
+            aria-hidden="true"
+          />
+        </button>
+        {audio && (
+          <a
+            className={styles.iconButton}
+            href={audio.url}
+            download={audio.filename}
+            aria-label="Download audio"
+            title="Download audio"
+          >
+            <FontAwesomeIcon icon={faDownload} aria-hidden="true" />
+          </a>
+        )}
+        {children}
+      </div>
       {status === PlaybackStatus.ERROR && (
         <span role="alert" className={styles.error}>
           {error}
@@ -234,6 +260,7 @@ export default function TutorReplyPlayer({
   autoPlay = false,
   disabled = false,
   className,
+  children,
 }: TutorReplyPlayerProps) {
   const payload: GenerateSpeechPayload = {
     mode,
@@ -252,6 +279,8 @@ export default function TutorReplyPlayer({
       autoPlay={autoPlay}
       disabled={disabled || !text.trim()}
       className={className}
-    />
+    >
+      {children}
+    </ReplyAudio>
   );
 }

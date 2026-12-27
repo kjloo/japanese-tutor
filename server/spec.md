@@ -172,27 +172,28 @@ the response budget on hidden reasoning.
 - **Response**: `{"response": string}`, `400` on validation failure, `500` on provider failure
 
 ### POST /api/llm/chat
-Continues a Japanese tutor conversation through the configured LLM provider.
+Continues a Japanese conversation with the Conversation Partner through the
+configured LLM provider.
 The caller sends the thread on every turn; the server does not save sessions.
 
 - **Body**: `messages` is a nonempty list of `{role, content}` objects.
   Roles are `user` and `assistant`, content must be a nonblank string, and
   the last message must be from `user`.
-- **Tutor settings**: `jlpt_level` (`N5`–`N1`, default `N5`) guides grammar,
+- **Conversation settings**: `jlpt_level` (`N5`–`N1`, default `N5`) guides grammar,
   vocabulary, and kanji. `register` is `casual` (default) or `professional`.
   `mode` is `everyday` (default), `vocabulary`, or `grammar`. The latter
   two accept an optional `target_item` string, or let the model select one
   and reuse it in context. The prompt asks for an in-character opening
   in a concrete situation, without describing the exercise or giving
-  target-specific examples, and asks the tutor to answer direct questions from its own
+  target-specific examples, and asks the partner to answer direct questions from its own
   perspective before adding a follow-up. It distinguishes the learner
-  waiting from the tutor going to meet them. The prompt asks the tutor to
+  waiting from the partner going to meet them. The prompt asks the partner to
   keep the established place and situation unless the learner asks to change them.
-  The tutor aims to use an explicit target in the opening reply and
-  after a tutor reply that did not use it.
+  The partner aims to use an explicit target in the opening reply and
+  after a partner reply that did not use it.
   Blank or null targets are treated as omitted.
 - **Known words**: Optional `known_words` is a list of strings. When omitted,
-  the tutor uses the app's known-word list; an explicit empty list overrides
+  the partner uses the app's known-word list; an explicit empty list overrides
   that default. At most 200 sorted words are included in the prompt to
   guide N+1 practice; the prompt assumes common vocabulary and grammar at
   or below the selected level are familiar even when the list is sparse.
@@ -209,7 +210,7 @@ The caller sends the thread on every turn; the server does not save sessions.
   Blank or non-Japanese replies, unexpected Latin text, script/think markup,
   and learner echoes (including mirrored questions with substantial
   content overlap) are unusable. Excessive length, clear register mismatches,
-  and missing a target on a practice turn are issues the tutor tries to
+  and missing a target on a practice turn are issues the partner tries to
   correct, not reasons to erase an otherwise usable reply. The server
   prefers a reply with no issues and makes at most three attempts. If no
   clean reply is produced, it prefers usable replies that include the target
@@ -218,6 +219,32 @@ The caller sends the thread on every turn; the server does not save sessions.
   are heuristic; they do not certify naturalness.
 - **Response**: `{"response": string}`, `400` on validation failure, `500` if
   no usable reply is available.
+
+### POST /api/llm/explain
+Generates a separate English-language Tutor lesson about a selected
+Conversation Partner reply. Earlier turns provide context; the endpoint does
+not continue the conversation or generate audio.
+
+- **Body**: `messages` is a nonempty list of `{role, content}` objects with the
+  same roles and nonblank content as Chat, ending with the selected
+  `assistant` reply. Optional `jlpt_level`, `register`, `mode`, and `target_item`
+  use the Chat defaults and values. Optional `max_tokens` must be a positive
+  integer (default 1200).
+- **Response**: `context` is a string; `sentences` contains
+  `{sentence, reading, translation, explanation}`, `grammar` contains
+  `{point, meaning, usage}`, and `expressions` contains
+  `{expression, reading, meaning, nuance}`. The lesson contains one entry
+  per sentence of the selected reply, in order; grammar and
+  expressions must reference text in that reply, not earlier turns. The
+  lesson prompt asks for English explanations and Japanese examples. Kana
+  readings come from the installed Japanese dictionary for sentences and
+  expressions containing kanji; unknown readings are omitted. The lesson asks
+  for explanations of interjections, onomatopoeia,
+  and media or cultural references in context when present. The server
+  checks lesson structure, sentence coverage, grounded notes, and whether
+  the explanatory prose looks English, allowing quoted Japanese examples.
+- **Errors**: `400` on invalid input; `500` if the model fails to provide a
+  valid lesson after three attempts. Unstructured output is not returned as a lesson.
 
 ### GET /api/llm/status
 Checks the configured provider's `/models` endpoint, unlike the capabilities

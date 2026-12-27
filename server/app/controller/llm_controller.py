@@ -3,11 +3,18 @@ from fastapi.responses import JSONResponse
 
 from app.form.llm.llm_prompt_form import LLMPromptForm
 from app.form.llm.tutor_chat_form import TutorChatForm
+from app.form.llm.tutor_lesson_form import TutorLessonForm
 from app.form.llm.voice_description_form import VoiceDescriptionForm
 from app.model.llm.tutor_chat import TutorChatResponse
+from app.model.llm.tutor_lesson import TutorLessonResponse
 from app.model.llm.voice_description_response import VoiceDescriptionResponse
 from app.module.logging_module import logger
-from app.service.llm import llm_service, tutor_chat_service, voice_description_service
+from app.service.llm import (
+    llm_service,
+    tutor_chat_service,
+    tutor_lesson_service,
+    voice_description_service,
+)
 
 llm_routes = APIRouter(prefix="/api/llm", tags=["llm"])
 
@@ -57,6 +64,27 @@ def chat(payload: dict) -> TutorChatResponse | JSONResponse:
         }
     except Exception as e:  # noqa: BLE001
         logger.error("Tutor chat failed: %s", e)
+        return JSONResponse({"error": "Internal model error"}, status_code=500)
+
+
+@llm_routes.post("/explain", response_model=TutorLessonResponse)
+def explain(payload: dict) -> TutorLessonResponse | JSONResponse:
+    try:
+        form = TutorLessonForm(payload)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+    try:
+        return tutor_lesson_service.explain(
+            messages=form.messages,
+            jlpt_level=form.jlpt_level,
+            register=form.register,
+            mode=form.mode,
+            target_item=form.target_item,
+            max_tokens=form.max_tokens,
+        )
+    except Exception as e:  # noqa: BLE001
+        logger.error("Tutor lesson failed: %s", e)
         return JSONResponse({"error": "Internal model error"}, status_code=500)
 
 
