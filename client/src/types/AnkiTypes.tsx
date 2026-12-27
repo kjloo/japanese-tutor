@@ -1,3 +1,20 @@
+export enum AnkiSource {
+  TTS = "tts",
+  MINING = "mining",
+  CHAT = "chat",
+}
+
+export enum AnkiExportMode {
+  CREATE = "create",
+  UPDATE = "update",
+}
+
+export type AnkiNotePreview = {
+  note_id: number;
+  model_name: string;
+  fields: Record<string, string>;
+};
+
 export type AnkiConfig = {
   _id: string;
   name: string;
@@ -6,4 +23,41 @@ export type AnkiConfig = {
   model_id: number;
   model_name: string;
   settings: Record<string, string>;
+  source?: AnkiSource;
+};
+
+export type AnkiCardValues = Partial<Record<string, string>>;
+
+export type AnkiWordCandidate = { word: string; values: AnkiCardValues };
+
+export type PreparedAnkiValues = {
+  sentence_furigana: string;
+  translation: string | null;
+  selected_word: string | null;
+  words: AnkiWordCandidate[];
+  values: AnkiCardValues;
+};
+
+export type CreateAnkiCardPayload = Pick<
+  AnkiConfig,
+  "deck_name" | "model_name" | "settings"
+> & {
+  values?: AnkiCardValues;
+  audio_filename?: string;
+  audio_field?: "audio" | "sentence_audio";
+};
+
+export const ankiFieldLabels: Record<string, string> = {
+  audio: "Word audio",
+  conjugation: "Conjugation",
+  definition: "Word definition",
+  hiragana: "Hiragana",
+  kanji: "Word / Kanji",
+  part_of_speech: "Part of speech",
+  pitch_accent: "Pitch accent",
+  romaji: "Romaji",
+  sentence: "Sentence",
+  sentence_audio: "Sentence audio",
+  sentence_furigana: "Sentence with furigana",
+  translation: "Sentence translation",
 };

@@ -2,13 +2,29 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from app.form.anki.anki_card_form import AnkiCardForm
+from app.form.anki.anki_prepare_form import AnkiPrepareForm
 from app.form.anki.anki_settings_form import AnkiSettingsForm
 from app.mapper import mongo_json_mapper
+from app.model.anki.anki_settings import AnkiSource
 from app.module.config_module import config
 from app.module.logging_module import logger
-from app.service.anki import anki_service, anki_settings_service
+from app.service.anki import (
+    anki_exporter,
+    anki_prepare_service,
+    anki_service,
+    anki_settings_service,
+)
+from app.util.exceptions import ServiceError
 
 anki_routes = APIRouter(prefix="/api/anki", tags=["anki"])
+
+
+@anki_routes.post("/prepare")
+def prepare_anki_values(payload: dict) -> dict:
+    form = AnkiPrepareForm(payload)
+    return anki_prepare_service.prepare(
+        form.sentence, form.word, include_translation=form.include_translation
+    )
 
 
 @anki_routes.get("/decks")
@@ -36,20 +52,57 @@ def get_cards_in_deck(deck_id: int) -> dict:
 
 
 @anki_routes.post("/decks/{deck_id}/cards")
-def create_card_in_deck(deck_id: int, payload: dict) -> dict:
-    form = AnkiCardForm(deck_id, payload)
-    resp = anki_service.create_card_in_deck(form.to_req())
+def create_card_in_deck(deck_id: int, payload: dict):
+    try:
+        form = AnkiCardForm(deck_id, payload)
+        resp = anki_service.create_card_in_deck(form.to_req())
+    except anki_exporter.DuplicateAnkiNoteError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=409)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except ServiceError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
     return {"note": resp}
 
 
+@anki_routes.get("/decks/{deck_id}/notes")
+def get_update_targets(deck_id: int, query: str = ""):
+    try:
+        return {"notes": anki_exporter.find_notes(deck_id, query)}
+    except anki_exporter.AnkiNoteNotFoundError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+    except ServiceError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+@anki_routes.put("/decks/{deck_id}/cards/{note_id}")
+def update_card(deck_id: int, note_id: int, payload: dict):
+    try:
+        form = AnkiCardForm(deck_id, payload)
+        fields = anki_exporter.update_card(form.to_req(), note_id)
+        return {"note": note_id, "fields": fields}
+    except anki_exporter.AnkiNoteNotFoundError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except ServiceError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+
 @anki_routes.get("/configs/fields")
-def get_anki_config_fields() -> dict:
-    return {"fields": anki_settings_service.get_anki_config_fields()}
+def get_anki_config_fields(source: str | None = None) -> dict:
+    return {
+        "fields": anki_settings_service.get_anki_config_fields(
+            AnkiSource(source) if source is not None else None
+        )
+    }
 
 
 @anki_routes.get("/configs")
-def get_anki_configs() -> dict:
-    configs = anki_settings_service.get_anki_configs()
+def get_anki_configs(source: str | None = None) -> dict:
+    configs = anki_settings_service.get_anki_configs(
+        AnkiSource(source) if source is not None else None
+    )
     return {"configs": [mongo_json_mapper.serialize_config(c) for c in configs]}
 
 
@@ -64,5 +117,8 @@ def get_anki_config(config_id: str):
 @anki_routes.post("/configs")
 def save_anki_config(payload: dict) -> dict:
     form = AnkiSettingsForm(payload)
-    anki_settings_service.save_anki_config(form.to_model())
-    return {"message": "Anki configuration saved successfully."}
+    saved = anki_settings_service.save_anki_config(form.to_model())
+    return {
+        "message": "Anki configuration saved successfully.",
+        "config": mongo_json_mapper.serialize_config(saved),
+    }

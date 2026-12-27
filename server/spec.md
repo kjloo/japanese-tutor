@@ -108,25 +108,81 @@ Returns values from the fixed `Kanji` field, skipping notes without it.
 
 - **Response**: `{"cards": string[]}`
 
-### POST /api/anki/decks/{deck_id}/cards
-Creates a card in the deck via AnkiConnect.
-This endpoint currently uses sample card values; its request does not carry
-the selected word. Server callers can supply typed `AnkiValues` derived from
-a `WordEntry` and an optional example sentence.
-AnkiConnect uses `deck_name` as the destination, maps fields with available
-values, and the server attempts to open the created note with `guiEditNote`.
+### POST /api/anki/prepare
+Prepares editable values without creating a note. UniDic finds candidate
+content words in sentence order; the bundled dictionary supplies definition,
+kana, romaji and the parser supplies part of speech when available. The
+first candidate is selected by default; an optional exact word uses a
+dictionary lookup even when it is not among the candidates. The server
+generates furigana locally. Only `include_translation: true` sends the
+sentence to the configured LLM for an English translation. The flag defaults
+to false. When translation is not requested or the provider is unavailable,
+translation is null and dictionary values and furigana are still returned.
 
-- **Body**: `{"deck_name": string, "model_name": string, "settings": {<field>: <key>}}`
+- **Body**: `{"sentence": string, "word"?: string, "include_translation"?: boolean}`
+- **Response**: `{"sentence_furigana": string, "translation": string | null, "words": [{"word": string, "values": {<key>: string}}], "selected_word": string | null, "values": {<key>: string}}`
+
+### POST /api/anki/decks/{deck_id}/cards
+Creates an Anki note in `deck_name` with note type `model_name`. Each key in
+`settings` is an Anki field name and its value is one `AnkiValues` key.
+Unknown and blank values are ignored. Omitting `values` retains the sample
+note values used by mining; an explicit empty object does not use those defaults.
+Server callers can also supply typed values from a word entry and example.
+
+If a sentence is provided and `sentence_furigana` is mapped but missing,
+the server generates bracketed hiragana readings. An optional `audio_filename`
+must be a generated MP3 basename in the TTS output directory. The server
+checks whether Anki can add the note before uploading audio. It stores the
+audio under a distinct unused media name with replacement disabled, then
+creates the note. The resulting `[sound:…]` reference
+fills only the mapped `sentence_audio` source by default. Explicit
+`audio_field: "audio"` targets word audio instead. Unmapped destinations or
+explicitly supplied audio values are not replaced. AnkiConnect errors fail the
+request even when returned in HTTP 200. After creation the server best-effort
+opens the note with `guiEditNote`. Duplicate notes return `409` with
+guidance to update in the exporter; a duplicate found during preflight
+never uploads media. If Anki
+explicitly rejects the subsequent add as a duplicate, the server removes
+only the newly uploaded file when Anki returned its exact unused name.
+Uncertain add outcomes and unexpected media names never trigger deletion.
+Other preflight rejections return `400`; AnkiConnect failures return `502`.
+
+- **Body**: `{"deck_name": string, "model_name": string, "settings": {<field>: <key>}, "values"?: {<key>: string}, "audio_filename"?: string, "audio_field"?: "sentence_audio" | "audio"}`
 - **Response**: `{"note": <note_id>}`
+
+### GET /api/anki/decks/{deck_id}/notes
+Lists up to 50 note previews from the selected deck for explicit updates.
+An optional `query` searches note text with Anki. Each result includes
+`note_id`, `model_name` and a `fields` map of names to preview strings.
+
+### PUT /api/anki/decks/{deck_id}/cards/{note_id}
+Updates the specified Anki note using the same body as create. The server
+verifies the note exists in the selected deck and matches the configured
+note type before uploading any audio. Only explicitly supplied, mapped,
+non-blank values and explicitly requested mapped audio are applied.
+Updates do not use sample data, clear omitted fields, or change review
+history. Existing media is never deleted by an update.
+
+- **Response**: `{"note": <note_id>, "fields": {<field>: <saved_value>}}`
+  Only updated fields are returned. For uploaded audio, the saved value
+  references the exact Anki media filename.
+- **Errors**: `404` if the deck or note is not found, `400` for invalid or
+  empty updates, `502` for AnkiConnect failures.
 
 ### GET /api/anki/configs/fields
 Field names available on `AnkiValues` for card creation.
+The optional `source` query parameter accepts `tts`, `mining`, or `chat`;
+Chat excludes the audio fields. Omitting the filter returns all fields.
+An invalid source returns `400`.
 
 - **Response**: `{"fields": string[]}`
 
 ### GET /api/anki/configs
-All saved Anki card configurations. Names are unique; responses serialize
-MongoDB IDs as string `_id` fields (the save request uses `id`).
+Lists saved Anki card configurations. The optional `source` query parameter
+filters by `tts`, `mining`, or `chat`; an invalid source returns `400`.
+Configurations saved before sources were introduced are treated as mining.
+Names are unique; responses serialize MongoDB IDs as string `_id` fields
+(the save request uses `id`).
 
 - **Response**: `{"configs": AnkiSettings[]}`
 
@@ -136,8 +192,8 @@ MongoDB IDs as string `_id` fields (the save request uses `id`).
 ### POST /api/anki/configs
 Creates or updates an Anki card configuration.
 
-- **Body**: `{"name": string, "deck_id": int, "deck_name": string, "model_id": int, "model_name": string, "settings": {...}, "id": string?}`
-- **Response**: `{"message": "Anki configuration saved successfully."}`
+- **Body**: `{"name": string, "deck_id": int, "deck_name": string, "model_id": int, "model_name": string, "settings": {...}, "id"?: string, "source"?: "tts" | "mining" | "chat"}`. The default source is `mining`.
+- **Response**: `{"message": "Anki configuration saved successfully.", "config": AnkiSettings}`
 
 ### GET /api/video/stream/{source}
 Streams the video for a named input source. Seeking uses byte ranges with an

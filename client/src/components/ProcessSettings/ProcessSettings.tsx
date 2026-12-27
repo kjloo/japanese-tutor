@@ -2,7 +2,7 @@ import { useState, useEffect, FunctionComponent } from "react";
 import { fetchAnkiConfigs } from "../../api/anki";
 import { fetchInputs } from "../../api/io";
 import commonStyles from "../CommonConfigs.module.css";
-import type { AnkiConfig } from "../../types/AnkiTypes"; // Assuming you have a type definition for AnkiConfig
+import { AnkiConfig, AnkiSource } from "../../types/AnkiTypes";
 import { ProcessVideoSettings } from "../../types/ProcessVideoSettings";
 
 interface ProcessSettingsProps {
@@ -35,7 +35,7 @@ const ProcessSettings: FunctionComponent<ProcessSettingsProps> = ({
     };
     const loadConfigs = async () => {
       try {
-        const fetchedConfigs = await fetchAnkiConfigs();
+        const fetchedConfigs = await fetchAnkiConfigs(AnkiSource.MINING);
         setConfigs(fetchedConfigs);
         setSelectedConfig(
           fetchedConfigs.length > 0 ? fetchedConfigs[0]._id : "",

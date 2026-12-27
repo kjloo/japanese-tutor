@@ -1,6 +1,7 @@
 from bson import ObjectId
+from mongoengine import Q
 
-from app.model.anki.anki_settings import AnkiSettings
+from app.model.anki.anki_settings import AnkiSettings, AnkiSource
 
 
 class AnkiRepository:
@@ -17,8 +18,13 @@ class AnkiRepository:
         except Exception:  # noqa: BLE001
             return None
 
-    def get_all_configs(self) -> list[AnkiSettings]:
-        return list(AnkiSettings.objects.all())
+    def get_all_configs(self, source: AnkiSource | None = None) -> list[AnkiSettings]:
+        if source is None:
+            return list(AnkiSettings.objects.all())
+        query = Q(source=source.value)
+        if source == AnkiSource.MINING:
+            query |= Q(source__exists=False)
+        return list(AnkiSettings.objects(query))
 
 
 anki_repository = AnkiRepository()

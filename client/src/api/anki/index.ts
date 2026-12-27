@@ -1,5 +1,11 @@
 import { createDomainClient } from "../client";
-import type { AnkiConfig } from "../../types/AnkiTypes";
+import type {
+  AnkiConfig,
+  AnkiNotePreview,
+  AnkiSource,
+  CreateAnkiCardPayload,
+  PreparedAnkiValues,
+} from "../../types/AnkiTypes";
 
 const ankiClient = createDomainClient("anki");
 
@@ -11,6 +17,15 @@ export interface SaveAnkiConfigPayload {
   model_id: number;
   model_name: string;
   settings: Record<string, string>;
+  source?: AnkiSource;
+}
+
+export function prepareAnkiValues(payload: {
+  sentence: string;
+  word?: string;
+  include_translation?: boolean;
+}): Promise<PreparedAnkiValues> {
+  return ankiClient.post("prepare", payload);
 }
 
 export async function fetchAnkiDecks(): Promise<Record<string, number>> {
@@ -34,13 +49,23 @@ export async function fetchAnkiModelFields(modelId: number): Promise<string[]> {
   return data.fields ?? [];
 }
 
-export async function fetchAnkiConfigFields(): Promise<string[]> {
-  const data = await ankiClient.get<{ fields?: string[] }>("configs/fields");
+export async function fetchAnkiConfigFields(
+  source?: AnkiSource,
+): Promise<string[]> {
+  const data = await ankiClient.get<{ fields?: string[] }>(
+    "configs/fields",
+    source ? { params: { source } } : undefined,
+  );
   return data.fields ?? [];
 }
 
-export async function fetchAnkiConfigs(): Promise<AnkiConfig[]> {
-  const data = await ankiClient.get<{ configs?: AnkiConfig[] }>("configs");
+export async function fetchAnkiConfigs(
+  source?: AnkiSource,
+): Promise<AnkiConfig[]> {
+  const data = await ankiClient.get<{ configs?: AnkiConfig[] }>(
+    "configs",
+    source ? { params: { source } } : undefined,
+  );
   return data.configs ?? [];
 }
 
@@ -53,11 +78,11 @@ export async function fetchAnkiConfig(configId: string): Promise<AnkiConfig> {
 
 export async function saveAnkiConfig(
   payload: SaveAnkiConfigPayload,
-): Promise<{ message: string }> {
-  return ankiClient.post<{ message: string }, SaveAnkiConfigPayload>(
-    "configs",
-    payload,
-  );
+): Promise<{ message: string; config?: AnkiConfig }> {
+  return ankiClient.post<
+    { message: string; config?: AnkiConfig },
+    SaveAnkiConfigPayload
+  >("configs", payload);
 }
 
 export async function fetchAnkiDeckCards(deckId: number): Promise<string[]> {
@@ -69,10 +94,29 @@ export async function fetchAnkiDeckCards(deckId: number): Promise<string[]> {
 
 export async function createAnkiDeckCard(
   deckId: number,
-  payload: AnkiConfig,
-): Promise<{ note: unknown }> {
-  return ankiClient.post<{ note: unknown }, AnkiConfig>(
+  payload: CreateAnkiCardPayload,
+): Promise<{ note: number }> {
+  return ankiClient.post<{ note: number }, CreateAnkiCardPayload>(
     `decks/${deckId}/cards`,
     payload,
   );
+}
+
+export async function fetchAnkiDeckNotes(
+  deckId: number,
+  query: string,
+): Promise<AnkiNotePreview[]> {
+  const data = await ankiClient.get<{ notes: AnkiNotePreview[] }>(
+    `decks/${deckId}/notes`,
+    { params: { query } },
+  );
+  return data.notes;
+}
+
+export async function updateAnkiDeckCard(
+  deckId: number,
+  noteId: number,
+  payload: CreateAnkiCardPayload,
+): Promise<{ note: number; fields: Record<string, string> }> {
+  return ankiClient.put(`decks/${deckId}/cards/${noteId}`, payload);
 }

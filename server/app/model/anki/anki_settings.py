@@ -1,4 +1,12 @@
+from enum import StrEnum
+
 from mongoengine import DictField, Document, IntField, StringField
+
+
+class AnkiSource(StrEnum):
+    TTS = "tts"
+    MINING = "mining"
+    CHAT = "chat"
 
 
 class AnkiSettings(Document):
@@ -7,6 +15,9 @@ class AnkiSettings(Document):
     deck_name = StringField(required=True)
     model_id = IntField(required=True)
     model_name = StringField(required=True)
+    source = StringField(
+        choices=[source.value for source in AnkiSource], default=AnkiSource.MINING.value
+    )
     settings = DictField()
 
     meta = {"collection": "anki_settings"}  # noqa: RUF012

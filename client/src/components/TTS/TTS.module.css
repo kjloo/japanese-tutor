@@ -322,3 +322,11 @@
   text-decoration: underline;
   font-weight: 500;
 }
+
+.playerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75em;
+}

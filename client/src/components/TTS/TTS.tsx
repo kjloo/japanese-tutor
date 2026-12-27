@@ -32,6 +32,8 @@ import {
   hasCloneNames,
 } from "../../api/speech/profileNames";
 import styles from "./TTS.module.css";
+import { AnkiSource } from "../../types/AnkiTypes";
+import AnkiExporter from "../AnkiExporter/AnkiExporter";
 import VoiceProfileEditor from "./VoiceProfileEditor";
 
 const modeLabels: Record<TTSMode, string> = {
@@ -129,6 +131,8 @@ const TTS: FunctionComponent = () => {
   const [error, setError] = useState("");
   const [mp3Url, setMp3Url] = useState("");
   const [mp3Filename, setMp3Filename] = useState("");
+  const [generatedText, setGeneratedText] = useState("");
+  const [exportOpen, setExportOpen] = useState(false);
 
   useEffect(() => {
     if (copyStatus !== "copied") return;
@@ -255,6 +259,7 @@ const TTS: FunctionComponent = () => {
     setError("");
     setMp3Url("");
     setMp3Filename("");
+    setExportOpen(false);
 
     const payload: GenerateSpeechPayload = {
       mode,
@@ -284,6 +289,7 @@ const TTS: FunctionComponent = () => {
       const result = await generateSpeech(payload);
       setMp3Url(result.url);
       setMp3Filename(result.filename);
+      setGeneratedText(payload.text);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Generation failed");
     }
@@ -721,7 +727,7 @@ const TTS: FunctionComponent = () => {
           <audio controls src={mp3Url} className={styles.audio}>
             Your browser does not support the audio element.
           </audio>
-          <div>
+          <div className={styles.playerActions}>
             <a
               href={mp3Url}
               download={mp3Filename || "output.mp3"}
@@ -729,8 +735,25 @@ const TTS: FunctionComponent = () => {
             >
               Download {mp3Filename || "output.mp3"}
             </a>
+            {mp3Filename && (
+              <button
+                type="button"
+                aria-expanded={exportOpen}
+                onClick={() => setExportOpen((open) => !open)}
+              >
+                {exportOpen ? "Hide Anki export" : "Export to Anki"}
+              </button>
+            )}
           </div>
         </div>
+      )}
+      {mp3Url && mp3Filename && exportOpen && (
+        <AnkiExporter
+          key={mp3Filename}
+          source={AnkiSource.TTS}
+          audioFilename={mp3Filename}
+          sentence={generatedText}
+        />
       )}
     </div>
   );

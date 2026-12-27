@@ -2,6 +2,7 @@ from typing import ClassVar, override
 
 from app.form.base_form import BaseForm
 from app.gateway.anki.anki_card_request import AnkiCardRequest
+from app.model.anki.anki_values import AnkiValues
 
 
 class AnkiCardForm(BaseForm):
@@ -16,11 +17,29 @@ class AnkiCardForm(BaseForm):
         self.deck_name = json_data.get("deck_name", "")
         self.model_name = json_data.get("model_name", "")
         self.settings = json_data.get("settings", "")
+        self.values = json_data.get("values")
+        self.audio_filename = json_data.get("audio_filename")
+        self.audio_field = json_data.get("audio_field", "sentence_audio")
         super().__init__()
 
     def to_req(self) -> AnkiCardRequest:
+        values = None
+        if self.values is not None:
+            values = AnkiValues(
+                **{
+                    key: value
+                    for key in AnkiValues.attributes()
+                    if (value := self.values.get(key)) and value.strip()
+                }
+            )
         return AnkiCardRequest(
-            self.deck_id, self.deck_name, self.model_name, self.settings
+            self.deck_id,
+            self.deck_name,
+            self.model_name,
+            self.settings,
+            values=values,
+            audio_filename=self.audio_filename,
+            audio_field=self.audio_field,
         )
 
     @override
@@ -33,3 +52,20 @@ class AnkiCardForm(BaseForm):
             raise ValueError("Model name cannot be empty")
         if not self.settings:
             raise ValueError("Settings cannot be empty")
+        if self.values is not None and (
+            not isinstance(self.values, dict)
+            or any(
+                not isinstance(value, str)
+                for key, value in self.values.items()
+                if key in AnkiValues.attributes()
+            )
+        ):
+            raise ValueError("Anki values must be an object with text values")
+        if self.audio_filename is not None and (
+            not isinstance(self.audio_filename, str)
+            or not self.audio_filename.lower().endswith(".mp3")
+            or any(token in self.audio_filename for token in ("/", "\\", "..", "\0"))
+        ):
+            raise ValueError("Audio filename must be a generated MP3 basename")
+        if self.audio_field not in ("audio", "sentence_audio"):
+            raise ValueError("Audio field must be audio or sentence_audio")

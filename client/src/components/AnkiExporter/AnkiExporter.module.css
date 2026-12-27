@@ -1,0 +1,118 @@
+.field {
+  margin-bottom: 1em;
+}
+
+.label {
+  display: block;
+  margin-bottom: 0.5em;
+  font-size: 1em;
+  color: #333;
+}
+
+.input,
+.select {
+  width: 100%;
+  padding: 0.5em 0.75em;
+  font-size: 1em;
+  box-sizing: border-box;
+  border: 1px solid #d1d5db;
+  border-radius: 0.375em;
+  background: #f9fafb;
+  color: #222;
+  outline: none;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+  font-family: inherit;
+}
+
+.input:focus,
+.select:focus {
+  border-color: #4caf50;
+  background: #fff;
+}
+
+.input {
+  margin-left: 0;
+  width: 100%;
+}
+
+.help {
+  font-size: 0.8em;
+  color: #666;
+  margin: 0.25em 0 1em 0;
+}
+
+.field .help {
+  margin-bottom: 0;
+}
+
+.helpError {
+  color: #c62828;
+}
+
+.ankiDialog {
+  width: min(35rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid #bbd7c1;
+  border-radius: 0.85rem;
+  color: #23362a;
+  background: #fbfdfb;
+  box-shadow: 0 1rem 3rem #102e213b;
+  font-family: system-ui, sans-serif;
+}
+
+.ankiDialog::backdrop {
+  background: #14332270;
+}
+
+.ankiDialog > :global(.card) {
+  box-sizing: border-box;
+  max-width: none;
+  margin: 0;
+  padding: clamp(0.75rem, 4vw, 2rem);
+  border-radius: inherit;
+  box-shadow: none;
+}
+
+.exportPanel {
+  margin-top: 1.5em;
+  padding-top: 0.75em;
+  border-top: 1px solid #cfe3d4;
+}
+
+.exportPanel .profileRow {
+  flex-wrap: wrap;
+}
+
+.profileRow {
+  display: flex;
+  gap: 0.5em;
+  align-items: center;
+}
+
+.profileRow .select {
+  flex: 1;
+  min-width: 0;
+}
+
+.preview {
+  margin: 0.5em 0;
+  overflow-wrap: anywhere;
+}
+
+.preview dd {
+  margin-inline-start: 1em;
+}
+
+@media (max-width: 28rem) {
+  .ankiDialog {
+    scroll-padding: 7rem 0 4.5rem;
+  }
+
+  html:has(.ankiDialog[open]) {
+    overflow: hidden;
+  }
+}

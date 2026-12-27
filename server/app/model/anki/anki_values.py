@@ -20,6 +20,7 @@ class AnkiValues:
     romaji: str | None = None
     sentence: str | None = None
     sentence_audio: str | None = None
+    sentence_furigana: str | None = None
     translation: str | None = None
 
     @classmethod

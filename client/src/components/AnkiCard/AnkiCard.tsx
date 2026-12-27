@@ -1,4 +1,4 @@
-import { useState, useEffect, FunctionComponent } from "react";
+import { FunctionComponent, useEffect, useId, useState } from "react";
 import {
   fetchAnkiConfigFields,
   fetchAnkiConfigs,
@@ -7,248 +7,390 @@ import {
   fetchAnkiModels,
   saveAnkiConfig,
 } from "../../api/anki";
+import { toApiError } from "../../api/client";
+import { AnkiConfig, AnkiSource, ankiFieldLabels } from "../../types/AnkiTypes";
 import commonStyles from "../CommonConfigs.module.css";
-import type { AnkiConfig } from "../../types/AnkiTypes";
 
 interface AnkiCardProps {
   onCancel: () => void;
+  defaultSource?: AnkiSource;
+  onSaved?: (config?: AnkiConfig) => void;
 }
 
-const AnkiCard: FunctionComponent<AnkiCardProps> = ({ onCancel }) => {
+const sourceLabels = {
+  [AnkiSource.TTS]: "TTS",
+  [AnkiSource.MINING]: "Mining",
+  [AnkiSource.CHAT]: "Chat",
+};
+
+const AnkiCard: FunctionComponent<AnkiCardProps> = ({
+  onCancel,
+  defaultSource = AnkiSource.MINING,
+  onSaved,
+}) => {
+  const id = useId();
+  const [source, setSource] = useState(defaultSource);
   const [configs, setConfigs] = useState<AnkiConfig[]>([]);
-  const [selectedConfig, setSelectedConfig] = useState<AnkiConfig | null>(null);
-  const [decks, setDecks] = useState(new Map<string, number>());
-  const [configName, setConfigName] = useState<string | null>(null);
-  const [selectedDeck, setSelectedDeck] = useState<string>("");
-  const [selectedDeckId, setSelectedDeckId] = useState<number>(0);
-  const [models, setModels] = useState(new Map<string, number>());
-  const [selectedModel, setSelectedModel] = useState<string>("");
-  const [selectedModelId, setSelectedModelId] = useState<number>(0);
-  const [modelSelected, setModelSelected] = useState(false);
+  const [selectedConfig, setSelectedConfig] = useState<AnkiConfig>();
+  const [isCreatingNew, setIsCreatingNew] = useState(false);
+  const [decks, setDecks] = useState<Record<string, number>>({});
+  const [models, setModels] = useState<Record<string, number>>({});
+  const [configName, setConfigName] = useState("");
+  const [deck, setDeck] = useState<string>();
+  const [model, setModel] = useState<string>();
+  const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [editingFields, setEditingFields] = useState(false);
   const [modelFields, setModelFields] = useState<string[]>([]);
-  const [settingsFields, setSettingsFields] = useState<string[]>([]);
-  const [configFieldsSelected, setConfigFieldsSelected] = useState<
-    Record<string, string>
-  >({});
+  const [sourceFields, setSourceFields] = useState<string[]>([]);
+  const [loadingChoices, setLoadingChoices] = useState(true);
+  const [loadingConfigs, setLoadingConfigs] = useState(true);
+  const [loadingFields, setLoadingFields] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [choicesError, setChoicesError] = useState("");
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+
+  const deckName = deck ?? Object.keys(decks)[0] ?? "";
+  const modelName = model ?? Object.keys(models)[0] ?? "";
+  const deckId = decks[deckName];
+  const modelId = models[modelName];
+
+  function selectConfig(config?: AnkiConfig) {
+    setSelectedConfig(config);
+    setIsCreatingNew(!config);
+    setConfigName(config?.name ?? "");
+    setDeck(config?.deck_name);
+    setModel(config?.model_name);
+    setMapping(config?.settings ?? {});
+  }
 
   useEffect(() => {
-    // Fetch Anki decks from the API
-    const fetchDecks = async () => {
-      try {
-        const decksData = await fetchAnkiDecks();
-        const deckMap: [string, number][] = Object.entries(decksData);
-        setDecks(new Map(deckMap));
-        if (deckMap.length > 0) {
-          const [deckFirstKey, deckFirstValue] = deckMap[0];
-          setSelectedDeck(deckFirstKey);
-          setSelectedDeckId(deckFirstValue);
-        }
-
-        const modelsData = await fetchAnkiModels();
-        const modelMap: [string, number][] = Object.entries(modelsData);
-        setModels(new Map(modelMap));
-        if (modelMap.length > 0) {
-          const [modelFirstKey, modelFirstValue] = modelMap[0];
-          setSelectedModel(modelFirstKey);
-          setSelectedModelId(modelFirstValue);
-        }
-      } catch (error) {
-        console.error("Error fetching Anki models:", error);
-      }
+    let active = true;
+    Promise.all([fetchAnkiDecks(), fetchAnkiModels()])
+      .then(([loadedDecks, loadedModels]) => {
+        if (!active) return;
+        setDecks(loadedDecks);
+        setModels(loadedModels);
+      })
+      .catch((err) => {
+        if (active)
+          setChoicesError(
+            "Could not load Anki decks or note types: " +
+              toApiError(err).message,
+          );
+      })
+      .finally(() => {
+        if (active) setLoadingChoices(false);
+      });
+    return () => {
+      active = false;
     };
-    const fetchConfigs = async () => {
-      try {
-        const fetchedConfigs = await fetchAnkiConfigs();
-        setConfigs(fetchedConfigs);
-        setSelectedConfig(fetchedConfigs.length > 0 ? fetchedConfigs[0] : null);
-      } catch (error) {
-        console.error("Error fetching configs:", error);
-      }
-    };
-    void fetchDecks();
-    void fetchConfigs();
   }, []);
 
   useEffect(() => {
-    const fetchModelFieldsAndSettings = async () => {
-      if (modelSelected && selectedModelId) {
-        try {
-          setModelFields(await fetchAnkiModelFields(selectedModelId));
-          setSettingsFields(await fetchAnkiConfigFields());
-        } catch (error) {
-          console.error("Error fetching Anki model fields:", error);
-        }
-      }
+    let active = true;
+    fetchAnkiConfigs(source)
+      .then((items) => {
+        if (!active) return;
+        setConfigs(items);
+        selectConfig(items[0]);
+      })
+      .catch((err) => {
+        if (active)
+          setError(
+            "Could not load Anki configurations: " + toApiError(err).message,
+          );
+      })
+      .finally(() => {
+        if (active) setLoadingConfigs(false);
+      });
+    return () => {
+      active = false;
     };
-    void fetchModelFieldsAndSettings();
-  }, [modelSelected, selectedModelId]);
+  }, [source]);
 
-  const settingsFieldsDropDown = (field: string) => {
-    return (
-      <select
-        className={commonStyles.configSelect}
-        onChange={(e) => handleFieldChange(field, e.target.value)}
-        value={configFieldsSelected[field] || ""}
-        name={settingsFields[0]}
-      >
-        <option value="">Select...</option>
-        {settingsFields.map((optionField, index) => (
-          <option key={index} value={optionField}>
-            {optionField}
-          </option>
-        ))}
-      </select>
-    );
-  };
+  useEffect(() => {
+    if (!editingFields || !modelId) return;
+    let active = true;
+    Promise.all([fetchAnkiModelFields(modelId), fetchAnkiConfigFields(source)])
+      .then(([fields, values]) => {
+        if (!active) return;
+        setModelFields(fields);
+        setSourceFields(values);
+      })
+      .catch((err) => {
+        if (active)
+          setError("Could not load Anki fields: " + toApiError(err).message);
+      })
+      .finally(() => {
+        if (active) setLoadingFields(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [editingFields, modelId, source]);
 
-  const handleConfigChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
-    const selectedConfigId = event.target.value;
-    const config = configs.find((c) => c._id === selectedConfigId);
-    if (config) {
-      setSelectedConfig(config);
-      setConfigName(config.name);
-      setSelectedDeck(config.deck_name);
-      setSelectedDeckId(config.deck_id);
-      setSelectedModel(config.model_name);
-      setSelectedModelId(config.model_id);
-      setConfigFieldsSelected(config.settings || {});
-    } else {
-      setSelectedConfig(null);
-      setConfigName("");
-      setSelectedDeck("");
-      setSelectedDeckId(0);
-      setSelectedModel("");
-      setSelectedModelId(0);
-      setConfigFieldsSelected({});
-    }
-  };
+  const settings = Object.fromEntries(
+    modelFields
+      .filter((field) => sourceFields.includes(mapping[field]))
+      .map((field) => [field, mapping[field]]),
+  );
 
-  const handleDeckChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
-    const selectedDeckName = event.target.value;
-    const deckId = decks.get(selectedDeckName) || 0;
-    setSelectedDeck(selectedDeckName);
-    setSelectedDeckId(deckId);
-  };
-
-  const handleModelChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
-    const selectedModelName = event.target.value;
-    const modelId = models.get(selectedModelName) || 0;
-    setSelectedModel(selectedModelName);
-    setSelectedModelId(modelId);
-  };
-
-  const handleModelSelect = async () => {
-    setModelSelected(true);
-  };
-
-  const handleFieldChange = (field: string, value: string) => {
-    setConfigFieldsSelected((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
-  };
-
-  const handleConfigSubmit = async () => {
+  async function submit() {
+    setSaving(true);
+    setError("");
+    setStatus("");
     try {
-      const configJson = {
-        name: configName,
-        deck_id: selectedDeckId,
-        deck_name: selectedDeck,
-        model_id: selectedModelId,
-        model_name: selectedModel,
-        settings: configFieldsSelected,
+      const saved = await saveAnkiConfig({
+        name: configName.trim(),
+        deck_id: deckId,
+        deck_name: deckName,
+        model_id: modelId,
+        model_name: modelName,
+        source,
+        settings,
         ...(selectedConfig ? { id: selectedConfig._id } : {}),
-      };
-      await saveAnkiConfig(configJson);
-      console.log("Configuration saved successfully");
-      onCancel();
-    } catch (error) {
-      console.error("Error saving Anki configuration:", error);
+      });
+      const config = saved.config;
+      if (config) {
+        setConfigs((items) =>
+          items.some((item) => item._id === config._id)
+            ? items.map((item) => (item._id === config._id ? config : item))
+            : [...items, config],
+        );
+        selectConfig(config);
+      }
+      setStatus(saved.message);
+      onSaved?.(config);
+    } catch (err) {
+      setError("Could not save Anki configuration: " + toApiError(err).message);
+    } finally {
+      setSaving(false);
     }
-  };
+  }
 
   return (
     <div className="card">
       <h1 className="title">Anki Settings</h1>
-      {!modelSelected ? (
+      {!editingFields ? (
         <>
           <div className={commonStyles.configContainer}>
             <div className={commonStyles.configRow}>
-              <label className={commonStyles.configLabel}>
-                Configuration Name
+              <label
+                className={commonStyles.configLabel}
+                htmlFor={id + "-source"}
+              >
+                Source
               </label>
-              {configName === "" ? (
-                <input
-                  type="text"
-                  className={commonStyles.configInput}
-                  value={configName ? configName : ""}
-                  onChange={(e) => setConfigName(e.target.value)}
-                  placeholder="Enter configuration name"
-                />
-              ) : (
-                <select
-                  className={commonStyles.configInput}
-                  onChange={handleConfigChange}
-                  value={selectedConfig?._id || ""}
-                >
-                  {configs.map((config) => (
-                    <option key={config._id} value={config._id}>
-                      {config.name}
-                    </option>
-                  ))}
-                  <option value="">Create New Configuration</option>
-                </select>
-              )}
-            </div>
-            <h2 className="subtitle">Choose an Anki Deck</h2>
-            <div className={commonStyles.configRow}>
-              <label className={commonStyles.configLabel}>Deck</label>
               <select
+                id={id + "-source"}
                 className={commonStyles.configSelect}
-                onChange={handleDeckChange}
-                value={selectedDeck}
+                value={source}
+                onChange={(event) => {
+                  setLoadingConfigs(true);
+                  setConfigs([]);
+                  setStatus("");
+                  setError("");
+                  setSource(event.target.value as AnkiSource);
+                }}
               >
-                {Array.from(decks.entries()).map(([deck], index) => (
-                  <option key={index} value={deck}>
-                    {deck}
+                {Object.entries(sourceLabels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
                   </option>
                 ))}
               </select>
             </div>
-            <div className={commonStyles.configRow}>
-              <label className={commonStyles.configLabel}>Model</label>
-              <select
-                className={commonStyles.configSelect}
-                onChange={handleModelChange}
-                value={selectedModel}
-              >
-                {Array.from(models.entries()).map(([model], index) => (
-                  <option key={index} value={model}>
-                    {model}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {(loadingChoices || loadingConfigs) && (
+              <p role="status">Loading Anki settings…</p>
+            )}
+            {!loadingChoices && !loadingConfigs && !choicesError && (
+              <>
+                {configs.length > 0 && (
+                  <div className={commonStyles.configRow}>
+                    <label
+                      className={commonStyles.configLabel}
+                      htmlFor={id + "-config"}
+                    >
+                      Configuration
+                    </label>
+                    <select
+                      id={id + "-config"}
+                      className={commonStyles.configSelect}
+                      value={selectedConfig?._id ?? ""}
+                      onChange={(event) => {
+                        selectConfig(
+                          configs.find(
+                            (config) => config._id === event.target.value,
+                          ),
+                        );
+                        setStatus("");
+                        setError("");
+                      }}
+                    >
+                      {configs.map((config) => (
+                        <option key={config._id} value={config._id}>
+                          {config.name}
+                        </option>
+                      ))}
+                      <option value="">Create New Configuration</option>
+                    </select>
+                  </div>
+                )}
+                {isCreatingNew && (
+                  <div className={commonStyles.configRow}>
+                    <label
+                      className={commonStyles.configLabel}
+                      htmlFor={id + "-name"}
+                    >
+                      Configuration Name
+                    </label>
+                    <input
+                      id={id + "-name"}
+                      type="text"
+                      className={commonStyles.configInput}
+                      value={configName}
+                      onChange={(event) => setConfigName(event.target.value)}
+                    />
+                  </div>
+                )}
+                <div className={commonStyles.configRow}>
+                  <label
+                    className={commonStyles.configLabel}
+                    htmlFor={id + "-deck"}
+                  >
+                    Deck
+                  </label>
+                  <select
+                    id={id + "-deck"}
+                    className={commonStyles.configSelect}
+                    value={deckName}
+                    onChange={(event) => setDeck(event.target.value)}
+                  >
+                    {!deckId && (
+                      <option value={deckName}>Choose an Anki deck</option>
+                    )}
+                    {Object.keys(decks).map((name) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className={commonStyles.configRow}>
+                  <label
+                    className={commonStyles.configLabel}
+                    htmlFor={id + "-model"}
+                  >
+                    Note type
+                  </label>
+                  <select
+                    id={id + "-model"}
+                    className={commonStyles.configSelect}
+                    value={modelName}
+                    onChange={(event) => {
+                      setModel(event.target.value);
+                      setMapping({});
+                    }}
+                  >
+                    {!modelId && (
+                      <option value={modelName}>
+                        Choose an Anki note type
+                      </option>
+                    )}
+                    {Object.keys(models).map((name) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
           </div>
-          <button onClick={handleModelSelect}>Select Model</button>
+          <button
+            type="button"
+            disabled={
+              loadingChoices ||
+              loadingConfigs ||
+              !configName.trim() ||
+              !deckId ||
+              !modelId
+            }
+            onClick={() => {
+              setError("");
+              setStatus("");
+              setLoadingFields(true);
+              setModelFields([]);
+              setSourceFields([]);
+              setEditingFields(true);
+            }}
+          >
+            Select Model
+          </button>
         </>
       ) : (
         <>
           <div className={commonStyles.configContainer}>
             <h2 className="subtitle">Field Configuration</h2>
+            <p>
+              Choose one {sourceLabels[source]} value for each Anki field you
+              want to fill.
+            </p>
+            {loadingFields && <p role="status">Loading Anki fields…</p>}
             <div className={commonStyles.configScrollable}>
               {modelFields.map((field, index) => (
-                <div className={commonStyles.configRow} key={index}>
-                  <label className={commonStyles.configLabel}>{field}</label>
-                  {settingsFieldsDropDown(field)}
+                <div className={commonStyles.configRow} key={field}>
+                  <label
+                    className={commonStyles.configLabel}
+                    htmlFor={id + "-field-" + index}
+                  >
+                    {field}
+                  </label>
+                  <select
+                    id={id + "-field-" + index}
+                    className={commonStyles.configSelect}
+                    value={settings[field] ?? ""}
+                    disabled={saving}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setMapping((previous) => ({
+                        ...previous,
+                        [field]: value,
+                      }));
+                    }}
+                  >
+                    <option value="">Do not map</option>
+                    {sourceFields.map((value) => (
+                      <option key={value} value={value}>
+                        {ankiFieldLabels[value] ?? value}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               ))}
             </div>
           </div>
-          <button onClick={handleConfigSubmit}>Submit</button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              setEditingFields(false);
+              setError("");
+            }}
+          >
+            Back
+          </button>
+          <button
+            type="button"
+            disabled={saving || Object.keys(settings).length === 0}
+            onClick={submit}
+          >
+            {saving ? "Saving…" : "Save Configuration"}
+          </button>
         </>
       )}
-      <button onClick={onCancel}>Cancel</button>
+      <button type="button" disabled={saving} onClick={onCancel}>
+        Cancel
+      </button>
+      {(choicesError || error) && <p role="alert">{choicesError || error}</p>}
+      {status && <p role="status">{status}</p>}
     </div>
   );
 };

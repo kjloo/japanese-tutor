@@ -53,9 +53,9 @@ to FastAPI.
 | `ProcessSettings` | Lists inputs and submits the selected processing settings | `GET /api/io/inputs`, `GET /api/anki/configs` |
 | `WordCheckForm` | Shows each word and accepts answers via buttons or `y`/`n` | Socket.IO `word_check` → emits `word_response` |
 | `VideoPlayer` | Plays the first selected source, using sanitized styled cues but not the returned frequency map; **Create Anki Card** posts the selected card config only, so the server uses sample values, not a word from the video | `GET /api/video/stream/{src}`, `POST /api/video/subtitles/{src}`, `GET /api/anki/configs/{id}`, `POST /api/anki/decks/{id}/cards` |
-| `AnkiCard` | Anki deck/model browser and config editor | `GET/POST /api/anki/*` |
+| `AnkiCard` | Anki deck and note type browser and configuration editor for TTS, Mining, and Chat | `GET/POST /api/anki/*` |
 | `Chat` | Spoken and typed practice with the Conversation Partner and on-demand Tutor lessons based on selected replies | `POST /api/llm/chat`, `POST /api/llm/explain`, `POST /api/speech/transcribe`, `POST /api/speech/generate` |
-| `TTS` | Clone or design a voice; play and download generated clips. Both modes require a filename, text, and language. Clone also requires a profile and mood; Generate Voice requires a voice description and valid sampling inputs. The pencil and + icons open `VoiceProfileEditor` for the selected profile and mood or for a new profile. | `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate` |
+| `TTS` | Clone or design a voice; play, download, and export generated clips to Anki. Both modes require a filename, text, and language. Clone also requires a profile and mood; Generate Voice requires a voice description and valid sampling inputs. The pencil and + icons open `VoiceProfileEditor` for the selected profile and mood or for a new profile. | `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate`, `POST /api/anki/decks/{id}/cards` |
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
 | `WaveformEditor` | Shows the reference audio waveform from the original WAV. Trim handles can be dragged or moved with arrow keys (0.05 s, Shift 0.5 s); dragging across the waveform selects a middle section to play or remove, and removed sections can be restored. **Set exact times** has numeric trim and selection inputs. **Clip volume** ranges from -12 to +12 dB and warns when the edit would clip. One player switches between **Original** and **Edited**; Edited playback renders the recipe on the server when Play is clicked. **Undo** (Ctrl/Cmd+Z) and **Revert to saved** change only the audio edits. | `GET /api/speech/profiles/{profile_id}/moods/{mood_id}/audio`, `POST /api/speech/profiles/preview`, `POST /api/speech/profiles/{profile_id}/moods/{mood_id}/preview` |
 
@@ -138,6 +138,36 @@ readings. Input whitespace is removed, and one ASCII space is inserted
 before each furigana block except at the start of the result. Copy leaves the
 original field unchanged, is disabled for blank text or while copying, and
 reports success or failure beside the field.
+
+Generating a clip in either mode makes no Anki or translation requests.
+Open **Export to Anki** next to the download link to see the audio filename
+and the sentence used to generate that clip. After loading the configuration
+list, export prepares bracketed furigana and local dictionary values for the
+first candidate word. It requests English translation from the configured LLM
+only if the selected configuration maps translation or you click **Translate**.
+**Word from sentence** changes the dictionary values to the
+chosen word. All text values remain editable, including when translation
+or lookup is unavailable. **Refresh suggestions** reprocesses the current
+sentence without replacing manual edits, and **Generate furigana** fills in
+the reading on demand. Choose a saved TTS
+configuration or use **Manage Anki configurations** to choose an Anki deck
+and note type, then select one source value per destination field. Saving
+refreshes the export configuration list. The shared `AnkiExporter` accepts
+a TTS, Mining or Chat source. **Create new card** is the default and a
+duplicate shows a conflict without updating the existing note.
+**Find matching card to update** opens Update mode and searches the selected
+deck using the first non-blank mapped value from the draft. It keeps all
+draft edits and leaves the note selection empty, even for one match.
+You can also choose **Update existing card** directly and search the deck.
+Pick a note of
+the configured type and select which non-blank fields (or audio mapping)
+to update. Unselected and blank fields, untouched recordings, and review
+history are preserved. After a successful update, the preview shows the saved
+fields and audio reference without making another search request. Export
+reports the note ID or an error.
+The recording fills sentence audio only by default. A preset
+that maps only word audio requires explicit opt-in to use the sentence
+recording there. The mining form continues to list only mining configurations.
 
 In **Generate Voice** only, **Suggest voice description** uses **Text to
 speak** and the selected **Language** to fill the editable **Voice description** field via

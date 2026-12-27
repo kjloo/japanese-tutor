@@ -1,7 +1,7 @@
 from typing import ClassVar, override
 
 from app.form.base_form import BaseForm
-from app.model.anki.anki_settings import AnkiSettings
+from app.model.anki.anki_settings import AnkiSettings, AnkiSource
 
 
 class AnkiSettingsForm(BaseForm):
@@ -22,6 +22,7 @@ class AnkiSettingsForm(BaseForm):
         self.model_id = json_data.get("model_id", -1)
         self.model_name = json_data.get("model_name", "")
         self.settings = json_data.get("settings", {})
+        self.source = AnkiSource(json_data.get("source", AnkiSource.MINING.value)).value
         super().__init__()
 
     def to_model(self) -> AnkiSettings:
