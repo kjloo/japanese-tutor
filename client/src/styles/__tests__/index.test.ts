@@ -37,7 +37,7 @@ describe("global dropdown styles", () => {
       "data:image/svg+xml",
     );
     expect(style.getPropertyValue("background-position")).toBe(
-      "right 0.75em center",
+      "calc(100% - 0.75em) center",
     );
     expect(style.getPropertyValue("background-size")).toMatch(
       /^1em(?: auto)?$/,
