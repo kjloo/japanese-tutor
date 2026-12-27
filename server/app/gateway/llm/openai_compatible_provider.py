@@ -13,6 +13,7 @@ class OpenAICompatibleProvider(LLMProvider):
         temperature: float,
         timeout: int,
         api_key: str | None = None,
+        chat_template_kwargs: dict[str, object] | None = None,
     ):
         self.name = name
         self.base_url = base_url.rstrip("/")
@@ -20,21 +21,26 @@ class OpenAICompatibleProvider(LLMProvider):
         self.temperature = temperature
         self.timeout = timeout
         self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self.chat_template_kwargs = chat_template_kwargs
 
     def generate(self, prompt: str, system_prompt: str, max_tokens: int) -> str | None:
+        payload = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": prompt},
+            ],
+            "temperature": self.temperature,
+            "max_tokens": max_tokens,
+            "stream": False,
+        }
+        if self.chat_template_kwargs is not None:
+            payload["chat_template_kwargs"] = self.chat_template_kwargs
+
         try:
             response = requests.post(
                 f"{self.base_url}/chat/completions",
-                json={
-                    "model": self.model,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": prompt},
-                    ],
-                    "temperature": self.temperature,
-                    "max_tokens": max_tokens,
-                    "stream": False,
-                },
+                json=payload,
                 headers=self.headers,
                 timeout=self.timeout,
             )
