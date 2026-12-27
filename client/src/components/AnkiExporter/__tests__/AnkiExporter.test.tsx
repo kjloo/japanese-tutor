@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   createAnkiDeckCard,
@@ -95,6 +95,15 @@ it("requires an explicit note and fields before updating, leaving other fields a
   });
   expect(submit).toBeDisabled();
   fireEvent.click(screen.getByLabelText("Update Back"));
+  const changes = screen.getByRole("region", { name: "Review changes" });
+  expect(changes).toHaveTextContent("Only selected fields will change");
+  expect(within(changes).getByRole("heading", { name: "Back" })).toBeVisible();
+  expect(within(changes).getByText("Old")).toBeVisible();
+  expect(within(changes).getByText("cat")).toBeVisible();
+  expect(within(changes).queryByRole("heading", { name: "Front" })).toBeNull();
+  expect(
+    screen.getByRole("heading", { name: /Selected note #123/ }),
+  ).toHaveTextContent("猫");
   fireEvent.click(submit);
   expect(await screen.findByText(/Updated Anki note #123/)).toBeInTheDocument();
   expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(1, "猫");
@@ -151,7 +160,12 @@ it("shows acknowledged definition, example, and stored audio without relying on 
   for (const field of Object.keys(savedFields)) {
     fireEvent.click(screen.getByLabelText("Update " + field));
   }
-  expect(screen.getByText(oldFields.Audio)).toBeInTheDocument();
+  expect(
+    screen.getByText(oldFields.Audio, { selector: "dd" }),
+  ).toBeInTheDocument();
+  const changes = screen.getByRole("region", { name: "Review changes" });
+  expect(within(changes).getByText(oldFields.Audio)).toBeVisible();
+  expect(within(changes).getByText(/New recording: demo.mp3/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Update card" }));
 
   expect(await screen.findByText("Updated Anki note #123")).toBeInTheDocument();
@@ -169,6 +183,7 @@ it("shows acknowledged definition, example, and stored audio without relying on 
     screen.getByText(oldFields.Front, { selector: "dd" }),
   ).toBeInTheDocument();
   expect(screen.getByLabelText("Existing note")).toHaveValue("123");
+  expect(screen.getByRole("button", { name: "Update card" })).toBeDisabled();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(fetchAnkiDeckNotes).toHaveBeenCalledTimes(1);
 });
@@ -186,6 +201,7 @@ it("reports empty and failed note searches without enabling update", async () =>
   expect(await screen.findByText("No matching notes.")).toBeInTheDocument();
   fireEvent.click(find);
   expect(await screen.findByRole("alert")).toHaveTextContent("Anki is offline");
+  expect(screen.queryByRole("heading", { name: /Selected note/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Update card" })).toBeDisabled();
 });
 

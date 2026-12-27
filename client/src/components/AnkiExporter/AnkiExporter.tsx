@@ -24,8 +24,8 @@ const defaultFields = [
   "sentence",
   "sentence_furigana",
   "translation",
-  "kanji",
   "definition",
+  "kanji",
 ];
 const wordFields = [
   "kanji",
@@ -35,6 +35,13 @@ const wordFields = [
   "part_of_speech",
 ];
 const preparedFields = ["sentence_furigana", "translation", ...wordFields];
+const shortFields = ["kanji", "hiragana", "romaji", "part_of_speech"];
+
+function noteTitle(note: AnkiNotePreview) {
+  return (
+    Object.values(note.fields).find((value) => value.trim()) || "Untitled note"
+  );
+}
 
 export default function AnkiExporter({
   source,
@@ -105,6 +112,7 @@ export default function AnkiExporter({
       patchFields.includes(destination),
     ),
   );
+  const changes = Object.entries(updateSettings);
   const fields = [
     ...new Set([
       ...defaultFields,
@@ -274,8 +282,7 @@ export default function AnkiExporter({
 
   async function exportNote() {
     if (!config) return;
-    if (isUpdate && (!target || Object.keys(updateSettings).length === 0))
-      return;
+    if (isUpdate && (!target || changes.length === 0)) return;
     setExporting(true);
     setError("");
     setStatus("");
@@ -313,6 +320,7 @@ export default function AnkiExporter({
                 : note,
             ) ?? null,
         );
+        setPatchFields([]);
         setStatus("Updated Anki note #" + result.note);
       } else {
         const result = await createAnkiDeckCard(config.deck_id, payload);
@@ -336,137 +344,323 @@ export default function AnkiExporter({
 
   return (
     <section className={styles.exportPanel} aria-labelledby={id + "-heading"}>
-      <h2 id={id + "-heading"}>Export to Anki</h2>
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={id + "-config"}>
-          Anki configuration
-        </label>
-        <div className={styles.profileRow}>
-          <select
-            id={id + "-config"}
-            className={styles.select}
-            value={config?._id ?? ""}
-            disabled={loading || exporting || configs.length === 0}
-            onChange={(event) => {
-              setSelectedId(event.target.value);
-              resetTarget();
-              setUseWordAudio(false);
-              setStatus("");
-              setError("");
-            }}
-          >
-            {configs.length === 0 && (
-              <option value="">
-                {loading ? "Loading configurations…" : "No configurations"}
-              </option>
-            )}
-            {configs.map((item) => (
-              <option key={item._id} value={item._id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-          <button
-            ref={manageButton}
-            type="button"
-            aria-haspopup="dialog"
-            disabled={exporting}
-            onClick={() => {
-              setManaging(true);
-              dialog.current?.showModal();
-            }}
-          >
-            Manage Anki configurations
-          </button>
-        </div>
-        {!loading && !error && configs.length === 0 && (
-          <p className={styles.help}>
-            No saved {source === AnkiSource.TTS ? "TTS" : "Anki"}{" "}
-            configurations.
-          </p>
-        )}
-      </div>
-      <fieldset className={styles.field} disabled={exporting}>
-        <legend>Action</legend>
-        {[
-          [AnkiExportMode.CREATE, "Create new card"],
-          [AnkiExportMode.UPDATE, "Update existing card"],
-        ].map(([value, label]) => (
-          <label key={value} className={styles.label}>
-            <input
-              type="radio"
-              name={id + "-mode"}
-              checked={mode === value}
-              onChange={() => {
-                setMode(value as AnkiExportMode);
-                resetTarget();
-                setError("");
-                setStatus("");
-              }}
-            />
-            {label}
-          </label>
-        ))}
-      </fieldset>
-      {isUpdate && config && (
+      <header className={styles.heading}>
+        <h2 id={id + "-heading"}>Export to Anki</h2>
+        <p>Choose where to send your draft and what to save.</p>
+      </header>
+      <div className={`${styles.box} ${styles.toolbar}`}>
         <div className={styles.field}>
-          <label className={styles.label} htmlFor={id + "-search"}>
-            Search notes
+          <label className={styles.label} htmlFor={id + "-config"}>
+            Anki configuration
           </label>
           <div className={styles.profileRow}>
-            <input
-              id={id + "-search"}
-              className={styles.input}
-              value={search}
-              disabled={exporting}
+            <select
+              id={id + "-config"}
+              className={styles.select}
+              value={config?._id ?? ""}
+              disabled={loading || exporting || configs.length === 0}
               onChange={(event) => {
-                setSearch(event.target.value);
+                setSelectedId(event.target.value);
                 resetTarget();
+                setUseWordAudio(false);
                 setStatus("");
                 setError("");
               }}
-            />
-            <button
-              type="button"
-              disabled={searching || exporting || loading}
-              onClick={() => void findNotes()}
             >
-              Find notes
+              {configs.length === 0 && (
+                <option value="">
+                  {loading ? "Loading configurations…" : "No configurations"}
+                </option>
+              )}
+              {configs.map((item) => (
+                <option key={item._id} value={item._id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+            <button
+              ref={manageButton}
+              type="button"
+              aria-label="Manage Anki configurations"
+              aria-haspopup="dialog"
+              disabled={exporting}
+              onClick={() => {
+                setManaging(true);
+                dialog.current?.showModal();
+              }}
+            >
+              Manage
             </button>
           </div>
-          {notes && notes.length === 0 && (
-            <p role="status">No matching notes.</p>
+          {!loading && !error && configs.length === 0 && (
+            <p className={styles.help}>
+              No saved {source === AnkiSource.TTS ? "TTS" : "Anki"}{" "}
+              configurations.
+            </p>
           )}
-          {notes && notes.length > 0 && (
-            <>
-              <label className={styles.label} htmlFor={id + "-note"}>
-                Existing note
+        </div>
+        <fieldset className={styles.mode} disabled={exporting}>
+          <legend>Action</legend>
+          <div className={styles.choices}>
+            {[
+              [AnkiExportMode.CREATE, "Create new card"],
+              [AnkiExportMode.UPDATE, "Update existing card"],
+            ].map(([value, label]) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name={id + "-mode"}
+                  checked={mode === value}
+                  onChange={() => {
+                    setMode(value as AnkiExportMode);
+                    resetTarget();
+                    setError("");
+                    setStatus("");
+                  }}
+                />
+                {label}
               </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+      {isUpdate && config && (
+        <section className={styles.box} aria-labelledby={id + "-find"}>
+          <h3 id={id + "-find"}>Find the note to update</h3>
+          <p className={styles.help}>
+            Only the note you select below can be updated. Search in{" "}
+            {config.deck_name}.
+          </p>
+          <div className={styles.searchGrid}>
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor={id + "-search"}>
+                Search notes
+              </label>
+              <div className={styles.profileRow}>
+                <input
+                  id={id + "-search"}
+                  className={styles.input}
+                  value={search}
+                  disabled={exporting}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    resetTarget();
+                    setStatus("");
+                    setError("");
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={searching || exporting || loading}
+                  onClick={() => void findNotes()}
+                >
+                  Find notes
+                </button>
+              </div>
+              {notes && notes.length === 0 && (
+                <p role="status">No matching notes.</p>
+              )}
+            </div>
+            {notes && notes.length > 0 && (
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor={id + "-note"}>
+                  Existing note
+                </label>
+                <select
+                  id={id + "-note"}
+                  className={styles.select}
+                  value={noteId ?? ""}
+                  disabled={exporting}
+                  onChange={(event) => {
+                    setNoteId(
+                      event.target.value ? Number(event.target.value) : null,
+                    );
+                    setPatchFields([]);
+                    setStatus("");
+                    setError("");
+                  }}
+                >
+                  <option value="">Choose a note</option>
+                  {notes.map((note) => (
+                    <option key={note.note_id} value={note.note_id}>
+                      #{note.note_id} · {noteTitle(note)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+      <section className={styles.box} aria-labelledby={id + "-draft"}>
+        <h3 id={id + "-draft"}>Card draft</h3>
+        <div className={styles.draftTools}>
+          {audioFilename && (
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor={id + "-audio"}>
+                Audio file
+              </label>
+              <input
+                id={id + "-audio"}
+                className={styles.input}
+                value={audioFilename}
+                readOnly
+              />
+              {config && !hasSentenceAudio && (
+                <p className={styles.help}>
+                  No sentence audio field is mapped.
+                </p>
+              )}
+              {hasSentenceAudio && hasWordAudio && (
+                <p className={styles.help}>
+                  The recording fills sentence audio only.
+                </p>
+              )}
+              {!hasSentenceAudio && hasWordAudio && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={useWordAudio}
+                    disabled={exporting}
+                    onChange={(event) => setUseWordAudio(event.target.checked)}
+                  />
+                  Use this sentence recording as word audio
+                </label>
+              )}
+            </div>
+          )}
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor={id + "-word"}>
+              Word from sentence
+            </label>
+            <div className={styles.profileRow}>
               <select
-                id={id + "-note"}
                 className={styles.select}
-                value={noteId ?? ""}
-                disabled={exporting}
-                onChange={(event) => {
-                  setNoteId(
-                    event.target.value ? Number(event.target.value) : null,
-                  );
-                  setPatchFields([]);
-                  setStatus("");
-                  setError("");
-                }}
+                id={id + "-word"}
+                value={selectedWord}
+                disabled={preparing || exporting || words.length === 0}
+                onChange={(event) => chooseWord(event.target.value)}
               >
-                <option value="">Choose a note</option>
-                {notes.map((note) => (
-                  <option key={note.note_id} value={note.note_id}>
-                    #{note.note_id} ·{" "}
-                    {Object.values(note.fields).find((value) => value.trim())}
+                {words.length === 0 && (
+                  <option value="">No word suggestions</option>
+                )}
+                {words.map(({ word }) => (
+                  <option key={word} value={word}>
+                    {word}
                   </option>
                 ))}
               </select>
-            </>
-          )}
-          {target && (
+              <button
+                type="button"
+                disabled={
+                  loading || preparing || exporting || !values.sentence?.trim()
+                }
+                onClick={() => void prepareFields(hasTranslation)}
+              >
+                {preparing ? "Preparing Anki fields…" : "Refresh suggestions"}
+              </button>
+            </div>
+            {prepareError && (
+              <p role="status">
+                {prepareError}. You can enter fields manually.
+              </p>
+            )}
+          </div>
+        </div>
+        <div className={styles.draftGrid}>
+          {fields.map((key) => (
+            <div
+              key={key}
+              className={
+                shortFields.includes(key) ? styles.field : styles.wideField
+              }
+            >
+              <div className={styles.fieldHeader}>
+                <label className={styles.label} htmlFor={id + "-" + key}>
+                  {ankiFieldLabels[key] ?? key}
+                </label>
+                {key === "translation" && (
+                  <button
+                    type="button"
+                    disabled={
+                      loading ||
+                      preparing ||
+                      exporting ||
+                      !values.sentence?.trim()
+                    }
+                    onClick={() => void prepareFields(true, selectedWord)}
+                  >
+                    Translate
+                  </button>
+                )}
+                {key === "sentence_furigana" && (
+                  <button
+                    type="button"
+                    disabled={
+                      !values.sentence?.trim() ||
+                      generatingFurigana ||
+                      exporting
+                    }
+                    onClick={generateFurigana}
+                  >
+                    {generatingFurigana
+                      ? "Generating furigana…"
+                      : "Generate furigana"}
+                  </button>
+                )}
+              </div>
+              <textarea
+                id={id + "-" + key}
+                rows={shortFields.includes(key) ? 1 : 2}
+                className={styles.input}
+                value={values[key] ?? ""}
+                disabled={exporting}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (key === "sentence") {
+                    draftSentence.current = value;
+                    preparationRevision.current += 1;
+                    setPreparing(false);
+                    setWords([]);
+                    setSelectedWord("");
+                    setPrepareError("");
+                    const cleared = Object.fromEntries(
+                      preparedFields
+                        .filter((field) => !editedFields.current.has(field))
+                        .map((field) => [field, undefined]),
+                    );
+                    setValues((current) => ({
+                      ...current,
+                      ...cleared,
+                      sentence: value,
+                    }));
+                  } else {
+                    editedFields.current.add(key);
+                    setValues((current) => ({ ...current, [key]: value }));
+                  }
+                  if (key === "sentence" || key === "sentence_furigana")
+                    furiganaRevision.current += 1;
+                  setStatus("");
+                }}
+              />
+              {key === "translation" && !preparing && !values.translation && (
+                <p className={styles.help}>
+                  No automatic translation. You can enter one manually.
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+      {isUpdate && target && (
+        <div className={styles.reviewGrid}>
+          <section className={styles.box} aria-labelledby={id + "-target"}>
+            <h3 id={id + "-target"}>
+              Selected note #{target.note_id} · {noteTitle(target)}
+            </h3>
+            <p className={styles.help}>
+              {config?.deck_name} · {target.model_name}
+            </p>
             <dl className={styles.preview}>
               {Object.entries(target.fields).map(([destination, value]) => (
                 <div key={destination}>
@@ -475,192 +669,105 @@ export default function AnkiExporter({
                 </div>
               ))}
             </dl>
-          )}
+          </section>
+          <section
+            className={`${styles.box} ${styles.review}`}
+            aria-labelledby={id + "-review"}
+          >
+            <h3 id={id + "-review"}>Review changes</h3>
+            <p className={styles.help}>
+              Only selected fields will change. Unselected fields, their
+              recordings, and review history stay unchanged.
+            </p>
+            <fieldset className={styles.mode} disabled={exporting}>
+              <legend>Fields to update</legend>
+              <div className={styles.choices}>
+                {availablePatches.map(([destination]) => (
+                  <label key={destination}>
+                    <input
+                      type="checkbox"
+                      checked={patchFields.includes(destination)}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setPatchFields((current) =>
+                          checked
+                            ? [...current, destination]
+                            : current.filter((field) => field !== destination),
+                        );
+                        setStatus("");
+                      }}
+                    />
+                    Update {destination}
+                  </label>
+                ))}
+              </div>
+              {availablePatches.length === 0 && (
+                <p className={styles.help}>
+                  Enter a non-blank mapped value to update.
+                </p>
+              )}
+            </fieldset>
+            {changes.length === 0 && availablePatches.length > 0 && (
+              <p className={styles.help}>
+                Select fields to see what will change.
+              </p>
+            )}
+            <div className={styles.changeList}>
+              {changes.map(([destination, key]) => (
+                <div className={styles.change} key={destination}>
+                  <h4>{destination}</h4>
+                  <div className={styles.comparison}>
+                    <div>
+                      <span>Before</span>
+                      <p>{target.fields[destination] || "—"}</p>
+                    </div>
+                    <div>
+                      <span>After</span>
+                      <p>
+                        {audioFilename &&
+                        key === audioSource &&
+                        !values[key]?.trim()
+                          ? `New recording: ${audioFilename}`
+                          : values[key]}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
         </div>
       )}
-      {audioFilename && (
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor={id + "-audio"}>
-            Audio file
-          </label>
-          <input
-            id={id + "-audio"}
-            className={styles.input}
-            value={audioFilename}
-            readOnly
-          />
-          {config && !hasSentenceAudio && (
-            <p className={styles.help}>No sentence audio field is mapped.</p>
-          )}
-          {hasSentenceAudio && hasWordAudio && (
-            <p className={styles.help}>
-              The recording fills sentence audio only.
+      <div className={styles.actionBar}>
+        <div className={styles.actionSummary}>
+          {isUpdate
+            ? target
+              ? changes.length > 0
+                ? `Update ${changes.length} ${changes.length === 1 ? "field" : "fields"} on note #${target.note_id}.`
+                : `Note #${target.note_id} selected. Choose fields to update.`
+              : "Choose a note before updating."
+            : config &&
+              `Create a new ${config.model_name} note in ${config.deck_name}.`}
+          {status && (
+            <p role="status" className={styles.success}>
+              {status}
             </p>
           )}
-          {!hasSentenceAudio && hasWordAudio && (
-            <label>
-              <input
-                type="checkbox"
-                checked={useWordAudio}
-                disabled={exporting}
-                onChange={(event) => setUseWordAudio(event.target.checked)}
-              />
-              Use this sentence recording as word audio
-            </label>
-          )}
         </div>
-      )}
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={id + "-word"}>
-          Word from sentence
-        </label>
-        <select
-          className={styles.select}
-          id={id + "-word"}
-          value={selectedWord}
-          disabled={preparing || exporting || words.length === 0}
-          onChange={(event) => chooseWord(event.target.value)}
-        >
-          {words.length === 0 && <option value="">No word suggestions</option>}
-          {words.map(({ word }) => (
-            <option key={word} value={word}>
-              {word}
-            </option>
-          ))}
-        </select>
         <button
           type="button"
           disabled={
-            loading || preparing || exporting || !values.sentence?.trim()
+            loading ||
+            preparing ||
+            exporting ||
+            !config ||
+            (isUpdate && (!target || changes.length === 0))
           }
-          onClick={() => void prepareFields(hasTranslation)}
+          onClick={exportNote}
         >
-          {preparing ? "Preparing Anki fields…" : "Refresh suggestions"}
+          {exporting ? "Exporting…" : isUpdate ? "Update card" : "Create card"}
         </button>
-        {prepareError && (
-          <p role="status">{prepareError}. You can enter fields manually.</p>
-        )}
       </div>
-      {fields.map((key) => (
-        <div key={key} className={styles.field}>
-          <label className={styles.label} htmlFor={id + "-" + key}>
-            {ankiFieldLabels[key] ?? key}
-          </label>
-          <textarea
-            id={id + "-" + key}
-            rows={
-              key === "sentence" ||
-              key === "sentence_furigana" ||
-              key === "definition"
-                ? 2
-                : 1
-            }
-            className={styles.input}
-            value={values[key] ?? ""}
-            disabled={exporting}
-            onChange={(event) => {
-              const value = event.target.value;
-              if (key === "sentence") {
-                draftSentence.current = value;
-                preparationRevision.current += 1;
-                setPreparing(false);
-                setWords([]);
-                setSelectedWord("");
-                setPrepareError("");
-                const cleared = Object.fromEntries(
-                  preparedFields
-                    .filter((field) => !editedFields.current.has(field))
-                    .map((field) => [field, undefined]),
-                );
-                setValues((current) => ({
-                  ...current,
-                  ...cleared,
-                  sentence: value,
-                }));
-              } else {
-                editedFields.current.add(key);
-                setValues((current) => ({ ...current, [key]: value }));
-              }
-              if (key === "sentence" || key === "sentence_furigana")
-                furiganaRevision.current += 1;
-              setStatus("");
-            }}
-          />
-          {key === "translation" && (
-            <button
-              type="button"
-              disabled={
-                loading || preparing || exporting || !values.sentence?.trim()
-              }
-              onClick={() => void prepareFields(true, selectedWord)}
-            >
-              Translate
-            </button>
-          )}
-          {key === "translation" && !preparing && !values.translation && (
-            <p className={styles.help}>
-              No automatic translation. You can enter one manually.
-            </p>
-          )}
-          {key === "sentence_furigana" && (
-            <button
-              type="button"
-              disabled={
-                !values.sentence?.trim() || generatingFurigana || exporting
-              }
-              onClick={generateFurigana}
-            >
-              {generatingFurigana
-                ? "Generating furigana…"
-                : "Generate furigana"}
-            </button>
-          )}
-        </div>
-      ))}
-      {isUpdate && target && (
-        <fieldset className={styles.field} disabled={exporting}>
-          <legend>Fields to update</legend>
-          <p className={styles.help}>
-            Other fields and their recordings are kept. Blank values are not
-            applied.
-          </p>
-          {availablePatches.map(([destination]) => (
-            <label key={destination} className={styles.label}>
-              <input
-                type="checkbox"
-                checked={patchFields.includes(destination)}
-                onChange={(event) => {
-                  const checked = event.target.checked;
-                  setPatchFields((current) =>
-                    checked
-                      ? [...current, destination]
-                      : current.filter((field) => field !== destination),
-                  );
-                  setStatus("");
-                }}
-              />
-              Update {destination}
-            </label>
-          ))}
-          {availablePatches.length === 0 && (
-            <p>Enter a mapped value to update.</p>
-          )}
-        </fieldset>
-      )}
-      <button
-        type="button"
-        disabled={
-          loading ||
-          preparing ||
-          exporting ||
-          !config ||
-          (isUpdate && (!target || Object.keys(updateSettings).length === 0))
-        }
-        onClick={exportNote}
-      >
-        {exporting ? "Exporting…" : isUpdate ? "Update card" : "Create card"}
-      </button>
-      {status && <p role="status">{status}</p>}
       {error && (
         <div>
           <p role="alert" className={styles.helpError}>

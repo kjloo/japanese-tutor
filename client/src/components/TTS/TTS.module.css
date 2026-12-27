@@ -13,6 +13,22 @@
   text-align: left;
 }
 
+.exportCard {
+  box-sizing: border-box;
+  max-width: 57rem;
+  max-height: none;
+  padding: clamp(0.7rem, 2.5vw, 2rem);
+  overflow-y: visible;
+}
+
+:global(.container):has(> .exportCard) {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 100vh;
+  align-items: flex-start;
+  padding: clamp(0.75rem, 3vw, 2rem);
+}
+
 .header {
   margin-bottom: 1.5em;
   text-align: center;

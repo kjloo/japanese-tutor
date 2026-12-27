@@ -1,12 +1,14 @@
-.field {
-  margin-bottom: 1em;
+.field,
+.wideField,
+.mode {
+  min-width: 0;
 }
 
 .label {
   display: block;
-  margin-bottom: 0.5em;
-  font-size: 1em;
-  color: #333;
+  margin-bottom: 0.35rem;
+  font-size: 0.88rem;
+  font-weight: 600;
 }
 
 .input,
@@ -30,6 +32,8 @@
 .select:focus {
   border-color: #4caf50;
   background: #fff;
+  outline: 2px solid #b9ddbf;
+  outline-offset: 1px;
 }
 
 .input {
@@ -38,13 +42,9 @@
 }
 
 .help {
-  font-size: 0.8em;
-  color: #666;
-  margin: 0.25em 0 1em 0;
-}
-
-.field .help {
-  margin-bottom: 0;
+  font-size: 0.85rem;
+  color: #45634d;
+  margin: 0.45rem 0 0;
 }
 
 .helpError {
@@ -52,7 +52,7 @@
 }
 
 .ankiDialog {
-  width: min(35rem, calc(100% - 2rem));
+  width: min(52rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
   box-sizing: border-box;
   padding: 0;
@@ -78,33 +78,231 @@
 }
 
 .exportPanel {
-  margin-top: 1.5em;
-  padding-top: 0.75em;
-  border-top: 1px solid #cfe3d4;
+  display: grid;
+  gap: 0.85rem;
+  margin-top: 1.5rem;
+  padding: clamp(0.65rem, 2vw, 1.25rem);
+  border: 1px solid #cfe3d4;
+  border-radius: 0.9rem;
+  background: #f1f8f3;
+  color: #203d2a;
+  font-family: system-ui, sans-serif;
 }
 
-.exportPanel .profileRow {
+.exportPanel textarea {
+  display: block;
+  resize: vertical;
+}
+
+.heading h2,
+.box h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.heading p {
+  margin: 0.3rem 0 0;
+  color: #45634d;
+}
+
+.box {
+  min-width: 0;
+  padding: 0.9rem;
+  border: 1px solid #d6e9da;
+  border-radius: 0.7rem;
+  background: #fff;
+}
+
+.box h3 {
+  font-size: 1rem;
+}
+
+.toolbar,
+.draftTools,
+.draftGrid,
+.searchGrid,
+.reviewGrid,
+.comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.toolbar,
+.searchGrid {
+  align-items: start;
+}
+
+.draftTools,
+.draftGrid,
+.searchGrid,
+.review .mode {
+  margin-top: 0.8rem;
+}
+
+.wideField {
+  grid-column: 1 / -1;
+}
+
+.mode {
+  margin-inline: 0;
+  padding: 0;
+  border: 0;
+}
+
+.mode legend {
+  padding: 0;
+  margin-bottom: 0.35rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.choices,
+.fieldHeader,
+.actionBar {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid #d6e9da;
+  border-radius: 0.5rem;
+  font-size: 0.84rem;
+}
+
+.choices label:has(input:checked) {
+  border-color: #87b996;
+  background: #e7f4ea;
+}
+
+.choices input {
+  margin: 0;
+  accent-color: #277045;
+}
+
+.fieldHeader,
+.actionBar {
+  justify-content: space-between;
+}
+
+.fieldHeader {
+  margin-bottom: 0.35rem;
+}
+
+.fieldHeader .label {
+  margin: 0;
+}
+
+.box button,
+.actionBar button {
+  margin: 0;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+
+.box button {
+  background: #eaf5ed;
+  color: #225236;
+  border: 1px solid #c7dfcc;
+}
+
+.box button:hover:not(:disabled) {
+  background: #d8eddf;
+}
+
+.box button:disabled {
+  opacity: 0.65;
 }
 
 .profileRow {
   display: flex;
-  gap: 0.5em;
+  flex-wrap: wrap;
+  gap: 0.45rem;
   align-items: center;
 }
 
-.profileRow .select {
-  flex: 1;
-  min-width: 0;
+.profileRow .select,
+.profileRow .input {
+  flex: 1 1 9rem;
+  min-width: min(100%, 9rem);
 }
 
-.preview {
-  margin: 0.5em 0;
+.preview,
+.changeList {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
   overflow-wrap: anywhere;
 }
 
-.preview dd {
-  margin-inline-start: 1em;
+.preview > div,
+.change {
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.5rem;
+  background: #f5f8f6;
+}
+
+.preview dt,
+.comparison span {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #45634d;
+}
+
+.preview dd,
+.comparison p {
+  margin: 0.2rem 0 0;
+  white-space: pre-wrap;
+}
+
+.change h4 {
+  margin: 0 0 0.35rem;
+}
+
+.comparison > div:last-child {
+  border-inline-start: 2px solid #8ab999;
+  padding-inline-start: 0.6rem;
+}
+
+.actionBar {
+  border-top: 1px solid #cfe3d4;
+  padding-top: 0.8rem;
+}
+
+.actionSummary {
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.actionBar button {
+  padding-inline: 1rem;
+  background: #276b42;
+}
+
+.actionBar button:disabled {
+  background: #e2eee5;
+  color: #52705c;
+}
+
+.success {
+  margin: 0.25rem 0 0;
+  font-weight: 600;
+}
+
+@media (max-width: 45rem) {
+  .toolbar,
+  .draftTools,
+  .searchGrid,
+  .reviewGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 28rem) {

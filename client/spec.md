@@ -159,12 +159,14 @@ duplicate shows a conflict without updating the existing note.
 deck using the first non-blank mapped value from the draft. It keeps all
 draft edits and leaves the note selection empty, even for one match.
 You can also choose **Update existing card** directly and search the deck.
-Pick a note of
-the configured type and select which non-blank fields (or audio mapping)
-to update. Unselected and blank fields, untouched recordings, and review
+Pick a note of the configured type and select which non-blank fields (or
+audio mapping) to update. The exporter shows the selected note's ID and
+current fields alongside a before-and-after review of the fields to be
+updated. Unselected and blank fields, untouched recordings, and review
 history are preserved. After a successful update, the preview shows the saved
-fields and audio reference without making another search request. Export
-reports the note ID or an error.
+fields and audio reference without making another search request, and the
+field selection is cleared while the same note stays selected. Export reports
+the note ID or an error.
 The recording fills sentence audio only by default. A preset
 that maps only word audio requires explicit opt-in to use the sentence
 recording there. The mining form continues to list only mining configurations.

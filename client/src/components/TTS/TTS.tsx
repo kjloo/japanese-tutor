@@ -373,7 +373,11 @@ const TTS: FunctionComponent = () => {
   );
 
   return (
-    <div className={styles.card}>
+    <div
+      className={
+        exportOpen ? `${styles.card} ${styles.exportCard}` : styles.card
+      }
+    >
       <header className={styles.header}>
         <h1 className={styles.title}>Text to Speech</h1>
         <p className={styles.subtitle}>
