@@ -57,9 +57,10 @@ to FastAPI.
 
 In both TTS modes, **Copy with furigana** beside **Text to speak** uses
 `POST /api/speech/furigana` to copy Japanese text with bracketed hiragana
-readings and no whitespace. It leaves the original field unchanged, is
-disabled for blank text or while copying, and reports success or failure
-beside the field.
+readings. Input whitespace is removed, and one ASCII space is inserted
+before each furigana block except at the start of the result. Copy leaves the
+original field unchanged, is disabled for blank text or while copying, and
+reports success or failure beside the field.
 
 In **Generate Voice** only, **Suggest voice description** uses **Text to
 speak** and the selected **Language** to fill the editable **Voice description** field via

@@ -196,11 +196,12 @@ No audio is generated.
 
 ### POST /api/speech/furigana
 
-Accepts `{"text": string}` and returns `{"text": string}` with all whitespace
-removed and known Japanese readings added in brackets as hiragana. For
-example, `高く スマホに` becomes `高[たか]くスマホに`. Unknown readings are left
-unchanged. A missing, non-string or blank `text` returns `400`. No TTS sidecar
-request is made.
+Accepts `{"text": string}` and returns `{"text": string}`. Input whitespace is
+removed, and known Japanese readings are added in brackets as hiragana. Each
+furigana block is preceded by one ASCII space unless it starts the result.
+For example, `テンション高く スマホに` becomes `テンション 高[たか]くスマホに`.
+Text with unknown readings is not annotated. A missing, non-string or blank
+`text` returns `400`. No TTS sidecar request is made.
 
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,

@@ -12,6 +12,10 @@ KATAKANA = str.maketrans(
 HIRAGANA = re.compile(r"[ぁ-ゖゝゞー]+")
 
 
+def _furigana_block(surface: str, reading: str) -> str:
+    return f" {surface}[{reading}]"
+
+
 def _annotate(surface: str, reading: str) -> str:
     kanji = list(KANJI.finditer(surface))
     if not kanji or not HIRAGANA.fullmatch(reading):
@@ -19,7 +23,7 @@ def _annotate(surface: str, reading: str) -> str:
 
     prefix, suffix = surface[: kanji[0].start()], surface[kanji[-1].end() :]
     if not reading.startswith(prefix) or not reading.endswith(suffix):
-        return f"{surface}[{reading}]"
+        return _furigana_block(surface, reading)
 
     position = len(prefix)
     end = len(reading) - len(suffix)
@@ -31,8 +35,8 @@ def _annotate(surface: str, reading: str) -> str:
             kana = surface[match.end() : kanji[index + 1].start()]
             stop = reading.find(kana, position + 1, end)
         if stop <= position:
-            return f"{surface}[{reading}]"
-        parts.extend((f"{match[0]}[{reading[position:stop]}]", kana))
+            return _furigana_block(surface, reading)
+        parts.extend((_furigana_block(match[0], reading[position:stop]), kana))
         position = stop + len(kana)
     return "".join(parts)
 
@@ -91,8 +95,8 @@ def add_furigana(text: str, tagger=wakati) -> str:
                 surface += auxiliary.surface
                 reading += auxiliary_reading
                 index += 1
-            parts.append(f"{surface}[{reading}]")
+            parts.append(_furigana_block(surface, reading))
         else:
             parts.append(_annotate(surface, reading))
 
-    return "".join(parts)
+    return "".join(parts).removeprefix(" ")
