@@ -127,9 +127,12 @@ input[type="number"] {
     gap: 0.5rem;
   }
 
+  .configLabel {
+    padding-right: 0;
+  }
+
   .configLabel,
   .configSelect {
-    padding-right: 0;
     max-width: 100%;
   }
 }

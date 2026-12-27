@@ -15,6 +15,10 @@ Socket.IO for real-time word-check prompts and progress updates.
 - **Styling**: CSS Modules per component (`*.module.css`), global `index.css`
 - **Testing**: Vitest + Testing Library (`npm test` / `make client/test`)
 
+Single-select dropdowns share a chevron and reserve space for it so long
+selected labels truncate before the caret. Multi-selects and listboxes keep
+their native appearance.
+
 ## Dev proxy
 `vite.config.ts` proxies `/api`, `/socket.io` (WebSocket), `/images`, and
 `/health` to `http://127.0.0.1:8000`. FastAPI does not mount `/images`.
