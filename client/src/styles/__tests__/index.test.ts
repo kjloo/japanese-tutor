@@ -31,13 +31,21 @@ describe("global dropdown styles", () => {
     const rules = caretRulesFor(select);
 
     expect(rules).toHaveLength(1);
-    const { style } = rules[0];
+    const { selectorText, style } = rules[0];
     expect(style.getPropertyValue("-webkit-appearance")).toBe("none");
     expect(style.getPropertyValue("background-image")).toContain(
       "data:image/svg+xml",
     );
-    expect(style.getPropertyValue("background-position")).toBe(
-      "right 0.75em center",
+    const normalizeSelector = (selector: string) =>
+      selector.trim().replace(/\s+/g, " ");
+    const rawBlock = [
+      ...css.matchAll(/^[ \t]*(select[^{}]*)\{([^{}]*)\}/gm),
+    ].find(
+      ([, selector]) =>
+        normalizeSelector(selector) === normalizeSelector(selectorText),
+    )?.[2];
+    expect(rawBlock).toMatch(
+      /(?:^|;)\s*background-position\s*:\s*right\s+0\.75em\s+center\s*(?:;|$)/,
     );
     expect(style.getPropertyValue("background-size")).toMatch(
       /^1em(?: auto)?$/,
