@@ -42,7 +42,7 @@ const AudioRecorder: FunctionComponent<AudioRecorderProps> = ({
 }) => {
   const [state, setState] = useState<RecorderState>("idle");
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const timeoutRef = useRef<number>();
+  const timeoutRef = useRef<number>(undefined);
   const mountedRef = useRef(true);
 
   useEffect(() => {

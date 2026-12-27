@@ -63,7 +63,7 @@ export function peakOfRanges(
 
 export function wavSampleRate(data: ArrayBuffer) {
   const view = new DataView(data);
-  for (let offset = 12; offset + 16 <= view.byteLength; ) {
+  for (let offset = 12; offset + 16 <= view.byteLength;) {
     if (view.getUint32(offset) === 0x666d7420)
       return view.getUint32(offset + 12, true);
     const size = view.getUint32(offset + 4, true);
