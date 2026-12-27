@@ -12,6 +12,7 @@ import {
   fetchAnkiConfigFields,
   fetchAnkiConfigs,
   fetchAnkiDecks,
+  fetchAnkiDeckNotes,
   fetchAnkiModelFields,
   fetchAnkiModels,
   prepareAnkiValues,
@@ -19,6 +20,7 @@ import {
 } from "../../../api/anki";
 import { describeVoice } from "../../../api/llm";
 import {
+  fetchDefinition,
   fetchFurigana,
   fetchProfiles,
   fetchLanguages,
@@ -89,7 +91,7 @@ const exportConfig = {
   source: AnkiSource.TTS,
 };
 
-async function generateClip() {
+async function generateClip(vocabWord = "猫") {
   vi.mocked(fetchProfiles).mockResolvedValue([profile]);
   vi.mocked(generateSpeech).mockResolvedValueOnce({
     url: "/api/speech/output/demo.mp3",
@@ -100,18 +102,107 @@ async function generateClip() {
   fireEvent.change(screen.getByLabelText("Text to speak:"), {
     target: { value: "猫が寝る" },
   });
-  fireEvent.change(screen.getByLabelText(/filename/i), {
-    target: { value: "demo" },
+  fireEvent.change(screen.getByLabelText("Vocab word"), {
+    target: { value: vocabWord },
   });
   fireEvent.click(screen.getByRole("button", { name: "Clone Voice" }));
   await screen.findByRole("link", { name: "Download demo.mp3" });
 }
 
+it("looks up the vocab locally, uses it to name the clip, and searches Anki by that word", async () => {
+  vi.mocked(fetchDefinition).mockResolvedValueOnce("cat");
+  vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([exportConfig]);
+  await generateClip();
+  await waitFor(() =>
+    expect(screen.getByLabelText("Definition")).toHaveValue("cat"),
+  );
+  expect(screen.getByLabelText("Definition")).toHaveAttribute("readonly");
+  expect(fetchDefinition).toHaveBeenCalledExactlyOnceWith("猫");
+  expect(generateSpeech).toHaveBeenCalledWith(
+    expect.objectContaining({ filename: "猫" }),
+  );
+  expect(prepareAnkiValues).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
+  const panel = within(screen.getByRole("dialog", { name: "Anki exporter" }));
+  await panel.findByRole("option", { name: exportConfig.name });
+  vi.mocked(fetchAnkiDeckNotes).mockResolvedValueOnce([
+    {
+      note_id: 42,
+      model_name: exportConfig.model_name,
+      fields: { Front: "猫" },
+    },
+  ]);
+  fireEvent.click(panel.getByLabelText("Update existing card"));
+  expect(panel.getByLabelText("Search notes")).toHaveValue("猫");
+  expect(await panel.findByRole("option", { name: "#42 · 猫" })).toBeVisible();
+  expect(panel.getByLabelText("Existing note")).toHaveValue("");
+  expect(panel.getByRole("button", { name: "Update card" })).toBeDisabled();
+  expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(10, "猫");
+});
+
+it("ignores stale definitions and leaves lookup failures non-blocking", async () => {
+  let resolveOld!: (definition: string) => void;
+  vi.mocked(fetchDefinition)
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveOld = resolve;
+      }),
+    )
+    .mockRejectedValueOnce(new Error("Offline"));
+  render(<TTS />);
+  const word = screen.getByLabelText("Vocab word");
+  fireEvent.change(word, { target: { value: "猫" } });
+  await waitFor(() => expect(fetchDefinition).toHaveBeenCalledWith("猫"));
+  fireEvent.change(word, { target: { value: "犬" } });
+  expect(
+    await screen.findByText("Definition lookup unavailable."),
+  ).toBeVisible();
+  await act(async () => resolveOld("cat"));
+  expect(screen.getByLabelText("Definition")).toHaveValue("");
+  fireEvent.change(word, { target: { value: "" } });
+  expect(
+    screen.queryByText("Definition lookup unavailable."),
+  ).not.toBeInTheDocument();
+});
+
 async function openExport() {
   await generateClip();
   fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
-  return screen.findByRole("region", { name: "Export to Anki" });
+  const modal = await screen.findByRole("dialog", { name: "Anki exporter" });
+  return within(modal).getByRole("region", { name: "Export to Anki" });
 }
+
+it.each(["button", "Escape", "backdrop"] as const)(
+  "closes the Anki exporter with %s and restores focus without removing the clip",
+  async (dismiss) => {
+    vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([exportConfig]);
+    await openExport();
+    const modal = screen.getByRole("dialog", { name: "Anki exporter" });
+    const close = within(modal).getByRole("button", {
+      name: "Close Anki exporter",
+    });
+    expect(close).toHaveFocus();
+    await within(modal).findByRole("option", { name: exportConfig.name });
+    fireEvent.click(
+      within(modal).getByRole("heading", { name: "Export to Anki" }),
+    );
+    expect(modal).toBeInTheDocument();
+    if (dismiss === "button") fireEvent.click(close);
+    if (dismiss === "Escape")
+      fireEvent(modal, new Event("cancel", { cancelable: true }));
+    if (dismiss === "backdrop")
+      fireEvent.click(modal, { clientX: -1, clientY: -1 });
+    expect(
+      screen.queryByRole("dialog", { name: "Anki exporter" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Export to Anki" }),
+    ).toHaveFocus();
+    expect(
+      screen.getByRole("link", { name: "Download demo.mp3" }),
+    ).toBeVisible();
+  },
+);
 
 it("does not contact Anki or prepare translation until export is opened and configs load", async () => {
   let finishConfigs!: (configs: (typeof exportConfig)[]) => void;
@@ -126,6 +217,9 @@ it("does not contact Anki or prepare translation until export is opened and conf
   expect(
     screen.queryByRole("region", { name: "Export to Anki" }),
   ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("dialog", { name: "Anki exporter" }),
+  ).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
   expect(fetchAnkiConfigs).toHaveBeenCalledWith(AnkiSource.TTS);
@@ -134,6 +228,7 @@ it("does not contact Anki or prepare translation until export is opened and conf
   await act(async () => finishConfigs([exportConfig]));
   expect(prepareAnkiValues).toHaveBeenCalledExactlyOnceWith({
     sentence: "猫が寝る",
+    word: "猫",
     include_translation: false,
   });
   expect(
@@ -163,6 +258,7 @@ it("requests translation when switching to a configuration that maps it", async 
   await panel.findByRole("option", { name: translatedConfig.name });
   expect(prepareAnkiValues).toHaveBeenCalledExactlyOnceWith({
     sentence: "猫が寝る",
+    word: "猫",
     include_translation: false,
   });
   fireEvent.change(panel.getByLabelText("Anki configuration"), {
@@ -170,6 +266,7 @@ it("requests translation when switching to a configuration that maps it", async 
   });
   expect(prepareAnkiValues).toHaveBeenLastCalledWith({
     sentence: "猫が寝る",
+    word: "猫",
     include_translation: true,
   });
   expect(
@@ -258,6 +355,9 @@ it("opens TTS settings for an empty list and refreshes after saving", async () =
   expect(
     screen.queryByRole("dialog", { name: "Anki configurations" }),
   ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("dialog", { name: "Anki exporter" }),
+  ).toBeInTheDocument();
   expect(panel.getByLabelText("Anki configuration")).toHaveValue(
     exportConfig._id,
   );
@@ -360,6 +460,7 @@ it("prefills the translation and selected word, then exports editable overrides"
   ).toBeInTheDocument();
   expect(prepareAnkiValues).toHaveBeenCalledWith({
     sentence: "猫が寝る",
+    word: "猫",
     include_translation: true,
     include_word_audio: true,
     word_audio_voice: expect.objectContaining({
@@ -484,6 +585,7 @@ it("automatically prepares an edited sentence without replacing a manual edit or
   await panel.findByRole("option", { name: "犬" });
   expect(prepareAnkiValues).toHaveBeenLastCalledWith({
     sentence: "犬が寝る",
+    word: "猫",
     include_translation: true,
   });
   expect(panel.getByLabelText("Word definition")).toHaveValue("");
@@ -494,6 +596,7 @@ it("automatically prepares an edited sentence without replacing a manual edit or
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(fetchDefinition).mockResolvedValue(null);
   vi.mocked(prepareAnkiValues).mockResolvedValue({
     sentence_furigana: "",
     translation: null,

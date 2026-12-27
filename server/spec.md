@@ -402,6 +402,12 @@ For example, `テンション高く スマホに` becomes `テンション 高[�
 Text with unknown readings is not annotated. A missing, non-string or blank
 `text` returns `400`. No TTS sidecar request is made.
 
+### GET /api/speech/definition
+
+Looks up the `word` query parameter in the local dictionary and returns
+`{"definition": "…"}` or `{"definition": null}` for a blank or unknown word.
+Does not call Anki or a translation provider.
+
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,
 default `http://localhost:8081/v1`, endpoint `POST /v1/audio/speech`).

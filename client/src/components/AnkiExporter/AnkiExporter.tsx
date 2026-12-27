@@ -58,12 +58,14 @@ function replacesRecording(source: string, current: string) {
 
 export default function AnkiExporter({
   source,
+  initialWord = "",
   audioFilename,
   wordAudioVoice,
   initialValues = {},
   sentence = initialValues.sentence ?? "",
 }: {
   source: AnkiSource;
+  initialWord?: string;
   audioFilename?: string;
   wordAudioVoice?: AnkiWordAudioVoice;
   initialValues?: AnkiCardValues;
@@ -93,7 +95,7 @@ export default function AnkiExporter({
   >("");
   const [status, setStatus] = useState("");
   const [mode, setMode] = useState(AnkiExportMode.CREATE);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [notes, setNotes] = useState<AnkiNotePreview[] | null>(null);
   const [noteId, setNoteId] = useState<number | null>(null);
@@ -110,6 +112,8 @@ export default function AnkiExporter({
   const hasSuggestions =
     hasWordAudio || preparedFields.some((field) => sources.includes(field));
   const isUpdate = mode === AnkiExportMode.UPDATE;
+  const searchQuery =
+    search ?? (initialWord || selectedWord || values.kanji || "");
   const target = notes?.find((note) => note.note_id === noteId);
   const recordings: Record<string, string | undefined> = {
     sentence_audio: audioFilename,
@@ -167,7 +171,13 @@ export default function AnkiExporter({
           : {}),
       });
       if (requested !== preparationRevision.current) return;
-      setWords(result.words);
+      const selected = result.selected_word;
+      setWords(
+        selected &&
+          !result.words.some((candidate) => candidate.word === selected)
+          ? [{ word: selected, values: result.values }, ...result.words]
+          : result.words,
+      );
       setSelectedWord(result.selected_word ?? "");
       setWordAudioFilename(
         result.word_audio_filename &&
@@ -203,7 +213,7 @@ export default function AnkiExporter({
         text,
         includeTranslation,
         requested,
-        selectedWord || undefined,
+        selectedWord || initialWord || undefined,
       ),
   );
 
@@ -302,7 +312,7 @@ export default function AnkiExporter({
     setNoteId(null);
   }
 
-  async function findNotes(query = search) {
+  async function findNotes(query = searchQuery) {
     if (!config) return;
     resetTarget();
     const requested = searchRevision.current;
@@ -323,10 +333,19 @@ export default function AnkiExporter({
     }
   }
 
+  const autoFindNotes = useEffectEvent(() => {
+    if (searchQuery.trim()) void findNotes();
+  });
+
+  useEffect(() => {
+    if (isUpdate && config && !loading) autoFindNotes();
+  }, [isUpdate, config, loading]);
+
   function findDuplicateMatches(query: string) {
+    const lookup = initialWord || query;
     setMode(AnkiExportMode.UPDATE);
-    setSearch(query);
-    void findNotes(query);
+    setSearch(lookup);
+    if (!lookup.trim()) void findNotes(lookup);
   }
 
   async function exportNote() {
@@ -455,6 +474,11 @@ export default function AnkiExporter({
           {config?.is_default && (
             <p className={styles.help}>Default configuration</p>
           )}
+          {config && (
+            <p className={`${styles.help} ${styles.deckName}`}>
+              <strong>Target deck:</strong> {config.deck_name}
+            </p>
+          )}
           {!loading && !error && configs.length === 0 && (
             <p className={styles.help}>
               No saved {source === AnkiSource.TTS ? "TTS" : "Anki"}{" "}
@@ -493,8 +517,7 @@ export default function AnkiExporter({
         <section className={styles.box} aria-labelledby={id + "-find"}>
           <h3 id={id + "-find"}>Find the note to update</h3>
           <p className={styles.help}>
-            Only the note you select below can be updated. Search in{" "}
-            {config.deck_name}.
+            Only the note you select below can be updated.
           </p>
           <div className={styles.searchGrid}>
             <div className={styles.field}>
@@ -505,7 +528,7 @@ export default function AnkiExporter({
                 <input
                   id={id + "-search"}
                   className={styles.input}
-                  value={search}
+                  value={searchQuery}
                   disabled={exporting}
                   onChange={(event) => {
                     setSearch(event.target.value);
@@ -522,6 +545,7 @@ export default function AnkiExporter({
                   Find notes
                 </button>
               </div>
+              {searching && <p role="status">Finding notes…</p>}
               {notes && notes.length === 0 && (
                 <p role="status">No matching notes.</p>
               )}
@@ -534,6 +558,7 @@ export default function AnkiExporter({
                 <select
                   id={id + "-note"}
                   className={styles.select}
+                  size={Math.min(notes.length + 1, 5)}
                   value={noteId ?? ""}
                   disabled={exporting}
                   onChange={(event) => chooseNote(event.target.value)}

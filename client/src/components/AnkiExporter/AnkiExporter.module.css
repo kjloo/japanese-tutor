@@ -109,6 +109,10 @@
   font-size: 0.8rem;
 }
 
+.deckName {
+  overflow-wrap: anywhere;
+}
+
 .gear {
   display: grid;
   width: 2.35rem;

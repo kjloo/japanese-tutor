@@ -84,7 +84,6 @@ it.each([false, true])(
     });
     if (updating) {
       fireEvent.click(screen.getByLabelText("Update existing card"));
-      fireEvent.click(screen.getByRole("button", { name: "Find notes" }));
       fireEvent.change(await screen.findByLabelText("Existing note"), {
         target: { value: "123" },
       });
@@ -233,10 +232,6 @@ it("requires an explicit note and updates only filled drafts, preserving blank f
   fireEvent.click(screen.getByLabelText("Update existing card"));
   const submit = screen.getByRole("button", { name: "Update card" });
   expect(submit).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Search notes"), {
-    target: { value: "猫" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Find notes" }));
   const result = await screen.findByRole("option", { name: /#123/ });
   expect(
     screen.queryByRole("option", { name: /#456/ }),
@@ -297,7 +292,6 @@ it.each([false, true])(
     );
     await screen.findByRole("option", { name: config.name });
     fireEvent.click(screen.getByLabelText("Update existing card"));
-    fireEvent.click(screen.getByRole("button", { name: "Find notes" }));
     fireEvent.change(await screen.findByLabelText("Existing note"), {
       target: { value: "123" },
     });
@@ -445,19 +439,74 @@ it("can clear and reattach the recording independently of the selected note", as
   expect(updateAnkiDeckCard).not.toHaveBeenCalled();
 });
 
+it("automatically searches the selected deck whenever the Update configuration changes", async () => {
+  const alternate = {
+    ...config,
+    _id: "alternate",
+    name: "Review mapping",
+    deck_id: 2,
+    deck_name: "Japanese::Reading::Review",
+  };
+  vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([config, alternate]);
+  vi.mocked(fetchAnkiDeckNotes)
+    .mockResolvedValueOnce([
+      {
+        note_id: 123,
+        model_name: config.model_name,
+        fields: { Front: "猫", Back: "Old" },
+      },
+    ])
+    .mockResolvedValueOnce([
+      {
+        note_id: 456,
+        model_name: config.model_name,
+        fields: { Front: "猫", Back: "Different" },
+      },
+    ]);
+  render(
+    <AnkiExporter
+      source={AnkiSource.TTS}
+      initialWord="猫"
+      initialValues={{ definition: "cat" }}
+    />,
+  );
+  await screen.findByRole("option", { name: config.name });
+  const mapping = screen.getByLabelText("Anki configuration");
+  const deck = screen.getByText("Target deck:").parentElement;
+  expect(deck).toHaveTextContent(config.deck_name);
+  expect(fetchAnkiDeckNotes).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("Update existing card"));
+  const note = await screen.findByLabelText("Existing note");
+  expect(note).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Update card" })).toBeDisabled();
+  fireEvent.change(note, { target: { value: "123" } });
+  expect(screen.getByRole("button", { name: "Update card" })).toBeEnabled();
+  fireEvent.change(mapping, { target: { value: alternate._id } });
+  expect(deck).toHaveTextContent(alternate.deck_name);
+  expect(
+    await screen.findByRole("option", { name: "#456 · 猫" }),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Existing note")).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Update card" })).toBeDisabled();
+  expect(fetchAnkiDeckNotes).toHaveBeenCalledTimes(2);
+  expect(fetchAnkiDeckNotes).toHaveBeenNthCalledWith(1, 1, "猫");
+  expect(fetchAnkiDeckNotes).toHaveBeenNthCalledWith(2, 2, "猫");
+  expect(updateAnkiDeckCard).not.toHaveBeenCalled();
+});
+
 it("reports empty and failed note searches without enabling update", async () => {
   vi.mocked(fetchAnkiDeckNotes)
     .mockResolvedValueOnce([])
     .mockRejectedValueOnce(new Error("Anki is offline"));
-  render(<AnkiExporter source={AnkiSource.CHAT} />);
+  render(<AnkiExporter source={AnkiSource.CHAT} initialWord="猫" />);
   await screen.findByRole("option", { name: config.name });
   expect(fetchAnkiConfigs).toHaveBeenCalledExactlyOnceWith(AnkiSource.CHAT);
   fireEvent.click(screen.getByLabelText("Update existing card"));
   const find = screen.getByRole("button", { name: "Find notes" });
-  fireEvent.click(find);
   expect(await screen.findByText("No matching notes.")).toBeInTheDocument();
   fireEvent.click(find);
   expect(await screen.findByRole("alert")).toHaveTextContent("Anki is offline");
+  expect(fetchAnkiDeckNotes).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("heading", { name: /Selected note/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Update card" })).toBeDisabled();
 });

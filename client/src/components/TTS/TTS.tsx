@@ -11,6 +11,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCopy,
   faDice,
+  faDownload,
   faPen,
   faPlus,
   faWandMagicSparkles,
@@ -18,6 +19,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { describeVoice } from "../../api/llm";
 import {
+  fetchDefinition,
   fetchFurigana,
   fetchProfiles,
   fetchLanguages,
@@ -126,16 +128,58 @@ const TTS: FunctionComponent = () => {
   const [copyStatus, setCopyStatus] = useState<
     "idle" | "copying" | "copied" | "error"
   >("idle");
-  const [filename, setFilename] = useState("");
+  const [vocab, setVocab] = useState("");
+  const vocabWord = vocab.trim();
+  const [lookup, setLookup] = useState<{
+    word: string;
+    definition: string | null;
+    failed?: boolean;
+  }>();
+  const currentLookup = lookup?.word === vocabWord ? lookup : undefined;
+
+  useEffect(() => {
+    if (!vocabWord) return;
+    let active = true;
+    const timeout = window.setTimeout(() => {
+      fetchDefinition(vocabWord)
+        .then((definition) => {
+          if (active) setLookup({ word: vocabWord, definition });
+        })
+        .catch(() => {
+          if (active)
+            setLookup({ word: vocabWord, definition: null, failed: true });
+        });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
+  }, [vocabWord]);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
   const [mp3Url, setMp3Url] = useState("");
   const [mp3Filename, setMp3Filename] = useState("");
   const [generatedSpeech, setGeneratedSpeech] = useState<{
     text: string;
+    vocabWord: string;
     voice: AnkiWordAudioVoice;
   } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const exportDialog = useRef<HTMLDialogElement>(null);
+  const exportClose = useRef<HTMLButtonElement>(null);
+  const exportTrigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    exportDialog.current?.showModal();
+    exportClose.current?.focus();
+  }, [exportOpen]);
+
+  function closeExport() {
+    exportDialog.current?.close();
+    setExportOpen(false);
+    exportTrigger.current?.focus();
+  }
 
   useEffect(() => {
     if (copyStatus !== "copied") return;
@@ -287,10 +331,14 @@ const TTS: FunctionComponent = () => {
     }
 
     try {
-      const result = await generateSpeech({ ...voice, text, filename });
+      const result = await generateSpeech({
+        ...voice,
+        text,
+        filename: vocabWord,
+      });
       setMp3Url(result.url);
       setMp3Filename(result.filename);
-      setGeneratedSpeech({ text, voice });
+      setGeneratedSpeech({ text, vocabWord, voice });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Generation failed");
     }
@@ -317,7 +365,7 @@ const TTS: FunctionComponent = () => {
     ) && Number(maxTokens) > 0;
 
   const commonReady = Boolean(
-    text.trim() && filename.trim() && selectedLang && !generating,
+    text.trim() && vocabWord && selectedLang && !generating,
   );
   const modeReady = isVoiceClone
     ? Boolean(hasCloneNames(selectedProfile) && selectedMood)
@@ -374,11 +422,7 @@ const TTS: FunctionComponent = () => {
   );
 
   return (
-    <div
-      className={
-        exportOpen ? `${styles.card} ${styles.exportCard}` : styles.card
-      }
-    >
+    <div className={styles.card}>
       <header className={styles.header}>
         <h1 className={styles.title}>Text to Speech</h1>
         <p className={styles.subtitle}>
@@ -386,6 +430,46 @@ const TTS: FunctionComponent = () => {
           description
         </p>
       </header>
+
+      <div className={styles.vocabGrid}>
+        <div className={styles.field}>
+          <label htmlFor="vocab-word" className={styles.label}>
+            Vocab word
+          </label>
+          <input
+            id="vocab-word"
+            className={styles.input}
+            value={vocab}
+            onChange={(event) => {
+              if (event.target.value.trim() !== vocabWord) setLookup(undefined);
+              setVocab(event.target.value);
+            }}
+            placeholder="e.g. 猫"
+          />
+        </div>
+        <div className={styles.field}>
+          <label htmlFor="vocab-definition" className={styles.label}>
+            Definition
+          </label>
+          <textarea
+            id="vocab-definition"
+            className={styles.definition}
+            readOnly
+            rows={2}
+            value={currentLookup?.definition ?? ""}
+            placeholder="Dictionary definition"
+          />
+          {vocabWord && !currentLookup?.definition && (
+            <p role="status" className={styles.help}>
+              {!currentLookup
+                ? "Looking up definition…"
+                : currentLookup.failed
+                  ? "Definition lookup unavailable."
+                  : "No dictionary match."}
+            </p>
+          )}
+        </div>
+      </div>
 
       {/* Mode Selector */}
       <div
@@ -678,42 +762,6 @@ const TTS: FunctionComponent = () => {
         )}
       </div>
 
-      {/* Filename Input */}
-      <div className={styles.field}>
-        <label htmlFor="filename" className={styles.label}>
-          Output filename (without .mp3):
-        </label>
-        <input
-          id="filename"
-          type="text"
-          value={filename}
-          onChange={(e) => setFilename(e.target.value)}
-          placeholder="my_audio_file"
-          className={styles.input}
-        />
-        <p className={styles.help}>
-          {isVoiceClone
-            ? "Saved as <voice-profile>_<filename>_01.mp3, incrementing the number if it already exists."
-            : "Saved as Design_<filename>_01.mp3, incrementing the number if it already exists."}
-        </p>
-      </div>
-
-      {/* Generate Button */}
-      <div className={styles.generateArea}>
-        <button
-          type="button"
-          onClick={handleGenerate}
-          disabled={!canGenerate}
-          className={styles.generateButton}
-        >
-          {generating
-            ? "Generating..."
-            : isVoiceClone
-              ? "Clone Voice"
-              : "Generate MP3"}
-        </button>
-      </div>
-
       {/* Offline / Empty-state banner */}
       {!languagesLoading && languages.length === 0 && (
         <div className={styles.offlineBanner}>
@@ -726,40 +774,105 @@ const TTS: FunctionComponent = () => {
       {/* Error Message */}
       {error && <div className={styles.error}>{error}</div>}
 
-      {/* MP3 Player and Download Link */}
-      {mp3Url && (
-        <div className={styles.playerArea}>
-          <audio controls src={mp3Url} className={styles.audio}>
-            Your browser does not support the audio element.
-          </audio>
-          <div className={styles.playerActions}>
-            <a
-              href={mp3Url}
-              download={mp3Filename || "output.mp3"}
-              className={styles.downloadLink}
-            >
-              Download {mp3Filename || "output.mp3"}
-            </a>
-            {mp3Filename && (
-              <button
-                type="button"
-                aria-expanded={exportOpen}
-                onClick={() => setExportOpen((open) => !open)}
-              >
-                {exportOpen ? "Hide Anki export" : "Export to Anki"}
-              </button>
-            )}
+      <section className={styles.output} aria-labelledby="tts-output">
+        <div className={styles.outputHeader}>
+          <div>
+            <h2 id="tts-output">Audio output</h2>
+            <p>
+              {mp3Filename || "Generate a clip to listen, download, or export."}
+            </p>
           </div>
+          <button
+            type="button"
+            onClick={handleGenerate}
+            disabled={!canGenerate}
+            className={styles.generateButton}
+          >
+            {generating
+              ? "Generating..."
+              : isVoiceClone
+                ? "Clone Voice"
+                : "Generate MP3"}
+          </button>
         </div>
-      )}
+        {mp3Url && (
+          <div className={styles.playerRow}>
+            <audio
+              controls
+              src={mp3Url}
+              className={styles.audio}
+              aria-label="Generated speech"
+            >
+              Your browser does not support the audio element.
+            </audio>
+            <div className={styles.playerActions}>
+              <a
+                href={mp3Url}
+                download={mp3Filename || "output.mp3"}
+                aria-label={`Download ${mp3Filename || "output.mp3"}`}
+                className={styles.outputAction}
+              >
+                <FontAwesomeIcon icon={faDownload} /> Download
+              </a>
+              {mp3Filename && (
+                <button
+                  ref={exportTrigger}
+                  type="button"
+                  className={styles.outputAction}
+                  aria-haspopup="dialog"
+                  aria-expanded={exportOpen}
+                  onClick={() => setExportOpen(true)}
+                >
+                  Export to Anki
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
       {mp3Url && mp3Filename && exportOpen && generatedSpeech && (
-        <AnkiExporter
-          key={mp3Filename}
-          source={AnkiSource.TTS}
-          audioFilename={mp3Filename}
-          sentence={generatedSpeech.text}
-          wordAudioVoice={generatedSpeech.voice}
-        />
+        <dialog
+          ref={exportDialog}
+          className={styles.ankiExportDialog}
+          aria-label="Anki exporter"
+          onCancel={(event) => {
+            if (event.target !== event.currentTarget) return;
+            event.preventDefault();
+            closeExport();
+          }}
+          onClick={(event) => {
+            if (event.target !== event.currentTarget) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            if (
+              event.clientX < rect.left ||
+              event.clientX >= rect.right ||
+              event.clientY < rect.top ||
+              event.clientY >= rect.bottom
+            )
+              closeExport();
+          }}
+        >
+          <header className={styles.ankiExportHeader}>
+            <span>Anki exporter</span>
+            <button
+              ref={exportClose}
+              type="button"
+              className={styles.dialogClose}
+              aria-label="Close Anki exporter"
+              onClick={closeExport}
+            >
+              <FontAwesomeIcon icon={faXmark} />
+            </button>
+          </header>
+          <AnkiExporter
+            key={mp3Filename}
+            source={AnkiSource.TTS}
+            audioFilename={mp3Filename}
+            sentence={generatedSpeech.text}
+            initialWord={generatedSpeech.vocabWord}
+            wordAudioVoice={generatedSpeech.voice}
+          />
+        </dialog>
       )}
     </div>
   );
