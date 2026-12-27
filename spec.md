@@ -116,7 +116,7 @@ Paths are relative to `server/app/` and `client/src/`.
 | Inputs and frequency analysis | `controller/{io,frequency}_controller.py`, `service/{frequency,io,subtitle}_service.py`, `model/content/`, `model/frequency/` | `components/MineMenu/`, `components/ProcessSettings/`, `components/WordCheckForm.tsx` | UniDic and JMDict in `dictionaries/` (Git LFS), FFmpeg |
 | Video playback | `controller/video_controller.py`, `service/video_service.py` | `components/VideoPlayer/` | Media and subtitles in `server/input/` |
 | Known words (ignore list) | `controller/word_controller.py`, `service/word_service.py`, `repository/word/` | Word Check only | MongoDB; AnkiConnect for sync |
-| Anki | `controller/anki_controller.py`, `service/anki/`, `gateway/anki/`, `repository/anki/` | `components/AnkiCard/`, TTS export in `components/TTS/` | AnkiConnect; MongoDB for source-specific card configs |
+| Anki | `controller/anki_controller.py`, `service/anki/`, `gateway/anki/`, `repository/anki/` | `components/AnkiCard/`, shared `components/AnkiExporter/` mounted in `components/TTS/` | AnkiConnect; MongoDB for source-specific card configs |
 | Conversation Partner chat, Tutor lessons, and voice descriptions | `controller/llm_controller.py`, `service/llm/`, `gateway/llm/` | `components/Chat/`, `components/TTS/` | The selected LLM provider |
 | Speech recognition | `controller/transcription_controller.py`, `service/speech/stt_service.py`, `gateway/speech/stt_*`, `gateway/speech/faster_whisper_provider.py` | `components/AudioRecorder/`, `api/speech/` | faster-whisper model (downloaded on first use) |
 | Speech and voice profiles | `controller/{speech,voice_profile}_controller.py`, `service/speech/`, `gateway/speech/` | `components/TTS/` | `mlx_audio.server`; files under `data/voices/` |
@@ -127,9 +127,14 @@ together with `.mp4`, `.mkv`, or `.mp3` media. Standalone subtitles
 are not discovered. See the [README](README.md#vocabulary-mining-and-subtitles)
 for examples.
 
+TTS opens the Anki exporter for a generated clip. The saved TTS mapping
+chooses the deck and note type and determines which draft suggestions to
+prepare from the vocab word and sentence. The learner reviews the draft
+and explicitly creates a note or selects an existing note to update.
+
 Current limitations:
-- **Create Anki Card** does not send the selected word: the server creates
-  a note from fixed sample values.
+- In Mine's Video Player, **Create Anki Card** does not send a word from the
+  video: the server creates a note from fixed sample values.
 - Ignore-list sync and export have API endpoints and client API wrappers
   but no UI.
 - Input sources are discovered once, when the API starts.

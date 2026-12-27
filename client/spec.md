@@ -54,6 +54,7 @@ to FastAPI.
 | `WordCheckForm` | Shows each word and accepts answers via buttons or `y`/`n` | Socket.IO `word_check` → emits `word_response` |
 | `VideoPlayer` | Plays the first selected source, using sanitized styled cues but not the returned frequency map; **Create Anki Card** posts the selected card config only, so the server uses sample values, not a word from the video | `GET /api/video/stream/{src}`, `POST /api/video/subtitles/{src}`, `GET /api/anki/configs/{id}`, `POST /api/anki/decks/{id}/cards` |
 | `AnkiCard` | Anki deck and note type browser and configuration editor for TTS, Mining, and Chat | `GET/POST /api/anki/*` |
+| `AnkiExporter` | Editable draft and explicit create or update, currently opened only from TTS | `GET /api/anki/configs`, `POST /api/anki/prepare`, `GET /api/anki/decks/{deck_id}/notes`, `POST /api/anki/decks/{deck_id}/cards`, `PUT /api/anki/decks/{deck_id}/cards/{note_id}` |
 | `Chat` | Spoken and typed practice with the Conversation Partner and on-demand Tutor lessons based on selected replies | `POST /api/llm/chat`, `POST /api/llm/explain`, `POST /api/speech/transcribe`, `POST /api/speech/generate` |
 | `TTS` | Clone or design a voice; generate, listen, download, or export from one Audio output section. Both modes require a vocab word (used as the filename seed), text, and language. Typing a word runs a debounced local dictionary lookup and displays its read-only definition. Clone also requires a profile and mood; Generate Voice requires a voice description and valid sampling inputs. The pencil and + icons open `VoiceProfileEditor` for the selected profile and mood or for a new profile. | `GET /api/speech/definition`, `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate`, `POST /api/anki/decks/{id}/cards` |
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
@@ -145,23 +146,25 @@ and the sentence used to generate that clip in a pop-out dialog. Close it
 with the close button, Escape, or by clicking outside it; the generated
 clip remains available on the TTS page. The vocab word used to generate
 the clip seeds the mapped draft and the editable Update note search; the
-learner still selects the exact note before saving. After loading the
-configuration list, export prepares bracketed furigana and local dictionary
-values for the vocab word (or the first candidate when no word was provided).
-It requests English translation from the configured LLM
-only if the selected configuration maps translation. Editing the sentence
-automatically prepares fresh suggestions; **Word from sentence** changes
-untouched dictionary values to those of the chosen word. Preparation keeps
-manual edits and deliberate blanks. Mapped text values remain editable,
-including when translation or lookup is unavailable. Conjugation and pitch
-accent are filled from UniDic when present. Choose a saved TTS
-configuration or use **Manage Anki configurations** to choose an Anki deck
+learner still selects the exact note before saving. After a configuration
+loads, the exporter prepares suggestions only if the mapping needs them:
+furigana, translation, dictionary values, or word audio. Preparation uses
+the vocab word (or the first candidate when no word was provided) and
+requests English translation from the configured LLM only if translation
+is mapped. Editing a nonblank sentence debounces preparation. **Word from
+sentence** changes untouched dictionary values to those of the chosen word.
+Preparation preserves manual edits and deliberate blanks. Mapped text values
+remain editable, including when translation or lookup is unavailable.
+Conjugation and pitch accent are filled from UniDic when present. Choose a
+saved TTS configuration or use **Manage Anki configurations** to choose an Anki deck
 and note type, then select one source value per destination field. Saving
 refreshes the export configuration list. **Set as default** in the settings
 gear saves one default mapping per source. The shared `AnkiExporter` accepts
-a TTS, Mining or Chat source and starts with its default mapping (or the
-first saved mapping when none is marked default). The draft shows only
-mapped outputs and which Anki fields receive them. **Create new card** is the default and a
+`tts`, `mining` or `chat` and starts with that source's default mapping (or
+the first saved mapping when none is marked default). Only TTS mounts the
+exporter. Mining still creates sample cards from the Video Player, and Chat
+has no export entry point. The draft shows only mapped outputs and which
+Anki fields receive them. **Create new card** is the default, and a
 duplicate shows a conflict without updating the existing note.
 **Find matching card to update** opens Update mode and searches the selected
 deck using the vocab word or, if none was provided, the first non-blank

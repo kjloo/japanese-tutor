@@ -109,7 +109,8 @@ Returns values from the fixed `Kanji` field, skipping notes without it.
 - **Response**: `{"cards": string[]}`
 
 ### POST /api/anki/prepare
-Prepares editable values without creating a note. UniDic finds candidate
+Requires a nonblank sentence and prepares editable values without creating
+a note. Invalid input returns `400`. UniDic finds candidate
 content words in sentence order; the bundled dictionary supplies definition,
 kana, romaji and the parser supplies part of speech when available. The
 first candidate is selected by default; an optional exact word uses a
@@ -119,10 +120,11 @@ sentence to the configured LLM for an English translation. The flag defaults
 to false. When translation is not requested or the provider is unavailable,
 translation is null and dictionary values and furigana are still returned.
 Conjugation and pitch accent come from UniDic token features when available.
-When `include_word_audio: true` and `word_audio_voice` supplies TTS voice
-parameters, the selected word is synthesized as its own clip. The filename
-is null if audio is not requested or a word, voice or TTS provider is
-unavailable; the other prepared values still return.
+The `include_word_audio` flag also defaults to false. When it is true and
+`word_audio_voice` supplies TTS voice parameters, the selected word is
+synthesized as its own clip. The filename is null if audio is not requested
+or a word, voice or TTS provider is unavailable; the other prepared values
+still return.
 
 - **Body**: `{"sentence": string, "word"?: string, "include_translation"?: boolean, "include_word_audio"?: boolean, "word_audio_voice"?: {<TTS voice parameters>}}`
 - **Response**: `{"sentence_furigana": string, "translation": string | null, "words": [{"word": string, "values": {<key>: string}}], "selected_word": string | null, "word_audio_filename": string | null, "values": {<key>: string}}`
@@ -137,8 +139,8 @@ Server callers can also supply typed values from a word entry and example.
 If a sentence is provided and `sentence_furigana` is mapped but missing,
 the server generates bracketed hiragana readings. Optional `audio_filename`
 and `word_audio_filename` identify distinct generated MP3 basenames in the TTS
-output directory. The server
-checks whether Anki can add the note before uploading audio. It stores the
+output directory. The server checks whether Anki can add the note only
+when there is audio to upload, and does so before uploading. It stores the
 audio under a distinct unused media name with replacement disabled, then
 creates the note. Each resulting `[sound:…]` reference fills only its own
 mapped source: `sentence_audio` or `audio`, respectively. Unmapped destinations or
@@ -404,9 +406,11 @@ Text with unknown readings is not annotated. A missing, non-string or blank
 
 ### GET /api/speech/definition
 
-Looks up the `word` query parameter in the local dictionary and returns
-`{"definition": "…"}` or `{"definition": null}` for a blank or unknown word.
-Does not call Anki or a translation provider.
+Requires the `word` query parameter; omitting it returns `422`. The
+server NFKC-normalizes and trims the word before looking it up in the
+local dictionary. Returns `200` with `{"definition": "…"}` for a match or
+`{"definition": null}` for a blank or unknown word. Does not call Anki
+or a translation provider.
 
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,
