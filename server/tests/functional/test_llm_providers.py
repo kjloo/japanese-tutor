@@ -9,7 +9,7 @@ from app.module.llm_module import _create_llm_provider
 
 
 @pytest.mark.parametrize(
-    ("provider", "settings", "base_url", "model", "headers"),
+    ("provider", "settings", "base_url", "model", "headers", "chat_template_kwargs"),
     [
         (
             "mlx",
@@ -17,6 +17,7 @@ from app.module.llm_module import _create_llm_provider
             "http://mlx:8080/v1",
             "mlx-model",
             {},
+            {"enable_thinking": False},
         ),
         (
             "ollama",
@@ -24,6 +25,7 @@ from app.module.llm_module import _create_llm_provider
             "http://ollama:11434/v1",
             "qwen3:8b",
             {},
+            None,
         ),
         (
             "openrouter",
@@ -35,11 +37,19 @@ from app.module.llm_module import _create_llm_provider
             "https://example.com/api/v1",
             "org/cloud-model",
             {"Authorization": "Bearer test"},
+            None,
         ),
     ],
 )
 def test_configured_provider_serves_chat(
-    client, monkeypatch, provider, settings, base_url, model, headers
+    client,
+    monkeypatch,
+    provider,
+    settings,
+    base_url,
+    model,
+    headers,
+    chat_template_kwargs,
 ):
     monkeypatch.setenv("LLM_PROVIDER", provider)
     for key, value in settings.items():
@@ -64,18 +74,21 @@ def test_configured_provider_serves_chat(
         assert response.status_code == 200
         assert response.json() == {"response": "こんにちは"}
         get.assert_called_once_with(f"{base_url}/models", headers=headers, timeout=2)
+        expected_payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": "Translate"},
+                {"role": "user", "content": "Hello"},
+            ],
+            "temperature": 0.3,
+            "max_tokens": 40,
+            "stream": False,
+        }
+        if chat_template_kwargs is not None:
+            expected_payload["chat_template_kwargs"] = chat_template_kwargs
         post.assert_called_once_with(
             f"{base_url}/chat/completions",
-            json={
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": "Translate"},
-                    {"role": "user", "content": "Hello"},
-                ],
-                "temperature": 0.3,
-                "max_tokens": 40,
-                "stream": False,
-            },
+            json=expected_payload,
             headers=headers,
             timeout=12,
         )
@@ -90,6 +103,7 @@ def test_configured_provider_serves_chat(
         assert post.call_args.kwargs["headers"] == headers
         request = post.call_args.kwargs["json"]
         assert request["model"] == model
+        assert request.get("chat_template_kwargs") == chat_template_kwargs
         assert request["messages"][0]["role"] == "system"
         assert "Qwen3-TTS VoiceDesign" in request["messages"][0]["content"]
         user_message = request["messages"][1]

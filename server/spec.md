@@ -162,6 +162,9 @@ speech routes (including generated audio) below are not registered.
 
 ### POST /api/llm/generate
 Generates text from the configured LLM provider (MLX sidecar, Ollama, or OpenRouter).
+MLX requests include `chat_template_kwargs: {"enable_thinking": false}` so
+thinking-capable MLX models return final content directly instead of spending
+the response budget on hidden reasoning.
 
 - **Body**: `{"prompt": string, "system_prompt"?: string, "max_tokens"?: int}`
 - **Defaults**: a Japanese-focused system prompt and 2048 max tokens when omitted.
