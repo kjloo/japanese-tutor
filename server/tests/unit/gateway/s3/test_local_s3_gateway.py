@@ -41,6 +41,31 @@ def test_put_is_atomic_when_replace_fails(tmp_path, monkeypatch):
     assert list((tmp_path / "profile").iterdir()) == [gateway.object_path(key)]
 
 
+def test_put_replaces_symlink_without_overwriting_its_target(tmp_path):
+    gateway = LocalS3Gateway(tmp_path)
+    gateway.put_object("original.wav", b"original")
+    reference = tmp_path / "reference.wav"
+    reference.symlink_to("original.wav")
+
+    gateway.put_object("reference.wav", b"edited")
+
+    assert not reference.is_symlink()
+    assert gateway.get_object("reference.wav") == b"edited"
+    assert gateway.get_object("original.wav") == b"original"
+
+
+def test_delete_removes_symlink_without_deleting_its_target(tmp_path):
+    gateway = LocalS3Gateway(tmp_path)
+    gateway.put_object("original.wav", b"original")
+    reference = tmp_path / "reference.wav"
+    reference.symlink_to("original.wav")
+
+    gateway.delete_object("reference.wav")
+
+    assert not reference.is_symlink()
+    assert gateway.get_object("original.wav") == b"original"
+
+
 def test_object_keys_cannot_escape_root(tmp_path):
     root = tmp_path / "media"
     root.mkdir()
