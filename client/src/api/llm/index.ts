@@ -55,6 +55,51 @@ export async function sendTutorChat(
   return data.response;
 }
 
+export interface SentenceBreakdown {
+  sentence: string;
+  reading: string;
+  translation: string;
+  explanation: string;
+}
+
+export interface GrammarNote {
+  point: string;
+  meaning: string;
+  usage: string;
+}
+
+export interface ExpressionNote {
+  expression: string;
+  reading: string;
+  meaning: string;
+  nuance: string;
+}
+
+export interface TutorLessonPayload {
+  messages: TutorMessage[];
+  jlpt_level?: JLPTLevel;
+  register?: TutorRegister;
+  mode?: TutorMode;
+  target_item?: string | null;
+  max_tokens?: number;
+}
+
+export interface TutorLessonResponse {
+  context: string;
+  sentences: SentenceBreakdown[];
+  grammar: GrammarNote[];
+  expressions: ExpressionNote[];
+}
+
+export function explainPartnerReply(
+  payload: TutorLessonPayload,
+): Promise<TutorLessonResponse> {
+  return llmClient.post<TutorLessonResponse, TutorLessonPayload>(
+    "explain",
+    payload,
+  );
+}
+
 export interface GenerateLlmPayload {
   prompt: string;
   system_prompt?: string;

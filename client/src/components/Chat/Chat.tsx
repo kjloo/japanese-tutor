@@ -7,6 +7,7 @@ import {
 } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
+  faBookOpen,
   faChevronDown,
   faChevronUp,
   faPaperPlane,
@@ -15,6 +16,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import {
   ChatRole,
+  explainPartnerReply,
   JLPTLevel,
   sendTutorChat,
   TutorMode,
@@ -29,6 +31,7 @@ import AudioRecorder, {
   MAX_RECORDING_MS,
 } from "../AudioRecorder/AudioRecorder";
 import TutorReplyPlayer from "../TTS/TutorReplyPlayer";
+import TutorPanel, { type TutorLessonState } from "./TutorPanel";
 import styles from "./Chat.module.css";
 
 type ChatEntry = TutorMessage | { error: string };
@@ -113,6 +116,11 @@ const Chat: FunctionComponent = () => {
   const [mode, setMode] = useState(TutorMode.EVERYDAY);
   const [targetItem, setTargetItem] = useState("");
   const [isSetupOpen, setIsSetupOpen] = useState(true);
+  const [isTutorOpen, setIsTutorOpen] = useState(false);
+  const [selectedReplyIndex, setSelectedReplyIndex] = useState<number>();
+  const [lessons, setLessons] = useState<
+    Record<number, TutorLessonState | undefined>
+  >({});
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [canSpeak, setCanSpeak] = useState(false);
@@ -120,8 +128,13 @@ const Chat: FunctionComponent = () => {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const messagesRef = useRef<HTMLDivElement>(null);
   const recorderRef = useRef<AudioRecorderHandle>(null);
+  const sessionVersion = useRef(0);
   const isBusy = isLoading || voiceStatus !== VoiceStatus.IDLE;
   const isRecording = voiceStatus === VoiceStatus.RECORDING;
+  const selectedReply =
+    selectedReplyIndex === undefined ? undefined : entries[selectedReplyIndex];
+
+  const target = mode !== TutorMode.EVERYDAY ? targetItem.trim() : "";
 
   useEffect(() => {
     void fetchCapabilities().then(({ stt }) => setCanSpeak(stt === true));
@@ -156,9 +169,7 @@ const Chat: FunctionComponent = () => {
         jlpt_level: jlptLevel,
         register,
         mode,
-        ...(mode !== TutorMode.EVERYDAY && targetItem.trim()
-          ? { target_item: targetItem.trim() }
-          : {}),
+        ...(target ? { target_item: target } : {}),
       });
       setEntries((prev) => [...prev, { role: ChatRole.ASSISTANT, content }]);
     } catch (error: unknown) {
@@ -168,6 +179,47 @@ const Chat: FunctionComponent = () => {
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const fetchLesson = async (index: number) => {
+    const version = sessionVersion.current;
+    const setLesson = (state: TutorLessonState) => {
+      if (sessionVersion.current === version) {
+        setLessons((current) => ({ ...current, [index]: state }));
+      }
+    };
+    setLesson({ status: "loading" });
+    try {
+      const lesson = await explainPartnerReply({
+        messages: entries
+          .slice(0, index + 1)
+          .filter((entry): entry is TutorMessage => "role" in entry),
+        jlpt_level: jlptLevel,
+        register,
+        mode,
+        ...(target ? { target_item: target } : {}),
+      });
+      setLesson({ status: "ready", lesson });
+    } catch (error: unknown) {
+      setLesson({
+        status: "error",
+        message: toApiError(error, "Lesson unavailable").message,
+      });
+    }
+  };
+
+  const studyReply = (index: number) => {
+    setSelectedReplyIndex(index);
+    setIsTutorOpen(true);
+    if (!lessons[index]) void fetchLesson(index);
+  };
+
+  const startNewSession = () => {
+    sessionVersion.current++;
+    setEntries([]);
+    setInput("");
+    setSelectedReplyIndex(undefined);
+    setLessons({});
   };
 
   // The recorder keeps the callbacks from when recording started.
@@ -256,14 +308,26 @@ const Chat: FunctionComponent = () => {
       : "e.g. 〜てみる — or leave blank";
 
   return (
-    <div className={styles.chatArea}>
+    <div
+      className={`${styles.chatArea} ${isTutorOpen ? styles.chatAreaWithTutor : ""}`}
+    >
       <header className={styles.header}>
         <div className={styles.titleGroup}>
-          <span className={styles.eyebrow}>Japanese Tutor</span>
+          <span className={styles.eyebrow}>Conversation Partner</span>
           <h1 className={styles.sessionTitle}>{sessionTitle}</h1>
         </div>
 
         <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={`${styles.headerButton} ${isTutorOpen ? styles.headerButtonActive : ""}`}
+            aria-expanded={isTutorOpen}
+            aria-controls="tutor-lesson-panel"
+            onClick={() => setIsTutorOpen((open) => !open)}
+          >
+            <FontAwesomeIcon icon={faBookOpen} />
+            <span>{isTutorOpen ? "Hide tutor" : "Tutor"}</span>
+          </button>
           <button
             type="button"
             className={`${styles.headerButton} ${isSetupOpen ? styles.headerButtonActive : ""}`}
@@ -279,10 +343,7 @@ const Chat: FunctionComponent = () => {
             type="button"
             className={styles.headerButton}
             disabled={isBusy || (!entries.length && !input)}
-            onClick={() => {
-              setEntries([]);
-              setInput("");
-            }}
+            onClick={startNewSession}
           >
             <FontAwesomeIcon icon={faRotateRight} />
             <span>New Session</span>
@@ -398,7 +459,7 @@ const Chat: FunctionComponent = () => {
         ref={messagesRef}
         className={styles.chatMessages}
         role="log"
-        aria-label="Tutor conversation"
+        aria-label="Conversation Partner chat"
       >
         {entries.length === 0 && (
           <div className={styles.emptyState}>
@@ -428,11 +489,23 @@ const Chat: FunctionComponent = () => {
                     <p>{entry.content}</p>
                     {entry.role === ChatRole.ASSISTANT && (
                       <TutorReplyPlayer
-                        className={styles.replyAudio}
+                        className={styles.replyActions}
                         text={entry.content}
                         autoPlay={index === entries.length - 1}
                         disabled={isRecording}
-                      />
+                      >
+                        <button
+                          type="button"
+                          className={styles.studyButton}
+                          aria-pressed={selectedReplyIndex === index}
+                          onClick={() => studyReply(index)}
+                        >
+                          <FontAwesomeIcon icon={faBookOpen} />
+                          {selectedReplyIndex === index
+                            ? "Studying"
+                            : "Study with Tutor"}
+                        </button>
+                      </TutorReplyPlayer>
                     )}
                   </>
                 )}
@@ -445,7 +518,7 @@ const Chat: FunctionComponent = () => {
             <div className={styles.messageContent}>
               <div
                 className={styles.loadingDots}
-                aria-label="Tutor is replying"
+                aria-label="Conversation Partner is replying"
               >
                 <span></span>
                 <span></span>
@@ -503,7 +576,7 @@ const Chat: FunctionComponent = () => {
             placeholder={
               isRecording
                 ? "Listening... press Alt+M to send or Esc to cancel"
-                : "Message your tutor..."
+                : "Message your conversation partner..."
             }
             disabled={isLoading}
           />
@@ -557,6 +630,24 @@ const Chat: FunctionComponent = () => {
           )}
         </p>
       </div>
+      <TutorPanel
+        key={selectedReplyIndex}
+        open={isTutorOpen}
+        quote={
+          selectedReply && "content" in selectedReply
+            ? selectedReply.content
+            : undefined
+        }
+        state={
+          selectedReplyIndex === undefined
+            ? undefined
+            : lessons[selectedReplyIndex]
+        }
+        onRetry={() => {
+          if (selectedReplyIndex !== undefined)
+            void fetchLesson(selectedReplyIndex);
+        }}
+      />
     </div>
   );
 };

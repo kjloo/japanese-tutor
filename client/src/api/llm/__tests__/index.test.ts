@@ -4,6 +4,7 @@ import {
   fetchLlmStatus,
   generateLlmResponse,
   describeVoice,
+  explainPartnerReply,
   sendTutorChat,
   ChatRole,
 } from "../index";
@@ -58,6 +59,28 @@ describe("api/llm", () => {
 
     expect(await sendTutorChat(payload)).toBe("こんにちは");
     expect(postSpy).toHaveBeenCalledWith("/api/llm/chat", payload, undefined);
+  });
+
+  it("posts the selected reply and returns its Tutor lesson", async () => {
+    const lesson = {
+      context: "A greeting.",
+      sentences: [],
+      grammar: [],
+      expressions: [],
+    };
+    const postSpy = vi
+      .spyOn(httpClient, "post")
+      .mockResolvedValueOnce({ data: lesson });
+    const payload = {
+      messages: [{ role: ChatRole.ASSISTANT, content: "こんにちは" }],
+    };
+
+    expect(await explainPartnerReply(payload)).toEqual(lesson);
+    expect(postSpy).toHaveBeenCalledWith(
+      "/api/llm/explain",
+      payload,
+      undefined,
+    );
   });
 
   it("posts the text to speak and returns the suggested voice description", async () => {

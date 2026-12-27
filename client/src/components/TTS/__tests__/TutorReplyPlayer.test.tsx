@@ -24,10 +24,15 @@ const revokeObjectURL = vi.fn();
 it("offers the same generated audio for playback and download until the reply changes", async () => {
   const { container, rerender } = render(<TutorReplyPlayer text={text} />);
   expect(
-    screen.queryByRole("link", { name: "Download" }),
+    screen.queryByRole("link", { name: "Download audio" }),
   ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Listen" }));
-  const link = await screen.findByRole("link", { name: "Download" });
+  const play = screen.getByRole("button", { name: "Play reply" });
+  expect(play).toHaveAttribute("title", "Play reply");
+  expect(play).toHaveTextContent(/^$/);
+  fireEvent.click(play);
+  const link = await screen.findByRole("link", { name: "Download audio" });
+  expect(link).toHaveAttribute("title", "Download audio");
+  expect(link).toHaveTextContent(/^$/);
   expect(link).toHaveAttribute("href", audio.url);
   expect(link).toHaveAttribute("download", audio.filename);
   expect(container.querySelector("audio")).toHaveAttribute("src", audio.url);
@@ -35,7 +40,7 @@ it("offers the same generated audio for playback and download until the reply ch
 
   rerender(<TutorReplyPlayer text="こんにちは。" />);
   expect(
-    screen.queryByRole("link", { name: "Download" }),
+    screen.queryByRole("link", { name: "Download audio" }),
   ).not.toBeInTheDocument();
 });
 
@@ -67,12 +72,12 @@ it("pauses the other reply before playing or resuming a reply", async () => {
   );
   const first = within(screen.getByRole("region", { name: "First reply" }));
   const second = within(screen.getByRole("region", { name: "Second reply" }));
-  fireEvent.click(first.getByRole("button", { name: "Listen" }));
-  await first.findByRole("button", { name: "Pause" });
-  fireEvent.click(second.getByRole("button", { name: "Listen" }));
-  await second.findByRole("button", { name: "Pause" });
-  fireEvent.click(first.getByRole("button", { name: "Play" }));
-  expect(second.getByRole("button", { name: "Play" })).toBeEnabled();
+  fireEvent.click(first.getByRole("button", { name: "Play reply" }));
+  await first.findByRole("button", { name: "Pause reply" });
+  fireEvent.click(second.getByRole("button", { name: "Play reply" }));
+  await second.findByRole("button", { name: "Pause reply" });
+  fireEvent.click(first.getByRole("button", { name: "Play reply" }));
+  expect(second.getByRole("button", { name: "Play reply" })).toBeEnabled();
   expect(events).toEqual([
     "play blob:first",
     "pause blob:first",
@@ -102,23 +107,24 @@ afterEach(() => {
 
 it.each(["", "   "])("disables listening for blank text %j", (blank) => {
   render(<TutorReplyPlayer text={blank} autoPlay />);
-  expect(screen.getByRole("button", { name: "Listen" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Play reply" })).toBeDisabled();
   expect(generateSpeech).not.toHaveBeenCalled();
 });
 
 it("disables manual and automatic playback when disabled", () => {
   render(<TutorReplyPlayer text={text} disabled autoPlay />);
-  expect(screen.getByRole("button", { name: "Listen" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Play reply" })).toBeDisabled();
   expect(generateSpeech).not.toHaveBeenCalled();
 });
 
 it("synthesizes on demand and pauses, resumes, and replays cached audio", async () => {
   const { container } = render(<TutorReplyPlayer text={text} />);
-  fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+  fireEvent.click(screen.getByRole("button", { name: "Play reply" }));
   expect(
     screen.getByRole("button", { name: "Generating audio…" }),
   ).toBeDisabled();
-  const pause = await screen.findByRole("button", { name: "Pause" });
+  const pause = await screen.findByRole("button", { name: "Pause reply" });
+  expect(pause).toHaveAttribute("title", "Pause reply");
   const media = container.querySelector("audio")!;
   expect(media).toHaveAttribute("src", audio.url);
   expect(generateSpeech).toHaveBeenCalledWith({
@@ -134,10 +140,10 @@ it("synthesizes on demand and pauses, resumes, and replays cached audio", async 
   media.currentTime = 1;
   fireEvent.click(pause);
   expect(media.pause).toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Play" }));
+  fireEvent.click(screen.getByRole("button", { name: "Play reply" }));
   expect(media.currentTime).toBe(1);
   fireEvent.ended(media);
-  fireEvent.click(screen.getByRole("button", { name: "Replay" }));
+  fireEvent.click(screen.getByRole("button", { name: "Replay reply" }));
   expect(media.currentTime).toBe(0);
   expect(media.play).toHaveBeenCalledTimes(3);
   expect(generateSpeech).toHaveBeenCalledTimes(1);
@@ -146,12 +152,14 @@ it("synthesizes on demand and pauses, resumes, and replays cached audio", async 
 it("shows a synthesis failure and retries", async () => {
   generateSpeech.mockRejectedValueOnce(new Error("Sidecar unavailable"));
   render(<TutorReplyPlayer text={text} />);
-  fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+  fireEvent.click(screen.getByRole("button", { name: "Play reply" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Sidecar unavailable",
   );
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  expect(await screen.findByRole("button", { name: "Pause" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Retry audio" }));
+  expect(
+    await screen.findByRole("button", { name: "Pause reply" }),
+  ).toBeEnabled();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(generateSpeech).toHaveBeenCalledTimes(2);
 });
@@ -161,8 +169,8 @@ it("offers manual playback if the browser blocks play()", async () => {
     new Error("Playback blocked"),
   );
   render(<TutorReplyPlayer text={text} autoPlay />);
-  fireEvent.click(await screen.findByRole("button", { name: "Play" }));
-  expect(screen.getByRole("button", { name: "Pause" })).toBeEnabled();
+  fireEvent.click(await screen.findByRole("button", { name: "Play reply" }));
+  expect(screen.getByRole("button", { name: "Pause reply" })).toBeEnabled();
   expect(generateSpeech).toHaveBeenCalledTimes(1);
 });
 
@@ -170,12 +178,12 @@ it("revokes cached audio when text changes and on unmount", async () => {
   const next = { ...audio, url: "blob:next" };
   generateSpeech.mockResolvedValueOnce(audio).mockResolvedValueOnce(next);
   const { rerender, unmount } = render(<TutorReplyPlayer text={text} />);
-  fireEvent.click(screen.getByRole("button", { name: "Listen" }));
-  await screen.findByRole("button", { name: "Pause" });
+  fireEvent.click(screen.getByRole("button", { name: "Play reply" }));
+  await screen.findByRole("button", { name: "Pause reply" });
   rerender(<TutorReplyPlayer text="こんにちは。" />);
   expect(revokeObjectURL).toHaveBeenCalledWith(audio.url);
-  fireEvent.click(screen.getByRole("button", { name: "Listen" }));
-  await screen.findByRole("button", { name: "Pause" });
+  fireEvent.click(screen.getByRole("button", { name: "Play reply" }));
+  await screen.findByRole("button", { name: "Pause reply" });
   unmount();
   expect(revokeObjectURL).toHaveBeenCalledWith(next.url);
 });
@@ -190,7 +198,7 @@ it.each(["change", "unmount"])(
       }),
     );
     const { rerender, unmount } = render(<TutorReplyPlayer text={text} />);
-    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Play reply" }));
     if (action === "change")
       rerender(<TutorReplyPlayer text={text} mood="Calm" />);
     else unmount();
@@ -220,5 +228,7 @@ it("automatically synthesizes and plays a clone with the selected voice profile 
     name: "Yui",
     ref: "Calm",
   });
-  expect(await screen.findByRole("button", { name: "Pause" })).toBeEnabled();
+  expect(
+    await screen.findByRole("button", { name: "Pause reply" }),
+  ).toBeEnabled();
 });
