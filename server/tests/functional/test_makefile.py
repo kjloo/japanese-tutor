@@ -30,7 +30,6 @@ def test_help_lists_only_public_commands(checkout):
         "help",
         "setup",
         "doctor",
-        "voices/import",
         "dev",
         "run",
         "stop",
@@ -58,12 +57,23 @@ def test_help_lists_only_public_commands(checkout):
         "client/clean",
         "sidecar/setup",
         "sidecar/run",
+        "sidecars/run",
         "tts-sidecar/run",
         "hooks/install",
         "quality",
         "format",
         "clean",
     }
+
+
+def test_sidecars_run_starts_both_mlx_sidecars(checkout):
+    preview = subprocess.check_output(
+        ["make", "-n", "sidecars/run"], cwd=checkout, text=True
+    )
+
+    assert "mlx_lm.server" in preview
+    assert "mlx_audio.server" in preview
+    assert "-j2 sidecar/run tts-sidecar/run" in preview
 
 
 @pytest.mark.parametrize("ready", [False, True])

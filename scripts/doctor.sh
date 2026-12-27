@@ -76,10 +76,6 @@ voices_writable() {
     [[ -z $(find "$voices_dir" -exec sh -c 'for path; do [ -w "$path" ] || { echo "$path"; exit; }; done' sh {} + 2>/dev/null) ]]
 }
 
-legacy_imported() {
-    [[ -f $voices_dir/voices.json && ! $legacy_dataset -nt $voices_dir/voices.json ]]
-}
-
 archives_ready() {
     [[ $(head -c 2 dictionaries/unidic-3.10.zip) == PK &&
        $(head -c 2 dictionaries/jmdict_english.zip) == PK ]]
@@ -362,14 +358,9 @@ else
     report SKIP 'Apple Silicon MLX audio is not available in this shell'
 fi
 voices_dir=${TTS_VOICES_DIR:-data/voices}
-legacy_dataset=my_dataset/train.jsonl
 if [[ -d $voices_dir ]]; then
     check WARN "Voice profiles in $voices_dir are writable by $(id -un)" "Saving or importing voices needs write access; run sudo chown -R $(id -u):$(id -g) $voices_dir (a container may have written it as root)." voices_writable
 fi
-if [[ -f $legacy_dataset ]]; then
-    check WARN "Legacy $legacy_dataset is imported into $voices_dir" "To clone these voices, run make voices/import$python_arg (it never changes my_dataset/)." legacy_imported
-fi
-
 printf '\nDeveloper conveniences (optional)\n'
 if ! command -v direnv >/dev/null 2>&1; then
     report WARN 'direnv (optional) is not installed' "Run $install direnv, enable the shell hook, then run direnv allow to load .env and activate the project venv."
@@ -510,8 +501,7 @@ printf '    2. Run `make sidecar/setup%s` if the shared MLX environment is absen
 printf '    3. Run `make tts-sidecar/run%s` and keep that terminal open.\n' "$python_arg"
 printf '    4. Set TTS_SERVER_URL in `.env` only for a nondefault local sidecar; use DOCKER_TTS_SERVER_URL for Docker.\n'
 printf '    5. Set TTS_VOICES_DIR in `.env` only if voice profiles live somewhere other than data/voices/.\n'
-printf '    6. If you have legacy voices, run `make voices/import%s`.\n' "$python_arg"
-printf '    7. Restart the app with `make dev%s` or `make docker/run`.\n' "$python_arg"
+printf '    6. Restart the app with `make dev%s` or `make docker/run`.\n' "$python_arg"
 
 selected_provider=$(printf '%s' "${configured_provider:-none}" | tr '[:upper:]' '[:lower:]')
 startup_blocker=

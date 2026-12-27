@@ -271,16 +271,12 @@ unchanged as `reference.wav`. The clone endpoint uses the mood's
 `reference.wav` and transcript.
 The local API stores `voices.json` and per-mood `original.wav` and
 `reference.wav` under `TTS_VOICES_DIR` (YAML `tts.voices_dir`; default
-`data/voices/`). With model features enabled, startup initializes a missing
-manifest from valid legacy `my_dataset/train.jsonl` entries and WAVs without
-modifying them, or creates an empty manifest if there are none.
-`python -m app.service.speech.import_legacy_voices` (`make voices/import`)
-adds valid legacy moods missing from an existing manifest, matching
-profiles by legacy ID or name and moods by legacy ID or label, so reruns
-skip existing moods and keep edits. It skips invalid rows with a warning.
-Docker uses the writable `./data/voices:/data/voices` bind mount. Ordinary
-Compose runs do not mount `my_dataset/`; the Docker importer mounts it
-read-only in a one-off container.
+`data/voices/`). With model features enabled, startup creates an empty
+manifest if one is missing and otherwise leaves the store unchanged. The API
+never reads `my_dataset/`; archived legacy datasets require the pinned
+importer documented in the README. Docker uses the writable
+`./data/voices:/data/voices` bind mount, and ordinary Compose runs do not
+mount `my_dataset/`.
 
 ### GET /api/speech/languages
 - **Response**: `{"languages": string[]}` — the app's fixed TTS language
