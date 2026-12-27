@@ -19,36 +19,21 @@ from app.service.llm import tutor_vocabulary_service
 from app.util.exceptions import ServiceError
 
 _LEVELS = {
-    JLPTLevel.N5: "基本の助詞と動詞の形、身近な言葉を使う。ひらがな・カタカナを中心に、基本的な漢字だけを使う。",
-    JLPTLevel.N4: "短い文を基本的なつなぎ方で組み立て、よく使う動詞の形、日常の言葉、初級の漢字を使う。",
-    JLPTLevel.N3: "理由や比較を表す中級の文法、日常でよく使う抽象的な言葉、中級の漢字まで使ってよい。",
-    JLPTLevel.N2: "中上級の文法や慣用表現、細かな意味の違いがある言葉、幅広い常用漢字を場面に合わせて使ってよい。",
-    JLPTLevel.N1: "高度な文法、細かなニュアンスのある言葉、難しい漢字も、会話で自然な場合に限って使ってよい。",
+    JLPTLevel.N5: "基本の文法と身近な言葉",
+    JLPTLevel.N4: "初級の文法と日常の言葉",
+    JLPTLevel.N3: "中級の日常会話",
+    JLPTLevel.N2: "中上級の自然な表現",
+    JLPTLevel.N1: "場面に合う幅広い表現",
 }
 _REGISTERS = {
-    TutorRegister.CASUAL: (
-        "友達として、すべての返事を自然なタメ口にする。普通形や「〜だよ」「〜かな」「〜の？」などを使い、"
-        "です・ます調や敬語は使わない。「おっしゃる」などの尊敬語も使わない。"
-    ),
-    TutorRegister.PROFESSIONAL: (
-        "仕事相手として、すべての返事を自然なです・ます調にする。場面に合う仕事の言い方や敬語を使い、"
-        "タメ口は使わない。"
-    ),
+    TutorRegister.CASUAL: "友達として、です・ます調や敬語は使わない。",
+    TutorRegister.PROFESSIONAL: "仕事相手として、です・ます調で話す。タメ口は使わない。",
 }
 _MODES = {
-    TutorMode.EVERYDAY: (
-        "日常会話の練習。希望の場面があればその場面で話す。なければ、学習者が練習したい内容に合わせて場面を作る。"
-    ),
-    TutorMode.VOCABULARY: (
-        "目標の単語は、場面に合う自分のせりふの中で使う。別の言葉に言い換えない。"
-    ),
-    TutorMode.GRAMMAR: (
-        "文法を一つ練習する。自然な場面の中で使い方を示す。"
-        "目標の文法は、場面に合う自分のせりふの中で使う。"
-        "「〜」には文脈に合う語を正しく活用して入れ、別の文法で代用しない。"
-    ),
+    TutorMode.EVERYDAY: "希望の場面があればその場面で話す。",
+    TutorMode.VOCABULARY: "目標の単語は、場面に合う形で使う。",
+    TutorMode.GRAMMAR: "目標の文法は、場面に合う形に正しく活用して使う。",
 }
-_KNOWN_WORD_LIMIT = 200
 _MAX_ATTEMPTS = 3
 _MAX_REPLY_LENGTH = 260
 _MAX_SENTENCES = 4
@@ -71,12 +56,35 @@ _KEIGO = re.compile(r"おっしゃ|仰[るらりっ]|ございま|いたしま|�
 _CASUAL_ENDINGS = (("だ", "よ"), ("だ", "ね"), ("じゃん",), ("か", "な"), ("っけ",))
 _QUESTION_SENTENCE = re.compile(r"([^。!?\n]+)([。!?]*)")
 _QUESTION_END = re.compile(r"(?:ですか|ますか|ませんか|でしょうか|かな|だっけ)$")
+_INTERROGATIVES = {
+    "何",
+    "何時",
+    "何色",
+    "いつ",
+    "どこ",
+    "どちら",
+    "誰",
+    "だれ",
+    "どう",
+    "どうして",
+    "なぜ",
+    "どの",
+    "どんな",
+    "いくつ",
+    "いくら",
+}
+_PREDICATE_POS = {"動詞", "形容詞", "形状詞", "助動詞"}
 _QUESTION_CONTENT_POS = {"名詞", "代名詞", "動詞", "形容詞", "形状詞", "副詞"}
 _CLOCK_TIME = re.compile(
     r"(?:[0-9]+|[〇零一二三四五六七八九十]+)時(?:半|[0-9一二三四五六七八九十]+分)?"
 )
 _ECHO_CORRECTION = "学習者の質問や表現を繰り返さず、会話相手として自分の立場から具体的に答えてください。"
+_REPEAT_CORRECTION = "前の自分の返事を繰り返さず、話題を少し前に進める"
+_QUESTION_LOOP_CORRECTION = "質問で終わらず、感想や提案で会話をつなぐ"
+_ANSWER_FIRST_CORRECTION = "意味が明らかなら、一文目で質問に具体的に答える"
 _TARGET_CORRECTION = "指定された目標を正しい形で会話に入れる"
+_QUOTED_TARGET_CORRECTION = "目標の語を「」で囲まず、ふつうの会話の言葉として自然に使う"
+_QUOTED_SPAN = re.compile(r'「([^」]+)」|『([^』]+)』|"([^"]+)"|“([^”]+)”')
 
 
 def _target_core(target: str) -> str:
@@ -195,6 +203,52 @@ def _mirrors_learner(reply: str, learner_turn: str) -> bool:
     return False
 
 
+def _quotes_target(reply: str, core: str) -> bool:
+    return bool(core) and any(
+        (part or "").strip().casefold() == core.casefold()
+        for match in _QUOTED_SPAN.finditer(reply)
+        for part in match.groups()
+    )
+
+
+def _ends_with_question(reply: str) -> bool:
+    ending = normalize("NFKC", reply).rstrip("。.! \t\n")
+    if ending.endswith("?") or _QUESTION_END.search(ending):
+        return True
+    if not ending.endswith(("の", "か")):
+        return False
+    nodes = list(wakati(ending))
+    return (
+        len(nodes) >= 2
+        and nodes[-1].surface in {"の", "か"}
+        and nodes[-1].feature.pos1 == "助詞"
+        and nodes[-2].feature.pos1 in _PREDICATE_POS
+    )
+
+
+def _looks_like_learner_question(turn: str) -> bool:
+    fragments = _QUESTION_SENTENCE.findall(normalize("NFKC", turn))
+    if any(
+        _ends_with_question(fragment + punctuation)
+        for fragment, punctuation in fragments
+    ):
+        return True
+    if not fragments:
+        return False
+    last, _ = fragments[-1]
+    surfaces = [node.surface for node in wakati(last)]
+    if not surfaces or surfaces[-1] in {"ね", "よ", "さ", "ぞ"}:
+        return False
+    for index, surface in enumerate(surfaces):
+        if surface not in _INTERROGATIVES:
+            continue
+        following = surfaces[index + 1 :]
+        if "か" in following or "".join(following).startswith(("も", "でも", "しても")):
+            continue
+        return True
+    return False
+
+
 def _violations(
     reply: str,
     register: TutorRegister,
@@ -202,6 +256,9 @@ def _violations(
     target_core: str,
     allowed_latin: set[str],
     learner_turn: str,
+    *,
+    previous_reply: str | None,
+    required_target: bool,
 ) -> tuple[list[str], list[str]]:
     reply = normalize("NFKC", reply).strip()
     if not reply:
@@ -220,11 +277,27 @@ def _violations(
     if hard:
         return hard, []
     soft = []
+    first_sentence = _QUESTION_SENTENCE.match(reply)
+    if (
+        first_sentence
+        and _ends_with_question(first_sentence[0])
+        and _looks_like_learner_question(learner_turn)
+    ):
+        soft.append(_ANSWER_FIRST_CORRECTION)
     sentences = [
         fragment.strip()
         for fragment in _SENTENCE_BREAK.split(reply)
         if fragment.strip(' \t\n」』"”')
     ]
+    if previous_reply is not None:
+        previous_sentences = {
+            fragment.strip()
+            for fragment in _SENTENCE_BREAK.split(normalize("NFKC", previous_reply))
+        }
+        if previous_sentences.intersection(sentences):
+            soft.append(_REPEAT_CORRECTION)
+        if _ends_with_question(previous_reply) and _ends_with_question(reply):
+            soft.append(_QUESTION_LOOP_CORRECTION)
     if len(reply) > _MAX_REPLY_LENGTH or len(sentences) > _MAX_SENTENCES:
         soft.append("短く一、二文で返す")
     clauses = [
@@ -255,7 +328,9 @@ def _violations(
                 break
         if not has_polite_form or has_casual_ending:
             soft.append("タメ口を使わず、です・ます調で返す")
-    if target_core and not _contains_target(reply, mode, target_core):
+    if _quotes_target(reply, target_core):
+        soft.append(_QUOTED_TARGET_CORRECTION)
+    if required_target and not _contains_target(reply, mode, target_core):
         soft.append(_TARGET_CORRECTION)
     return [], soft
 
@@ -265,85 +340,44 @@ def build_system_prompt(
     register: TutorRegister,
     mode: TutorMode,
     target_item: str | None,
-    known_words: list[str] | None,
     *,
     opening: bool = True,
     required_target: bool = True,
+    previous_ended_with_question: bool = False,
     partner_name: str | None = None,
 ) -> str:
-    words = word_service.get_ignore_list() if known_words is None else known_words
-    snapshot = sorted(words)[:_KNOWN_WORD_LIMIT]
     parts = [
-        (
-            "あなたは学習者の日本語の会話相手。英語やローマ字を混ぜず、自然な日本語で短く一、二文だけ返す。"
-            "相手の立場になって話さない。相手のしたことを自分のしたこととして言わない。"
-            "質問にはまず自分の立場から具体的に答える。時間・場所・意見・許可を聞かれたら、その内容に答える。"
-            "質問をそのまま聞き返さない。次の質問が必要なら、答えた後に会話を進める別の質問をする。"
-        ),
-    ]
-    parts += [
-        (
-            "自分が相手のいる場所へ向かうときは「行く」。「来る？」と聞かれても自分の移動は「行く」で答える。"
-            "相手が「待ってるね」と言ったら、待つのは相手。"
-            "相手の言葉を繰り返さず、自分がどうするかを答える。"
-            "自分の役のせりふだけを書く。台本、役名、解説、思考過程は書かない。"
-            "学習者の発言や目標にある名前や用語は元の表記で使ってよい。"
-        ),
-        f"学習者の日本語力：JLPT {jlpt_level}。{_LEVELS[jlpt_level]}",
+        "親しみのある会話相手。解説せず、自然な日本語で一、二文。",
+        "相手の話題に沿い、質問にはまず具体的に答える。時刻・場所・役割を保つ。聞いていない話を既出にしない。",
+        "質問ばかりせず、相づちだけなら今の話題で新しい提案を一つ。",
+        "場面・口調・レベルに合う、よく使う表現だけ。無理に入れたり作ったりしない。",
+        "学習者の予定や行動を自分のこととして話さない。",
+        "意味が曖昧なら、分からない部分だけを短く聞き返す。",
+        f"JLPT {jlpt_level}：{_LEVELS[jlpt_level]}を使い、難しい語は二語まで（N+1）。",
         _REGISTERS[register],
         _MODES[mode],
-        (
-            "会話相手になりきり、最初の一言からその場のせりふだけを話す。"
-            "練習の案内や目標、場面の説明はしない。"
-            "学習者が変えたいと言わない限り、前のやり取りで決まった場所や状況を変えない。"
-            "続きでは同じ場面で、それまでの出来事を踏まえて話す。"
-            "このレベルまでのよく使う語彙と文法は知っているものとして使う。"
-            "あまり使わない語は必要なときだけ、二語くらいまでにする（N+1）。"
-            "練習の目標は別に、会話の流れに合うところで使う。"
-        ),
     ]
     if partner_name:
         parts.append(
             f"あなたの名前は「{partner_name}」。名前を聞かれたり自己紹介したりするときは「{partner_name}」と名乗る。"
         )
-    if snapshot:
+    if opening:
         parts.append(
-            "知っている語："
-            + "、".join(snapshot)
-            + "。リストにない語も、このレベルでよく使うなら使ってよい。"
+            "相手が示した場面で話し始める。なければ二人に関わる場面を一つ選ぶ。"
         )
     if mode != TutorMode.EVERYDAY:
+        if target_item:
+            parts.append(f"今回の目標：「{target_item}」")
+            if required_target:
+                parts.append("流れに沿って今回の答えに目標を使う。")
+        else:
+            parts.append("既出の目標を使い続ける。なければ目標を一つ選ぶ。")
         parts.append(
-            f"今回の目標：「{target_item}」"
-            if target_item
-            else "すでに出てきた目標があれば同じものを使い続ける。なければ、学習者のレベルに合う目標を一つ選ぶ。"
+            "目標の語は「」で囲まず、ふつうの会話の中で自然に使い直す。"
+            "聞き返すときは目標を使わなくてよい。"
         )
-    if mode != TutorMode.EVERYDAY:
-        if opening:
-            parts.append(
-                "最初は、場所とそこで起きたことが伝わるせりふで話し始める。"
-                "学習者に希望の場面がなければ、目標に合う具体的な場所を選ぶ。"
-                "どこで練習するかを相談せず、その場所で自分が見たことやしたことを言う。"
-                "学習者が名乗っていない名前で呼ばない。"
-            )
-            if target_item and required_target:
-                parts.append(
-                    f"最初の返事で「{target_item}」を会話のせりふとして実際に使う。"
-                    "練習する言葉として紹介するのではなく、その場での行動や提案に自然に入れる。"
-                )
-        parts.append(
-            "質問への答えを先に言う。学習者が目標を言わなくても、会話全体で自然に使い直す。"
-            "目標を無理に足したり繰り返したりしない。"
-        )
-        if target_item and required_target and not opening:
-            parts.append(
-                f"次の返事では「{target_item}」を、答えか場面に合う行動や提案に使う。"
-            )
-        elif target_item and not required_target:
-            parts.append(
-                "前の返事で目標を使ったので、今回は目標なしで答えてもよい。"
-                "何時に来られるか聞かれたら、自分が行ける時刻を疑問形にせず伝える。"
-            )
+    if not opening and previous_ended_with_question:
+        parts.append("前の返事で質問したので、今回は答えや提案で言い切る。")
     return "\n".join(parts)
 
 
@@ -368,21 +402,22 @@ def chat(
         ),
         None,
     )
-    if (
-        target_core
-        and previous_reply is not None
-        and _contains_target(normalize("NFKC", previous_reply), mode, target_core)
-    ):
-        target_core = ""
+    opening = previous_reply is None
+    required_target = bool(target_core) and (
+        previous_reply is None
+        or _quotes_target(normalize("NFKC", previous_reply), target_core)
+        or not _contains_target(normalize("NFKC", previous_reply), mode, target_core)
+    )
     words = list(word_service.get_ignore_list()) if known_words is None else known_words
     system_prompt = build_system_prompt(
         jlpt_level,
         register,
         mode,
         target_item,
-        words,
-        opening=previous_reply is None,
-        required_target=bool(target_core),
+        opening=opening,
+        required_target=required_target,
+        previous_ended_with_question=previous_reply is not None
+        and _ends_with_question(previous_reply),
         partner_name=partner_name,
     )
     allowed_latin = _latin_tokens(normalize("NFKC", target_item or ""))
@@ -395,7 +430,11 @@ def chat(
 
     prompt = system_prompt
     best_usable: (
-        tuple[tuple[bool, int, int], str, tutor_vocabulary_service.NPlusOneAnalysis]
+        tuple[
+            tuple[int, bool, bool, int, int],
+            str,
+            tutor_vocabulary_service.NPlusOneAnalysis,
+        ]
         | None
     ) = None
     for attempt in range(1, _MAX_ATTEMPTS + 1):
@@ -418,6 +457,8 @@ def chat(
             target_core,
             allowed_latin,
             messages[-1]["content"],
+            previous_reply=previous_reply,
+            required_target=required_target,
         )
         if not hard:
             vocabulary = tutor_vocabulary_service.analyze_n_plus_one(
@@ -433,7 +474,20 @@ def chat(
             if not soft:
                 _log_vocabulary(vocabulary)
                 return response
-            score = (_TARGET_CORRECTION in soft, len(soft) + max(0, excess - 1), excess)
+            score = (
+                sum(
+                    reason in soft
+                    for reason in (
+                        _REPEAT_CORRECTION,
+                        _QUESTION_LOOP_CORRECTION,
+                        _ANSWER_FIRST_CORRECTION,
+                    )
+                ),
+                _QUOTED_TARGET_CORRECTION in soft,
+                _TARGET_CORRECTION in soft,
+                len(soft) + max(0, excess - 1),
+                excess,
+            )
             if best_usable is None or score < best_usable[0]:
                 best_usable = score, response, vocabulary
         violations = hard or soft
@@ -446,16 +500,21 @@ def chat(
         )
         prompt = (
             system_prompt
-            + "\n直前の返事は使わず、学習者の最後の発言に答え直す。修正点："
+            + "\n前の案は使わず、学習者の発言を受けて会話を続ける。修正点："
             + "。".join(reason.rstrip("。") for reason in violations)
             + "。"
-            + (f"今回の目標は「{target_item}」。" if target_core else "")
+            + (
+                f"自然に使えるなら目標の「{target_item}」を入れる。"
+                "相手の質問に答えること、話のつじつま、必要な聞き返しを優先する。"
+                if _TARGET_CORRECTION in soft
+                else ""
+            )
             + "直した会話のせりふだけを返す。"
         )
     if best_usable is not None:
         logger.info(
             "Returning best usable tutor reply with pedagogical score %s after %s attempt(s)",
-            best_usable[0][1],
+            best_usable[0][3],
             attempt,
         )
         _log_vocabulary(best_usable[2])

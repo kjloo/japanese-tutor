@@ -1,11 +1,13 @@
 from unittest.mock import patch
 
+import pytest
 import requests
 
 from app.gateway.llm.openai_compatible_provider import OpenAICompatibleProvider
 
 
-def test_chat_posts_complete_history():
+@pytest.mark.parametrize("temperature", [None, 0.0, 0.7])
+def test_chat_posts_complete_history(temperature):
     provider = OpenAICompatibleProvider(
         "test", "http://test/v1/", "test-model", 0.3, 12
     )
@@ -19,13 +21,13 @@ def test_chat_posts_complete_history():
         post.return_value.json.return_value = {
             "choices": [{"message": {"content": "元気だよ"}}]
         }
-        assert provider.chat(history, 100) == "元気だよ"
+        assert provider.chat(history, 100, temperature=temperature) == "元気だよ"
         post.assert_called_once_with(
             "http://test/v1/chat/completions",
             json={
                 "model": "test-model",
                 "messages": history,
-                "temperature": 0.3,
+                "temperature": 0.3 if temperature is None else temperature,
                 "max_tokens": 100,
                 "stream": False,
             },

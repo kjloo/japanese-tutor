@@ -33,11 +33,17 @@ class OpenAICompatibleProvider(LLMProvider):
             max_tokens,
         )
 
-    def chat(self, messages: list[dict[str, str]], max_tokens: int) -> str | None:
+    def chat(
+        self,
+        messages: list[dict[str, str]],
+        max_tokens: int,
+        *,
+        temperature: float | None = None,
+    ) -> str | None:
         payload = {
             "model": self.model,
             "messages": messages,
-            "temperature": self.temperature,
+            "temperature": self.temperature if temperature is None else temperature,
             "max_tokens": max_tokens,
             "stream": False,
         }

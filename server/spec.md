@@ -183,14 +183,29 @@ The caller sends the thread on every turn; the server does not save sessions.
   vocabulary, and kanji. `register` is `casual` (default) or `professional`.
   `mode` is `everyday` (default), `vocabulary`, or `grammar`. The latter
   two accept an optional `target_item` string, or let the model select one
-  and reuse it in context. The prompt asks for an in-character opening
-  in a concrete situation, without describing the exercise or giving
-  target-specific examples, and asks the partner to answer direct questions from its own
-  perspective before adding a follow-up. It distinguishes the learner
-  waiting from the partner going to meet them. The prompt asks the partner to
-  keep the established place and situation unless the learner asks to change them.
-  The partner aims to use an explicit target in the opening reply and
-  after a partner reply that did not use it.
+  and reuse it in context. A compact prompt asks for one or two natural
+  Japanese sentences from the friendly Conversation Partner in the selected
+  register, without pausing for vocabulary explanations. The partner follows
+  the learner's topic, answers questions directly from its own perspective
+  before adding anything, and varies questions with reactions and suggestions.
+  When the learner only gives a brief acknowledgment, the partner takes
+  the initiative to advance the current topic. After ending a reply with a
+  question, the partner is encouraged to react or suggest something rather
+  than end with another question.
+  It asks for common expressions that fit the topic, register, and level
+  rather than prompting for particular sound words, slang, or references.
+  Expressive wording is welcome when it fits naturally, not as an extra
+  requirement. The partner preserves the established time, place, and roles
+  unless the learner asks to change the situation. It does not invent prior
+  dialogue or take over the learner's plans or actions. It opens in character
+  in the learner's scene if provided, or in one concrete shared scene
+  otherwise, without describing the exercise or
+  giving target-specific examples. If meaning is unclear, the partner asks
+  a short clarifying question.
+  Explicit targets are encouraged in the opening and when the preceding
+  partner reply did not use them unquoted. Missing a due target is a soft
+  issue; the retry prompt prioritizes answering the learner, preserving
+  continuity, and clarifying unclear input over inserting the target.
   Blank or null targets are treated as omitted.
 - **Partner identity**: Optional `partner_name` supplies the name the tutor
   should use when introducing itself. It is trimmed, limited to 100
@@ -198,27 +213,37 @@ The caller sends the thread on every turn; the server does not save sessions.
   that name are allowed, including for English-only saved clone profiles.
 - **Known words**: Optional `known_words` is a list of strings. When omitted,
   the partner uses the app's known-word list; an explicit empty list overrides
-  that default. At most 200 sorted words are included in the prompt to
-  guide N+1 practice; the prompt assumes common vocabulary and grammar at
+  that default. The full list is used for N+1 scoring but not sent in the
+  conversation prompt. The prompt assumes common vocabulary and grammar at
   or below the selected level are familiar even when the list is sparse.
   The scorer uses unique UniDic content-word lemmas. It excludes the full
   saved list, words the learner used, the selected target, and vocabulary
   whose bundled JMdict export priority is within the selected level's
-  commonality band. Minimum priority scores are N5: 700, N4: 600, N3: 500,
+  commonality band. Minimum priority scores are N5: 610, N4: 600, N3: 500,
   N2: 200, and N1: 100. These progressively broader bands approximate
   commonality; neither JMdict priority nor UniDic gives official JLPT
   labels, and the scorer does not assess grammar or individual senses.
   Up to two other less-common lemmas are allowed. Additional ones prompt
   soft coaching, not a hard rejection, including when the saved list is empty.
 - **Generation**: Optional `max_tokens` is a positive integer (default 1000).
+  MLX tutor chat uses the configured LLM temperature capped at 0.3.
+  Other providers and non-tutor generation keep the configured temperature.
   Blank or non-Japanese replies, unexpected Latin text, script/think markup,
-  and learner echoes (including mirrored questions with substantial
-  content overlap) are unusable. Excessive length, clear register mismatches,
-  and missing a target on a practice turn are issues the partner tries to
+  and learner echoes (including mirrored questions with substantial content
+  overlap) are unusable. Repeating the previous reply or one of its
+  sentences verbatim, ending consecutive replies with questions, and
+  opening with a question in response to a question are soft issues.
+  These checks can recognize likely questions without punctuation, using
+  common endings and, for the learner, interrogative words. They do not
+  infer speech intonation. A necessary clarification can still be returned.
+  Excessive length, clear register mismatches, quoting the target as a term,
+  and missing a due target are issues the partner tries to
   correct, not reasons to erase an otherwise usable reply. The server
   prefers a reply with no issues and makes at most three attempts. If no
-  clean reply is produced, it prefers usable replies that include the target
-  when due, then ranks them by the remaining pedagogical issues and vocabulary
+  clean reply is produced, it prefers usable replies with fewer of these
+  repetition or question issues, then replies without quoted targets,
+  then those that include the target when due. It ranks
+  those by the remaining pedagogical issues and vocabulary
   excess, favoring the earlier reply in a tie. These checks
   are heuristic; they do not certify naturalness.
 - **Response**: `{"response": string}`, `400` on validation failure, `500` if

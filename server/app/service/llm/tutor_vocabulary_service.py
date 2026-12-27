@@ -8,7 +8,7 @@ from app.module.dictionary_module import dictionary, wakati
 LESS_COMMON_WORD_BUDGET = 2
 # Bundled JMdict export priority bands, not official JLPT vocabulary labels.
 _MIN_PRIORITY = {
-    JLPTLevel.N5: 700,
+    JLPTLevel.N5: 610,
     JLPTLevel.N4: 600,
     JLPTLevel.N3: 500,
     JLPTLevel.N2: 200,
@@ -22,6 +22,10 @@ _FUNCTION_WORDS = {
     "なる",
     "できる",
     "おる",
+    "ござる",
+    "御座る",
+    "しれる",
+    "知れる",
     "こと",
     "もの",
     "ところ",
