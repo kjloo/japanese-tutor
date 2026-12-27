@@ -272,40 +272,20 @@ def _voice_doctor(tmp_path, setup, tool_bodies=None, extra_env=None):
     ).stdout
 
 
-@pytest.mark.parametrize(
-    ("legacy", "manifest", "expected"),
-    [
-        (False, None, None),
-        (True, None, "[WARN]"),
-        (True, "older", "[WARN]"),
-        (True, "newer", "[OK]"),
-    ],
-)
-def test_doctor_legacy_voice_import_advisory(tmp_path, legacy, manifest, expected):
+def test_doctor_ignores_legacy_voice_dataset(tmp_path):
     dataset = tmp_path / "my_dataset/train.jsonl"
 
     def setup(voices):
-        if legacy:
-            dataset.parent.mkdir()
-            dataset.write_text("{}\n")
-        if manifest:
-            (voices / "voices.json").write_text("[]\n")
-            offset = 60 if manifest == "newer" else -60
-            stamp = dataset.stat().st_mtime + offset
-            os.utime(voices / "voices.json", (stamp, stamp))
+        dataset.parent.mkdir()
+        dataset.write_text("{}\n")
 
     output = _voice_doctor(tmp_path, setup)
 
     tts = output[output.index("TTS voice cloning") : output.index("Developer")]
     assert "[OK] Voice profiles in data/voices are writable" in tts
-    if expected is None:
-        assert "Legacy" not in output
-    else:
-        line = "Legacy my_dataset/train.jsonl is imported into data/voices"
-        assert f"{expected} {line}" in tts
-        warned = expected == "[WARN]"
-        assert ("run make voices/import" in tts) is warned
-    assert dataset.exists() is legacy
+    assert "Legacy" not in output
+    assert "voices/import" not in output
+    assert dataset.read_text() == "{}\n"
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can write any file")

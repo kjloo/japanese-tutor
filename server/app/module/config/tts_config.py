@@ -20,7 +20,6 @@ class TTSConfig:
             repo_root
             / os.getenv("TTS_VOICES_DIR", tts_config.get("voices_dir", "data/voices"))
         ).resolve()
-        self.legacy_dataset = repo_root / "my_dataset" / "train.jsonl"
         self.clone_model = os.getenv(
             "TTS_CLONE_MODEL",
             tts_config.get(

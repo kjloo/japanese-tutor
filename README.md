@@ -226,11 +226,11 @@ From the repo root:
 
 1. Run `make sidecar/setup` once to install `mlx-lm` and `mlx-audio` into
    the shared `.direnv/mlx` environment.
-2. **Terminal 1:** Run `make sidecar/run` to start the MLX LLM on port
-   `8080`. The default is `mlx-community/Qwen3.5-9B-MLX-4bit`.
-3. **Terminal 2:** Run `make tts-sidecar/run` to start MLX audio on port
-   `8081`. This is needed only to generate audio.
-4. **Terminal 3:** Run `make dev LLM_PROVIDER=mlx` to start MongoDB via
+2. **Terminal 1:** Run `make sidecars/run` to start both the MLX LLM on port
+   `8080` and MLX audio on port `8081`. The default LLM is
+   `mlx-community/Qwen3.5-9B-MLX-4bit`. To run only one sidecar, use
+   `make sidecar/run` or `make tts-sidecar/run` instead.
+3. **Terminal 2:** Run `make dev LLM_PROVIDER=mlx` to start MongoDB via
    Compose, the API on port `8000`, and the UI at **http://localhost:5173**.
 
 Keep the terminals running. Allow time for the first model downloads.
@@ -241,9 +241,10 @@ Keep the terminals running. Allow time for the first model downloads.
   together can be tight. Set `LLM_MODEL_NAME=mlx-community/Qwen3-4B-4bit`
   in the root `.env` to use a smaller model in both the sidecar and the API.
   For a one-off override, pass the same `LLM_MODEL_NAME=mlx-community/Qwen3-4B-4bit`
-  to both `make sidecar/run` and `make dev LLM_PROVIDER=mlx`. Or
-  [set up OpenRouter](#set-up-a-hosted-openrouter-account), skip Terminal 1,
-  and use `make dev LLM_PROVIDER=openrouter` while keeping MLX audio local.
+  to both `make sidecars/run` and `make dev LLM_PROVIDER=mlx`. Or
+  [set up OpenRouter](#set-up-a-hosted-openrouter-account), run
+  `make tts-sidecar/run` for local audio, and use
+  `make dev LLM_PROVIDER=openrouter`.
 
 To try it, open **TTS → Generate Voice**, select a language, enter **Text
 to speak**, and click **Suggest voice description** (the wand next to
@@ -312,16 +313,15 @@ to keep them. Each `VoiceMood` stores `original.wav` (the upload) and
 | `TTS_REFERENCE_ROOT` | Local API | Unset: the sidecar gets the API's own WAV paths | The sidecar sees the voices directory at another path. |
 | `DOCKER_TTS_REFERENCE_ROOT` | API in Docker (passed as `TTS_REFERENCE_ROOT`) | The checkout's `data/voices/` (set by Make) | You run `docker compose` directly or the sidecar sees another path. |
 
-**Legacy voices.** If you have `my_dataset/train.jsonl`, run
-`make voices/import`. It copies its entries and WAVs into the voices
-directory, skips moods already there (including renamed profiles), and
-never changes `my_dataset/`, so rerun it after adding entries. It uses the
-local server venv when Python 3.13 is available, otherwise the server
-container with `my_dataset/` mounted read-only (`DOCKER=1` forces Docker,
-`DOCKER=0` the local venv).
-`make doctor` warns when `train.jsonl` is newer than the import or when you
-cannot write to the voices directory, for example after a container wrote
-it as root.
+**Legacy voices.** Current versions never read `my_dataset/`; it remains
+gitignored so archived recordings are not committed accidentally. To migrate
+an old unmigrated dataset, use the pinned
+[legacy migration runbook](https://github.com/kjloo/japanese-tutor/blob/e6c20f66ca75880fd6e47f8fd4a11494d7970b13/plans/migrate-legacy-voice-datasets.md)
+in a separate checkout or worktree and verify the resulting `data/voices/`
+store. Back up any existing voices before moving that store into the current
+checkout, and keep the archived source until the migration is verified.
+`make doctor` warns when you cannot write to the voices directory, for
+example after a container wrote it as root.
 
 **Docker.** `make docker/run` runs the container as your user, so files in
 `data/voices/` stay yours. The sidecar opens each WAV at its host path, so

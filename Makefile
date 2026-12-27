@@ -23,10 +23,10 @@ SERVER_STAMP := $(VENV)/.setup-stamp
 CLIENT_STAMP := client/node_modules/.setup-stamp
 MLX_STAMP := $(MLX_VENV)/.setup-stamp
 
-.PHONY: help setup doctor _check-python _check-node _check-tools _data/setup voices/import dev run stop processes processes/stop infra/up docker/build docker/run docker/stop docker/logs
+.PHONY: help setup doctor _check-python _check-node _check-tools _data/setup dev run stop processes processes/stop infra/up docker/build docker/run docker/stop docker/logs
 .PHONY: server/setup _server/ready _server/ensure _server/prepare _server/serve server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
 .PHONY: client/setup _client/ready _client/ensure client/run client/test client/lint client/format client/clean
-.PHONY: sidecar/setup _sidecar/ready _sidecar/ensure sidecar/run tts-sidecar/run hooks/install quality format clean
+.PHONY: sidecar/setup _sidecar/ready _sidecar/ensure sidecar/run sidecars/run tts-sidecar/run hooks/install quality format clean
 
 help: ## 📖 Show developer commands
 	@printf '%s\n' 'Local: make setup && make dev (http://localhost:5173)' \
@@ -62,16 +62,6 @@ _data/setup:
 			exit 1; \
 		fi; \
 	done
-
-voices/import: ## 🎙️  Copy legacy my_dataset/train.jsonl voices into data/voices for cloning (rerunnable; DOCKER=1 or DOCKER=0 picks the mode)
-	@test -f my_dataset/train.jsonl || { echo 'No my_dataset/train.jsonl to import.'; exit 0; }; \
-	if [ "$(DOCKER)" = 0 ] || { [ -z "$(DOCKER)" ] && { { $(server_ready); } || $(PYTHON) -c 'import sys; sys.exit(sys.version_info[:2] != (3, 13))'; } >/dev/null 2>&1; }; then \
-		$(MAKE) --no-print-directory _server/ensure && \
-		cd server && "$(VENV)/bin/python" -m app.service.speech.import_legacy_voices $(if $(wildcard .env),--env-file ../.env); \
-	else \
-		$(MAKE) --no-print-directory _data/setup && \
-		APP_USER="$(APP_USER)" $(COMPOSE) run --rm --no-deps --build -v "$(CURDIR)/my_dataset:/server/my_dataset:ro" japanese-freq python -m app.service.speech.import_legacy_voices; \
-	fi
 
 dev: setup _check-tools ## 🔥 Run the local web stack with hot reload (Ctrl-C to stop the web processes)
 	@$(MAKE) infra/up
@@ -231,6 +221,9 @@ sidecar/setup: ## 🧠 Install optional MLX sidecars (Apple Silicon macOS only)
 
 sidecar/run: _sidecar/ensure ## 💬 Run the optional MLX chat sidecar on :8080 (foreground)
 	"$(MLX_VENV)/bin/mlx_lm.server" --model '$(subst ','"'"',$(LLM_MODEL_NAME))' --host "$(MLX_HOST)"
+
+sidecars/run: _sidecar/ensure ## 🧠 Run both optional MLX sidecars on :8080 and :8081 (foreground)
+	@$(MAKE) -j2 sidecar/run tts-sidecar/run
 
 tts-sidecar/run: _sidecar/ensure ## 🔊 Run the optional MLX speech sidecar on :8081 (foreground)
 	"$(MLX_VENV)/bin/mlx_audio.server" --host "$(MLX_HOST)" --port 8081

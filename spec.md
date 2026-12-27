@@ -36,6 +36,8 @@ settings in YAML are rejected at startup with their replacement nested paths.
     `POST /v1/audio/speech`; clone model
     `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit`, design model
     `mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16`
+  `make sidecars/run` starts both sidecars in one foreground command;
+  `make sidecar/run` and `make tts-sidecar/run` start them individually.
 - **Infra**: MongoDB runs via Docker Compose on macOS and Linux
   (`make infra/up`). The API and UI share the same workflow on both
   platforms: `make dev` runs the API and Vite locally; `make docker/run`
@@ -53,8 +55,7 @@ settings in YAML are rejected at startup with their replacement nested paths.
   data paths independently of dependency freshness. `make doctor` is
   read-only. It reports shared prerequisites and readiness for Docker and
   local development separately, including optional chat and TTS details
-  such as voice profile write access and legacy datasets missing or newer
-  than their import manifest. It then groups exact setup actions into
+  such as voice profile write access. It then groups exact setup actions into
   minimal-run requirements and per-feature instructions with the relevant
   Make commands and `.env` variables. It ends with a checklist of launch
   mode and feature status (mining, Anki, each chat provider, TTS) for the

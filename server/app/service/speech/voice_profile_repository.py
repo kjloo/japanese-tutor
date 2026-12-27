@@ -1,21 +1,17 @@
 import json
 import os
-from collections.abc import Iterator
 from pathlib import Path
 from threading import RLock
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from app.module.logging_module import logger
 from app.module.tts_module import tts_config
 from app.service.speech.voice_audio_editor import (
     AudioRecipe,
     VoiceAudioEditor,
     WavUpload,
 )
-
-LEGACY_ERRORS = (KeyError, AttributeError, TypeError, ValueError, OSError)
 
 
 class VoiceMood(BaseModel):
@@ -47,18 +43,13 @@ class ProfileNotFound(LookupError):
 class VoiceProfileRepository:
     _lock = RLock()
 
-    def __init__(self, root: Path, legacy_dataset: Path):
+    def __init__(self, root: Path):
         self.root = root.resolve()
-        self.legacy_dataset = legacy_dataset
         self.index = self.root / "voices.json"
 
     @classmethod
     def configured(cls) -> "VoiceProfileRepository":
-        return cls(tts_config.voices_dir, tts_config.legacy_dataset)
-
-    @staticmethod
-    def _legacy_id(*names: str) -> str:
-        return uuid5(NAMESPACE_URL, json.dumps(names)).hex
+        return cls(tts_config.voices_dir)
 
     @staticmethod
     def _atomic_write(path: Path, data: bytes) -> None:
@@ -100,72 +91,10 @@ class VoiceProfileRepository:
             self._atomic_write(self.root / voice_mood.original, upload.data)
         self._atomic_write(self.root / voice_mood.reference, reference)
 
-    def _legacy_moods(self) -> Iterator[tuple[int, str, str, str, Path]]:
-        if not self.legacy_dataset.is_file():
-            return
-        legacy_root = self.legacy_dataset.parent.resolve()
-        with self.legacy_dataset.open(encoding="utf-8") as manifest:
-            for number, line in enumerate(manifest, 1):
-                if not line.strip():
-                    continue
-                try:
-                    row = json.loads(line)
-                    name, mood = row["name"], row["label"]
-                    transcript = row.get("text", "")
-                    if (
-                        not all(
-                            isinstance(value, str) for value in (name, mood, transcript)
-                        )
-                        or not name
-                        or not mood
-                    ):
-                        raise ValueError("Invalid voice metadata.")
-                    path = self._resolve_path(legacy_root, row["audio"])
-                except LEGACY_ERRORS as exc:
-                    logger.warning("Skipping legacy voice on line %d: %s", number, exc)
-                    continue
-                yield number, name, mood, transcript, path
-
-    def _merge_legacy(self, profiles: dict[str, StoredProfile]) -> int:
-        added = 0
-        for number, name, mood, transcript, path in self._legacy_moods():
-            profile_id, mood_id = self._legacy_id(name), self._legacy_id(name, mood)
-            profile = profiles.get(profile_id) or next(
-                (item for item in profiles.values() if item.name == name),
-                StoredProfile(id=profile_id, name=name),
-            )
-            if any(item.id == mood_id or item.mood == mood for item in profile.moods):
-                continue
-            try:
-                with path.open("rb") as source:
-                    audio = VoiceAudioEditor.read_upload(path.name, source)
-            except LEGACY_ERRORS as exc:
-                logger.warning("Skipping legacy voice on line %d: %s", number, exc)
-                continue
-            voice_mood = self._mood(
-                profile.id, mood_id, mood, transcript, AudioRecipe()
-            )
-            self._persist_audio(voice_mood, audio.data, audio)
-            profile.moods.append(voice_mood)
-            profiles[profile.id] = profile
-            added += 1
-        return added
-
     def initialize(self) -> None:
         with self._lock:
-            if self.index.exists():
-                return
-            profiles: dict[str, StoredProfile] = {}
-            self._merge_legacy(profiles)
-            self._write_manifest(profiles)
-
-    def import_legacy(self) -> int:
-        """Copy legacy moods missing from the manifest; return how many."""
-        with self._lock:
-            profiles = self._read_manifest() if self.index.exists() else {}
-            added = self._merge_legacy(profiles)
-            self._write_manifest(profiles)
-            return added
+            if not self.index.exists():
+                self._write_manifest({})
 
     def _read_manifest(self) -> dict[str, StoredProfile]:
         self.initialize()

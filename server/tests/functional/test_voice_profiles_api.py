@@ -120,35 +120,33 @@ def test_replacement_is_decoded_once_per_request(client, monkeypatch, voice_stor
     assert client.get(f"{path}/audio").content == preview.content
 
 
-def test_legacy_mood_is_editable_without_overwriting_the_dataset(
-    client, tmp_path, voice_store, wav
+def test_stored_mood_edit_rejects_clipping_without_rewriting_original(
+    client, voice_store, wav
 ):
-    entry = {"name": "Ken", "label": "Happy", "text": "こんにちは", "audio": "ken.wav"}
-    source = tmp_path / "ken.wav"
-    source.write_bytes(wav())
-    index = tmp_path / "train.jsonl"
-    index.write_text(json.dumps(entry) + "\n")
+    url = "/api/speech/profiles"
+    created = client.post(
+        url,
+        data={"name": "Ken", "mood": "Happy", "transcript": "こんにちは"},
+        files={"wav": ("ken.wav", wav(), "audio/wav")},
+    )
+    assert created.status_code == 201, created.text
     repo = VoiceProfileRepository.configured()
-    repo.initialize()
     manifest = voice_store / "voices.json"
     initial = manifest.read_bytes()
-    assert json.loads(initial)[0]["name"] == "Ken"
     repo.initialize()
     assert manifest.read_bytes() == initial
-    url = "/api/speech/profiles"
-    profile = client.get(url).json()[0]
+    profile = created.json()
     path = f"{url}/{profile['id']}/moods/{profile['moods'][0]['id']}"
     assert client.get(f"{path}/audio").content == wav()
     invalid = client.post(f"{path}/preview", data={"recipe": '{"gain_db": 20}'})
     assert invalid.status_code == 400
     assert "clip" in invalid.json()["error"]
     assert (
-        client.put(path, data={"mood": "Soft", "transcript": entry["text"]}).status_code
+        client.put(path, data={"mood": "Soft", "transcript": "こんにちは"}).status_code
         == 200
     )
     assert client.get(url).json()[0]["moods"][0]["mood"] == "Soft"
-    assert source.read_bytes() == wav()
-    assert json.loads(index.read_text()) == entry
+    assert client.get(f"{path}/audio?original=true").content == wav()
 
 
 def test_new_profiles_require_real_wav(client, voice_store):
@@ -163,7 +161,7 @@ def test_new_profiles_require_real_wav(client, voice_store):
     assert client.get("/api/speech/profiles").json() == []
 
 
-def test_list_voice_profiles_returns_migrated_moods(client, voice_store, wav):
+def test_voice_profiles_ignore_legacy_entries(client, voice_store, wav):
     entries = [
         {"name": "Yui", "label": "happy", "audio": "yui_happy.wav"},
         {"name": "Yui", "label": "calm", "audio": "yui_calm.wav"},
@@ -175,15 +173,17 @@ def test_list_voice_profiles_returns_migrated_moods(client, voice_store, wav):
     )
     for entry in entries:
         (root / entry["audio"]).write_bytes(wav([0.0]))
+    manifest = root / "train.jsonl"
+    before = manifest.read_bytes()
     response = client.get("/api/speech/profiles")
     assert response.status_code == 200
-    assert {
-        profile["name"]: sorted(mood["mood"] for mood in profile["moods"])
-        for profile in response.json()
-    } == {"Ken": ["calm"], "Yui": ["calm", "happy"]}
+    assert response.json() == []
+    assert manifest.read_bytes() == before
+    for entry in entries:
+        assert (root / entry["audio"]).read_bytes() == wav([0.0])
 
 
-def test_voice_profiles_without_legacy_entries_is_empty(client, voice_store):
+def test_voice_profiles_without_entries_is_empty(client, voice_store):
     response = client.get("/api/speech/profiles")
     assert response.status_code == 200
     assert response.json() == []

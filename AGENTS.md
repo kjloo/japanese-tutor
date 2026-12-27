@@ -25,7 +25,6 @@ prerequisites and Git LFS setup.
 ```bash
 direnv allow          # optionally load .env and activate Make's venv; never installs dependencies
 make doctor           # report local and Docker readiness and optional feature setup
-make voices/import    # copy legacy my_dataset/train.jsonl voices into data/voices (rerunnable; never modifies my_dataset/)
 make hooks/install    # install the Git hook after setup and installing pre-commit
 ```
 
@@ -85,6 +84,7 @@ make client/run   # vite dev server on :5173 (proxies /api to :8000)
 ### Sidecars only
 ```bash
 make sidecar/setup     # install optional MLX dependencies on Apple Silicon
+make sidecars/run      # both MLX sidecars on :8080 and :8081, foreground
 make sidecar/run       # mlx_lm.server :8080, foreground
 make tts-sidecar/run   # mlx_audio.server :8081, foreground
 make infra/up          # start MongoDB only and wait for health

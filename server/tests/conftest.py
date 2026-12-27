@@ -28,7 +28,6 @@ def wav():
 @pytest.fixture
 def voice_store(tmp_path, monkeypatch):
     monkeypatch.setattr(config.TTS_CONFIG, "voices_dir", tmp_path / "voices")
-    monkeypatch.setattr(config.TTS_CONFIG, "legacy_dataset", tmp_path / "train.jsonl")
     monkeypatch.setattr(config.TTS_CONFIG, "reference_root", None)
     return tmp_path / "voices"
 
@@ -38,6 +37,5 @@ def client(tmp_path_factory):
     root = tmp_path_factory.mktemp("voice-profiles")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(config.TTS_CONFIG, "voices_dir", root / "voices")
-        patch.setattr(config.TTS_CONFIG, "legacy_dataset", root / "train.jsonl")
         with TestClient(app) as client:
             yield client
