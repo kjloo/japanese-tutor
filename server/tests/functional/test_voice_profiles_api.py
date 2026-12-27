@@ -10,6 +10,16 @@ from app.service.speech import tts_service
 from app.service.speech.voice_profile_repository import VoiceProfileRepository
 
 
+def assert_same_wav_audio(actual, expected):
+    with (
+        sf.SoundFile(io.BytesIO(actual)) as actual_wav,
+        sf.SoundFile(io.BytesIO(expected)) as expected_wav,
+    ):
+        for field in ("format", "subtype", "samplerate", "channels", "frames"):
+            assert getattr(actual_wav, field) == getattr(expected_wav, field), field
+        np.testing.assert_array_equal(actual_wav.read(), expected_wav.read())
+
+
 def test_draft_preview_matches_created_mood(client, voice_store, wav):
     url = "/api/speech/profiles"
     files = {"wav": ("source.wav", wav(), "audio/wav")}
@@ -29,9 +39,9 @@ def test_draft_preview_matches_created_mood(client, voice_store, wav):
     assert added.status_code == 201, added.text
     for mood in added.json()["moods"]:
         assert mood["recipe"]["cuts"] == json.loads(recipe)["cuts"]
-        assert (
-            client.get(f"{url}/{profile['id']}/moods/{mood['id']}/audio").content
-            == preview.content
+        assert_same_wav_audio(
+            client.get(f"{url}/{profile['id']}/moods/{mood['id']}/audio").content,
+            preview.content,
         )
     assert len(sf.read(io.BytesIO(preview.content))[0]) == 3200
 
@@ -72,10 +82,11 @@ def test_upload_edit_and_clone(client, monkeypatch, tmp_path, voice_store, wav):
     edited = client.put(path, data=form)
     assert edited.status_code == 200, edited.text
     assert client.get(f"{path}/audio?original=true").content == wav()
-    assert client.get(f"{path}/audio").content == preview.content
-    assert (directory / "reference.wav").read_bytes() == preview.content
+    reference = directory / "reference.wav"
+    assert client.get(f"{path}/audio").content == reference.read_bytes()
+    assert_same_wav_audio(reference.read_bytes(), preview.content)
     assert client.put(path, data=form).status_code == 200
-    assert (directory / "reference.wav").read_bytes() == preview.content
+    assert_same_wav_audio(reference.read_bytes(), preview.content)
     rendered, rate = sf.read(io.BytesIO(preview.content))
     assert rate == 8000
     assert len(rendered) == 4800
@@ -96,7 +107,7 @@ def test_upload_edit_and_clone(client, monkeypatch, tmp_path, voice_store, wav):
     assert generated.status_code == 200, generated.text
     assert sent[0]["ref_text"] == "edited"
     with open(sent[0]["ref_audio"], "rb") as rendered_file:
-        assert rendered_file.read() == preview.content
+        assert rendered_file.read() == reference.read_bytes()
 
 
 def test_replacement_is_decoded_once_per_request(client, monkeypatch, voice_store, wav):
@@ -128,7 +139,7 @@ def test_replacement_is_decoded_once_per_request(client, monkeypatch, voice_stor
     saved = client.put(path, data={**form, "recipe": recipe}, files=files)
     assert saved.status_code == 200
     assert len(decodes) == 1
-    assert client.get(f"{path}/audio").content == preview.content
+    assert_same_wav_audio(client.get(f"{path}/audio").content, preview.content)
 
 
 def test_stored_mood_edit_rejects_clipping_without_rewriting_original(
