@@ -109,8 +109,9 @@ Returns values from the fixed `Kanji` field, skipping notes without it.
 - **Response**: `{"cards": string[]}`
 
 ### POST /api/anki/prepare
-Prepares editable values without creating a note. UniDic finds candidate
-content words in sentence order; the bundled dictionary supplies definition,
+Requires a nonblank sentence and prepares editable values without creating
+a note. UniDic finds candidate content words in sentence order; the
+bundled dictionary supplies definition,
 kana, romaji and the parser supplies part of speech when available. The
 first candidate is selected by default; an optional exact word uses a
 dictionary lookup even when it is not among the candidates. The server
@@ -119,17 +120,23 @@ sentence to the configured LLM for an English translation. The flag defaults
 to false. When translation is not requested or the provider is unavailable,
 translation is null and dictionary values and furigana are still returned.
 Conjugation and pitch accent come from UniDic token features when available.
-When `include_word_audio: true` and `word_audio_voice` supplies TTS voice
-parameters, the selected word is synthesized as its own clip. The filename
-is null if audio is not requested or a word, voice or TTS provider is
-unavailable; the other prepared values still return.
+The `include_word_audio` flag also defaults to false. When it is true and
+`word_audio_voice` supplies TTS voice parameters, the selected word is
+synthesized as its own clip. The filename is null if audio is not requested
+or a word, voice or TTS provider is unavailable; the other prepared values
+still return.
 
 - **Body**: `{"sentence": string, "word"?: string, "include_translation"?: boolean, "include_word_audio"?: boolean, "word_audio_voice"?: {<TTS voice parameters>}}`
 - **Response**: `{"sentence_furigana": string, "translation": string | null, "words": [{"word": string, "values": {<key>: string}}], "selected_word": string | null, "word_audio_filename": string | null, "values": {<key>: string}}`
+- **Errors**: `400` for invalid fields in the body object (including a
+  missing or blank sentence), `422` if the request body is missing or is
+  not a JSON object.
 
 ### POST /api/anki/decks/{deck_id}/cards
-Creates an Anki note in `deck_name` with note type `model_name`. Each key in
-`settings` is an Anki field name and its value is one `AnkiValues` key.
+Creates an Anki note in the body's `deck_name` with note type `model_name`.
+The URL `deck_id` is required but is not used to resolve or check the deck.
+Each key in `settings` is an Anki field name and its value is one
+`AnkiValues` key.
 Unknown and blank values are ignored. Omitting `values` retains the sample
 note values used by mining; an explicit empty object does not use those defaults.
 Server callers can also supply typed values from a word entry and example.
@@ -137,8 +144,8 @@ Server callers can also supply typed values from a word entry and example.
 If a sentence is provided and `sentence_furigana` is mapped but missing,
 the server generates bracketed hiragana readings. Optional `audio_filename`
 and `word_audio_filename` identify distinct generated MP3 basenames in the TTS
-output directory. The server
-checks whether Anki can add the note before uploading audio. It stores the
+output directory. The server checks whether Anki can add the note only
+when there is audio to upload, and does so before uploading. It stores the
 audio under a distinct unused media name with replacement disabled, then
 creates the note. Each resulting `[sound:…]` reference fills only its own
 mapped source: `sentence_audio` or `audio`, respectively. Unmapped destinations or
@@ -150,29 +157,35 @@ never uploads media. If Anki
 explicitly rejects the subsequent add as a duplicate, the server removes
 only the newly uploaded file when Anki returned its exact unused name.
 Uncertain add outcomes and unexpected media names never trigger deletion.
-Other preflight rejections return `400`; AnkiConnect failures return `502`.
+Other preflight rejections return `400`; a missing mapped recording to
+upload returns `404`; AnkiConnect failures return `502`.
 
 - **Body**: `{"deck_name": string, "model_name": string, "settings": {<field>: <key>}, "values"?: {<key>: string}, "audio_filename"?: string, "word_audio_filename"?: string}`
 - **Response**: `{"note": <note_id>}`
 
 ### GET /api/anki/decks/{deck_id}/notes
-Lists up to 50 note previews from the selected deck for explicit updates.
-An optional `query` searches note text with Anki. Each result includes
-`note_id`, `model_name` and a `fields` map of names to full saved values.
+Searches Anki for notes in the selected deck for explicit updates, with
+an optional `query` to match note text. The server takes the first 50
+matches Anki returns before filtering for exact deck membership. The client
+then filters by the configured note type, so fewer than 50 notes may be
+shown. Each result includes `note_id`, `model_name` and a `fields` map of
+names to full saved values.
 
 ### PUT /api/anki/decks/{deck_id}/cards/{note_id}
 Updates the specified Anki note using the same body as create. The server
-verifies the note exists in the selected deck and matches the configured
-note type before uploading any audio. Only explicitly supplied, mapped,
-non-blank values and explicitly requested mapped audio are applied.
+resolves the deck from the URL `deck_id`, requires it to match the body's
+`deck_name`, and verifies that the note belongs to that deck and matches
+the configured note type before uploading any audio. Only explicitly
+supplied, mapped, non-blank values and explicitly requested mapped audio
+are applied.
 Updates do not use sample data, clear omitted fields, or change review
 history. Existing media is never deleted by an update.
 
 - **Response**: `{"note": <note_id>, "fields": {<field>: <saved_value>}}`
   Only updated fields are returned. For uploaded audio, the saved value
   references the exact Anki media filename.
-- **Errors**: `404` if the deck or note is not found, `400` for invalid or
-  empty updates, `502` for AnkiConnect failures.
+- **Errors**: `404` if the deck, note, or a mapped recording to upload is
+  not found, `400` for invalid or empty updates, `502` for AnkiConnect failures.
 
 ### GET /api/anki/configs/fields
 Field names available on `AnkiValues` for card creation.
@@ -404,9 +417,13 @@ Text with unknown readings is not annotated. A missing, non-string or blank
 
 ### GET /api/speech/definition
 
-Looks up the `word` query parameter in the local dictionary and returns
-`{"definition": "…"}` or `{"definition": null}` for a blank or unknown word.
-Does not call Anki or a translation provider.
+This route is not registered when `LLM_PROVIDER=none`.
+
+Requires the `word` query parameter; omitting it returns `422`. The
+server NFKC-normalizes and trims the word before looking it up in the
+local dictionary. Returns `200` with `{"definition": "…"}` for a match or
+`{"definition": null}` for a blank or unknown word. Does not call Anki
+or a translation provider.
 
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,

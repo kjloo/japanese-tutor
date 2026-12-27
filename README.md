@@ -172,11 +172,27 @@ operations are also available in the API docs.
 
 ### Anki flashcards
 
-Install AnkiConnect in the Anki desktop app and leave Anki running. In
-**Mine**, open the gear menu, choose a deck and note model, map the fields,
-and save the configuration. In **Start**, select that **Anki Config**, then
-**Play Video** to use **Create Anki Card**. For now that button creates a
-sample note with your field mapping; it does not yet use a word from the video.
+Install AnkiConnect in the Anki desktop app and leave Anki running.
+
+- **Mining:** In **Mine**, open the gear menu and save a Mining configuration
+  with a deck, note type, and field mapping. In **Start**, select that
+  **Anki Config**, then **Play Video** to use **Create Anki Card**. That
+  button creates a sample note with your mapping, not a note for a word
+  from the video.
+- **TTS:** After generating a clip, open **Export to Anki** in
+  **Audio output**. Choose a saved TTS configuration or use
+  **Manage Anki configurations** to save one with a deck and note type.
+  Map at most one source value to each Anki field; you can reuse it in
+  multiple fields. **Set as default for TTS** is optional. The exporter
+  automatically prepares suggestions for mapped fields, such as dictionary
+  values for the vocab word and furigana. If translation is mapped,
+  opening the draft or editing its sentence can send the sentence to the
+  configured LLM (including a hosted provider such as OpenRouter) before
+  you save the note. Review and edit the draft,
+  then choose **Create new card** or **Update existing card**. A duplicate
+  never updates a note automatically. To update, select the exact note in
+  the saved deck and review the changes before saving; blank and unchanged
+  fields and review history are preserved.
 
 The API defaults to `http://localhost:8765` locally and
 `http://host.docker.internal:8765` in Compose. Override with
@@ -246,12 +262,13 @@ Keep the terminals running. Allow time for the first model downloads.
   `make tts-sidecar/run` for local audio, and use
   `make dev LLM_PROVIDER=openrouter`.
 
-To try it, open **TTS → Generate Voice**, select a language, enter **Text
-to speak**, and click **Suggest voice description** (the wand next to
-**Voice description**). The suggestion uses the configured LLM (port
-`8080` with MLX) and fills an editable field. **Generate MP3** uses the
-separate audio sidecar on port `8081`. Run `make doctor` to check the MLX
-environment and see whether those ports are listening.
+To try it, open **TTS → Generate Voice**, select a language, and enter a
+**Vocab word** and **Text to speak**. Click **Suggest voice description**
+(the wand next to **Voice description**). The suggestion uses the
+configured LLM (port `8080` with MLX) and fills an editable field.
+**Generate MP3** uses the separate audio sidecar on port `8081`. Run
+`make doctor` to check the MLX environment and see whether those ports
+are listening.
 
 #### Set up a hosted OpenRouter account
 
@@ -301,11 +318,13 @@ The first transcription downloads the model from Hugging Face.
 TTS uses the MLX audio sidecar regardless of the chat provider, except in
 `none` mode, which disables both TTS and Chat. On Apple Silicon macOS, keep
 `make tts-sidecar/run` running on port `8081`. The Qwen3-TTS models can
-download on first use. Open **TTS** (`/tts`) and choose a mode:
+download on first use. Open **TTS** (`/tts`) and enter a **Vocab word**
+and **Text to speak**. Both modes require a vocab word: it seeds the
+output filename, and a local dictionary match appears in the read-only
+**Definition** field. Choose a mode:
 
-- **Generate Voice:** Choose a language, describe the voice you want, and
-  enter the text and an output filename. Click **Generate MP3**. No voice
-  profile is needed.
+- **Generate Voice:** Choose a language and describe the voice you want,
+  then click **Generate MP3**. No voice profile is needed.
 - **Voice Clone:** Clone from a voice profile. A profile has one or more
   moods, and each mood needs its own reference audio (an uncompressed mono or
   stereo WAV up to 3 minutes and 32 MiB) and its transcript. Next to
@@ -324,9 +343,11 @@ download on first use. Open **TTS** (`/tts`) and choose a mode:
   audio sidecar.
 
   Use recordings you have permission to clone. Select the profile, mood and
-  language, enter new text and an output filename, then click **Clone Voice**.
+  language, then click **Clone Voice**.
 
-Play the result in the TTS tab or find the MP3 in `server/output/tts/`.
+In **Audio output**, play or download the result, or open the
+**Export to Anki** pop-out to review a card draft. The MP3 is also saved in
+`server/output/tts/`.
 
 #### Voice storage
 
