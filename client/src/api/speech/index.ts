@@ -81,6 +81,11 @@ export function previewVoiceMood(
   );
 }
 
+export enum TTSMode {
+  CLONE = "clone",
+  GENERATE = "generate",
+}
+
 export interface GenerateSpeechPayload {
   mode: "clone" | "generate";
   text: string;

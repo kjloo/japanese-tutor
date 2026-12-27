@@ -7,9 +7,20 @@ import {
   TutorRegister,
   type TutorMessage,
 } from "../../api/llm";
+import { toApiError } from "../../api/client";
+import { transcribeSpeech } from "../../api/speech";
+import { fetchCapabilities } from "../../api/system";
+import AudioRecorder from "../AudioRecorder/AudioRecorder";
+import TutorReplyPlayer from "../TTS/TutorReplyPlayer";
 import styles from "./Chat.module.css";
 
 type ChatEntry = TutorMessage | { error: string };
+
+enum VoiceStatus {
+  IDLE = "idle",
+  RECORDING = "recording",
+  TRANSCRIBING = "transcribing",
+}
 
 const Chat: FunctionComponent = () => {
   const [entries, setEntries] = useState<ChatEntry[]>([]);
@@ -19,23 +30,30 @@ const Chat: FunctionComponent = () => {
   const [targetItem, setTargetItem] = useState("");
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [canSpeak, setCanSpeak] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState(VoiceStatus.IDLE);
   const messagesRef = useRef<HTMLDivElement>(null);
+  const isBusy = isLoading || voiceStatus !== VoiceStatus.IDLE;
+
+  useEffect(() => {
+    void fetchCapabilities().then(({ stt }) => setCanSpeak(stt === true));
+  }, []);
 
   useEffect(() => {
     const container = messagesRef.current;
     if (container) container.scrollTop = container.scrollHeight;
   }, [entries]);
 
-  const handleSendMessage = async () => {
-    const text = input.trim();
-    if (!text || isLoading) return;
+  const addError = (message: string) => {
+    setEntries((prev) => [...prev, { error: `Error: ${message}` }]);
+  };
 
+  const sendMessage = async (text: string) => {
     const nextEntries: ChatEntry[] = [
       ...entries,
       { role: ChatRole.USER, content: text },
     ];
     setEntries(nextEntries);
-    setInput("");
     setIsLoading(true);
 
     try {
@@ -54,10 +72,33 @@ const Chat: FunctionComponent = () => {
     } catch (error: unknown) {
       const message =
         error instanceof Error ? error.message : "An unexpected error occurred";
-      setEntries((prev) => [...prev, { error: `Error: ${message}` }]);
+      addError(message);
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // The recorder keeps the callbacks from when recording started.
+  const sendRef = useRef(sendMessage);
+  sendRef.current = sendMessage;
+
+  const handleRecorded = async (audio: Blob) => {
+    setVoiceStatus(VoiceStatus.TRANSCRIBING);
+    try {
+      const { text } = await transcribeSpeech(audio);
+      void sendRef.current(text);
+    } catch (error: unknown) {
+      addError(toApiError(error, "Transcription failed").message);
+    } finally {
+      setVoiceStatus(VoiceStatus.IDLE);
+    }
+  };
+
+  const handleSendMessage = () => {
+    const text = input.trim();
+    if (!text || isBusy) return;
+    setInput("");
+    void sendMessage(text);
   };
 
   const handleKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -119,7 +160,7 @@ const Chat: FunctionComponent = () => {
         )}
         <button
           type="button"
-          disabled={isLoading || (!entries.length && !input)}
+          disabled={isBusy || (!entries.length && !input)}
           onClick={() => {
             setEntries([]);
             setInput("");
@@ -149,7 +190,17 @@ const Chat: FunctionComponent = () => {
               {"error" in entry ? (
                 <p role="alert">{entry.error}</p>
               ) : (
-                <p>{entry.content}</p>
+                <>
+                  <p>{entry.content}</p>
+                  {entry.role === ChatRole.ASSISTANT && (
+                    <TutorReplyPlayer
+                      className={styles.replyAudio}
+                      text={entry.content}
+                      autoPlay={index === entries.length - 1}
+                      disabled={voiceStatus === VoiceStatus.RECORDING}
+                    />
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -167,7 +218,24 @@ const Chat: FunctionComponent = () => {
         )}
       </div>
 
+      {voiceStatus === VoiceStatus.TRANSCRIBING && (
+        <p className={styles.voiceStatus} role="status">
+          Transcribing...
+        </p>
+      )}
+
       <div className={styles.chatInputArea}>
+        {canSpeak && (
+          <AudioRecorder
+            onStart={() => setVoiceStatus(VoiceStatus.RECORDING)}
+            onRecorded={(audio) => void handleRecorded(audio)}
+            onError={(message) => {
+              setVoiceStatus(VoiceStatus.IDLE);
+              addError(message);
+            }}
+            disabled={isBusy}
+          />
+        )}
         <input
           aria-label="Message"
           className={styles.chatInput}
@@ -181,7 +249,7 @@ const Chat: FunctionComponent = () => {
         <button
           className={styles.sendButton}
           onClick={handleSendMessage}
-          disabled={!input.trim() || isLoading}
+          disabled={!input.trim() || isBusy}
         >
           {isLoading ? "..." : "Send"}
         </button>

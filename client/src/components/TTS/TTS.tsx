@@ -23,19 +23,15 @@ import {
   fetchLanguages,
   generateSpeech,
   GenerateSpeechPayload,
+  TTSMode,
   VoiceProfile,
 } from "../../api/speech";
 import styles from "./TTS.module.css";
 import VoiceProfileEditor from "./VoiceProfileEditor";
 
-enum TTSMode {
-  VoiceClone = "clone",
-  GenerateVoice = "generate",
-}
-
 const modeLabels: Record<TTSMode, string> = {
-  [TTSMode.VoiceClone]: "Voice Clone",
-  [TTSMode.GenerateVoice]: "Generate Voice",
+  [TTSMode.CLONE]: "Voice Clone",
+  [TTSMode.GENERATE]: "Generate Voice",
 };
 
 interface SamplingField {
@@ -75,8 +71,8 @@ function ProfileDialogAction({
 }
 
 const TTS: FunctionComponent = () => {
-  const [mode, setMode] = useState<TTSMode>(TTSMode.VoiceClone);
-  const isVoiceClone = mode === TTSMode.VoiceClone;
+  const [mode, setMode] = useState<TTSMode>(TTSMode.CLONE);
+  const isVoiceClone = mode === TTSMode.CLONE;
   const [editorVoice, setEditorVoice] = useState<{
     profileId: string;
     moodId: string;
@@ -204,7 +200,7 @@ const TTS: FunctionComponent = () => {
 
   function handleModeChange(nextMode: TTSMode) {
     if (nextMode === mode) return;
-    if (mode === TTSMode.GenerateVoice) invalidateDescriptionSuggestion();
+    if (mode === TTSMode.GENERATE) invalidateDescriptionSuggestion();
     setMode(nextMode);
   }
 
