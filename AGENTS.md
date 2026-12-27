@@ -112,6 +112,24 @@ Do not use raw `print()` statements. Import `logger` from
 diagnostics, `info` for significant normal events, `warning` for unexpected
 but recoverable conditions, and `error` for failed operations.
 
+## Gateway and Service Architecture
+
+- Define a gateway ABC around the domain operations its services need, not
+  around a vendor's transport API. Use provider-neutral dataclasses for
+  structured data and domain errors for failures. Keep wire payloads, query
+  syntax, encoding, and transport exceptions inside concrete adapters.
+- Put one class in each snake_case file named after the class: for example,
+  `AnkiGateway` in `anki_gateway.py` and `AnkiConnectGateway` in
+  `anki_connect_gateway.py`.
+- Wire the default adapter in `server/app/module/` and accept the gateway
+  interface in service constructors. Keep application policy in the service.
+  Put reusable in-memory fakes in `server/tests/fakes/` so unit and
+  functional tests can substitute the gateway without patching HTTP or other
+  transport. Test wire translation separately at the adapter.
+- See [the Anki gateway](server/app/gateway/anki/) and the
+  [gateway and service pattern](server/spec.md#gateway-and-service-pattern)
+  in the server spec for the canonical example.
+
 ## Documentation Conventions
 - **Specs describe current behavior only.** `spec.md` (root) covers the
   project, `server/spec.md` covers the API, `client/spec.md` covers the

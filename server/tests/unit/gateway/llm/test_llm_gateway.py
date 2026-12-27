@@ -3,7 +3,22 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.gateway.llm import llm_gateway
+from app.gateway.llm.configured_llm_gateway import ConfiguredLLMGateway
+from app.gateway.llm.llm_message import LLMMessage
 from app.module.config.llm_config import LLMProviderType
+
+
+def test_configured_adapter_translates_typed_chat():
+    provider = MagicMock()
+    config = MagicMock(provider=LLMProviderType.MLX, temperature=0.8)
+    gateway = ConfiguredLLMGateway(provider, config)
+    messages = [LLMMessage("user", "こんにちは")]
+
+    assert gateway.chat(messages, 100) is provider.chat.return_value
+    provider.chat.assert_called_once_with(
+        [{"role": "user", "content": "こんにちは"}], 100, temperature=0.3
+    )
+    assert ConfiguredLLMGateway(None, config).chat(messages, 100) is None
 
 
 @patch("app.gateway.llm.llm_gateway.llm_provider")

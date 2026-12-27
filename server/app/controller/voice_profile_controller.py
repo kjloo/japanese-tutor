@@ -88,10 +88,10 @@ def create_profile(
         )
 
 
-def audio_response(reference: bytes | Path):
+def audio_response(reference: bytes | Path, *, headers: dict[str, str] | None = None):
     if isinstance(reference, Path):
-        return FileResponse(reference, media_type="audio/wav")
-    return Response(reference, media_type="audio/wav")
+        return FileResponse(reference, media_type="audio/wav", headers=headers)
+    return Response(reference, media_type="audio/wav", headers=headers)
 
 
 @profile_routes.post("/preview")
@@ -213,9 +213,8 @@ def update_mood(
 def mood_audio(profile_id: str, mood_id: str, original: bool = False):
     with profile_repository() as repo:
         voice_mood = repo.get_mood(profile_id, mood_id)
-        return FileResponse(
-            repo.audio_path(voice_mood, original),
-            media_type="audio/wav",
+        return audio_response(
+            repo.audio_source(voice_mood, original),
             headers={"Cache-Control": "no-cache"},
         )
 

@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from app.module import gateway_module
 from app.service.speech import tts_service
 from app.service.speech.voice_profile_repository import VoiceProfileRepository
 
@@ -50,7 +51,7 @@ def test_upload_edit_and_clone(client, monkeypatch, tmp_path, voice_store, wav):
     monkeypatch.setattr(tts_service, "OUTPUT_DIR", tmp_path)
     sent = []
     monkeypatch.setattr(
-        tts_service.tts_gateway, "generate_speech", lambda r: sent.append(r) or b"mp3"
+        gateway_module.tts_gateway, "synthesize", lambda r: sent.append(r) or b"mp3"
     )
     url = "/api/speech/profiles"
     result = client.post(
@@ -105,8 +106,8 @@ def test_upload_edit_and_clone(client, monkeypatch, tmp_path, voice_store, wav):
         },
     )
     assert generated.status_code == 200, generated.text
-    assert sent[0]["ref_text"] == "edited"
-    with open(sent[0]["ref_audio"], "rb") as rendered_file:
+    assert sent[0].reference_text == "edited"
+    with open(sent[0].reference_audio, "rb") as rendered_file:
         assert rendered_file.read() == reference.read_bytes()
 
 
@@ -318,7 +319,7 @@ def test_incomplete_profile_can_be_repaired_without_replacing_recordings(
     assert repaired.json()["moods"] == profile["moods"]
     assert client.get(mood_url).content == wav()
     monkeypatch.setattr(tts_service, "OUTPUT_DIR", tmp_path)
-    monkeypatch.setattr(tts_service.tts_gateway, "generate_speech", lambda _: b"reply")
+    monkeypatch.setattr(gateway_module.tts_gateway, "synthesize", lambda _: b"reply")
     assert (
         client.post("/api/speech/generate", json={**output, "name": "Yui"}).status_code
         == 200
@@ -391,9 +392,9 @@ def test_session_voice_designs_once_and_clones_the_same_reference_for_each_reply
 
     def speech(request):
         calls.append(request)
-        return wav() if request.get("response_format") == "wav" else b"reply audio"
+        return wav() if request.response_format == "wav" else b"reply audio"
 
-    monkeypatch.setattr(tts_service.tts_gateway, "generate_speech", speech)
+    monkeypatch.setattr(gateway_module.tts_gateway, "synthesize", speech)
     monkeypatch.setattr(tts_service, "OUTPUT_DIR", tmp_path)
     mapped_root = tmp_path / "sidecar-voices"
     monkeypatch.setattr(tts_service.tts_config, "reference_root", mapped_root)
@@ -417,18 +418,18 @@ def test_session_voice_designs_once_and_clones_the_same_reference_for_each_reply
             },
         )
         assert response.status_code == 200
-    assert [request["model"] for request in calls] == [
-        tts_service.MODEL_IDS["generate"],
-        tts_service.MODEL_IDS["clone"],
-        tts_service.MODEL_IDS["clone"],
+    assert [request.mode for request in calls] == [
+        "generate",
+        "clone",
+        "clone",
     ]
-    assert calls[0]["input"] == voice["transcript"]
-    assert calls[0]["instruct"] == "A calm voice"
+    assert calls[0].text == voice["transcript"]
+    assert calls[0].instruct == "A calm voice"
     for request in calls[1:]:
-        assert request["ref_audio"] == str(
+        assert request.reference_audio == str(
             mapped_root / reference.relative_to(voice_store)
         )
-        assert request["ref_text"] == voice["transcript"]
+        assert request.reference_text == voice["transcript"]
 
 
 def test_session_voice_rejects_invalid_and_unknown_requests(client, voice_store):

@@ -1,61 +1,58 @@
-from app.module.config.llm_config import LLMProviderType
-from app.module.llm_module import llm_config, llm_provider
-from app.module.logging_module import logger
+from abc import ABC, abstractmethod
 
-_MLX_TUTOR_MAX_TEMPERATURE = 0.3
+from app.gateway.llm.llm_message import LLMMessage
+from app.module import llm_module
+
+llm_provider = llm_module.llm_provider
+llm_config = llm_module.llm_config
+
+
+class LLMGateway(ABC):
+    @abstractmethod
+    def generate(self, prompt: str, system_prompt: str, max_tokens: int) -> str | None:
+        pass
+
+    @abstractmethod
+    def chat(self, messages: list[LLMMessage], max_tokens: int) -> str | None:
+        pass
+
+    @abstractmethod
+    def is_available(self) -> bool:
+        pass
+
+    @abstractmethod
+    def get_provider_info(self) -> dict:
+        pass
+
+
+def _default_gateway() -> LLMGateway:
+    from app.gateway.llm.configured_llm_gateway import ConfiguredLLMGateway
+    from app.module.gateway_module import llm_gateway
+
+    if (
+        llm_provider is not llm_module.llm_provider
+        or llm_config is not llm_module.llm_config
+    ):
+        return ConfiguredLLMGateway(llm_provider, llm_config)
+    return llm_gateway
 
 
 def generate(prompt: str, system_prompt: str, max_tokens: int) -> str | None:
-    """
-    Generate text using the configured LLM provider.
-
-    :param prompt: The user's prompt.
-    :param system_prompt: The system prompt to set context.
-    :param max_tokens: Maximum tokens to generate.
-    :return: Generated text or None if failed.
-    """
-    if llm_provider is None:
-        return None
-    logger.debug(f"LLM Gateway: Generating with prompt: {prompt[:50]}...")
-    response = llm_provider.generate(prompt, system_prompt, max_tokens)
-    if response:
-        logger.debug(f"LLM Gateway: Response: {response[:50]}...")
-    return response
+    return _default_gateway().generate(prompt, system_prompt, max_tokens)
 
 
-def chat(messages: list[dict[str, str]], max_tokens: int) -> str | None:
-    if llm_provider is None:
-        return None
-    if llm_config.provider is LLMProviderType.MLX:
-        return llm_provider.chat(
-            messages,
-            max_tokens,
-            temperature=min(llm_config.temperature, _MLX_TUTOR_MAX_TEMPERATURE),
-        )
-    return llm_provider.chat(messages, max_tokens)
+def chat(
+    messages: list[dict[str, str]] | list[LLMMessage], max_tokens: int
+) -> str | None:
+    typed = [
+        msg if isinstance(msg, LLMMessage) else LLMMessage(**msg) for msg in messages
+    ]
+    return _default_gateway().chat(typed, max_tokens)
 
 
 def is_available() -> bool:
-    """
-    Check if the LLM provider is available and responding.
-
-    :return: True if the provider is responsive, False otherwise.
-    """
-    return llm_provider is not None and llm_provider.is_loaded()
+    return _default_gateway().is_available()
 
 
 def get_provider_info() -> dict:
-    """
-    Get information about the configured LLM provider.
-
-    :return: Dictionary with provider information.
-    """
-    return {
-        "provider": llm_config.provider,
-        "available": is_available(),
-        "config": {
-            "temperature": llm_config.temperature,
-            "max_tokens": llm_config.max_tokens,
-            "timeout": llm_config.timeout,
-        },
-    }
+    return _default_gateway().get_provider_info()

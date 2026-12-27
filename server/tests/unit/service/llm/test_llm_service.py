@@ -3,6 +3,28 @@ from unittest.mock import patch
 import pytest
 
 from app.service.llm import llm_service
+from tests.fakes.fake_llm_gateway import FakeLLMGateway
+
+
+def test_prompt_uses_injected_gateway():
+    gateway = FakeLLMGateway("猫")
+    assert llm_service.LLMService(gateway).prompt_llm("Cat", "Translate", 20) == "猫"
+    assert gateway.calls == [("Cat", "Translate", 20)]
+    assert llm_service.LLMService(gateway).get_llm_status() == {
+        "provider": "fake",
+        "available": True,
+    }
+
+
+def test_injected_gateway_preserves_empty_response_and_reports_missing_response():
+    gateway = FakeLLMGateway("")
+    service = llm_service.LLMService(gateway)
+    assert service.prompt_llm("Hello", "System", 100) == ""
+    gateway.response = None
+    with pytest.raises(
+        llm_service.ServiceError, match="LLM provider returned no response"
+    ):
+        service.prompt_llm("Hello", "System", 100)
 
 
 @patch("app.service.llm.llm_service.llm_gateway")
