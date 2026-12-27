@@ -2,10 +2,12 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from app.form.llm.llm_prompt_form import LLMPromptForm
+from app.form.llm.tutor_chat_form import TutorChatForm
 from app.form.llm.voice_description_form import VoiceDescriptionForm
+from app.model.llm.tutor_chat import TutorChatResponse
 from app.model.llm.voice_description_response import VoiceDescriptionResponse
 from app.module.logging_module import logger
-from app.service.llm import llm_service, voice_description_service
+from app.service.llm import llm_service, tutor_chat_service, voice_description_service
 
 llm_routes = APIRouter(prefix="/api/llm", tags=["llm"])
 
@@ -31,6 +33,30 @@ def generate_response(payload: dict):
         logger.error(
             f"llm_controller.py.generate_response: LLM Generation failed: {e!s}"
         )
+        return JSONResponse({"error": "Internal model error"}, status_code=500)
+
+
+@llm_routes.post("/chat", response_model=TutorChatResponse)
+def chat(payload: dict) -> TutorChatResponse | JSONResponse:
+    try:
+        form = TutorChatForm(payload)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+    try:
+        return {
+            "response": tutor_chat_service.chat(
+                messages=form.messages,
+                jlpt_level=form.jlpt_level,
+                register=form.register,
+                mode=form.mode,
+                target_item=form.target_item,
+                known_words=form.known_words,
+                max_tokens=form.max_tokens,
+            )
+        }
+    except Exception as e:  # noqa: BLE001
+        logger.error("Tutor chat failed: %s", e)
         return JSONResponse({"error": "Internal model error"}, status_code=500)
 
 

@@ -30,7 +30,7 @@ and the `<video>` stream URL all use the app origin.
 |------|-----------|---------|
 | `/` | `WelcomeCard` | Landing page |
 | `/mine` | `MineMenu` | Processing hub: pick inputs, run analysis, watch progress |
-| `/chat` | `Chat` | LLM chat (`POST /api/llm/generate`) |
+| `/chat` | `Chat` | Multi-turn Japanese tutor (`POST /api/llm/chat`) |
 | `/tts` | `TTS` | Text-to-speech: voice clone + voice design (`/api/speech/*`) |
 | `*` | — | "Page not found" |
 
@@ -54,7 +54,7 @@ to FastAPI.
 | `WordCheckForm` | Shows each word and accepts answers via buttons or `y`/`n` | Socket.IO `word_check` → emits `word_response` |
 | `VideoPlayer` | Plays the first selected source, using sanitized styled cues but not the returned frequency map; **Create Anki Card** posts the selected card config only, so the server uses sample values, not a word from the video | `GET /api/video/stream/{src}`, `POST /api/video/subtitles/{src}`, `GET /api/anki/configs/{id}`, `POST /api/anki/decks/{id}/cards` |
 | `AnkiCard` | Anki deck/model browser and config editor | `GET/POST /api/anki/*` |
-| `Chat` | LLM conversation UI; each request carries only the latest message | `POST /api/llm/generate` |
+| `Chat` | Japanese tutor with an in-memory conversation thread | `POST /api/llm/chat` |
 | `TTS` | Clone or design a voice; play and download generated clips. Both modes require a filename, text, and language. Clone also requires a profile and mood; Generate Voice requires a voice description and valid sampling inputs. The pencil and + icons open `VoiceProfileEditor` for the selected profile and mood or for a new profile. | `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate` |
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
 | `WaveformEditor` | Shows the reference audio waveform from the original WAV. Trim handles can be dragged or moved with arrow keys (0.05 s, Shift 0.5 s); dragging across the waveform selects a middle section to play or remove, and removed sections can be restored. **Set exact times** has numeric trim and selection inputs. **Clip volume** ranges from -12 to +12 dB and warns when the edit would clip. One player switches between **Original** and **Edited**; Edited playback renders the recipe on the server when Play is clicked. **Undo** (Ctrl/Cmd+Z) and **Revert to saved** change only the audio edits. | `GET /api/speech/profiles/{profile_id}/moods/{mood_id}/audio`, `POST /api/speech/profiles/preview`, `POST /api/speech/profiles/{profile_id}/moods/{mood_id}/preview` |
@@ -66,6 +66,14 @@ ends or it unmounts, and reports denied or missing microphones, unsupported
 browsers, and empty recordings. `transcribeSpeech` in `src/api/speech`
 uploads a recording to `POST /api/speech/transcribe`; the server reports
 whether that route is available as the `stt` capability.
+
+**Chat** offers a **JLPT Level** (N5–N1), **Register** (Casual or
+Professional), and **Mode** (Everyday, Vocabulary, or Grammar). Vocabulary
+and Grammar have an optional **Target** field; when blank, the tutor can
+choose the target. Learners can ask for a situation or let one develop in
+the conversation. Each send includes the thread, excluding local error
+bubbles. **New Session** clears the conversation and draft but keeps the
+tutor settings. The conversation is not persisted.
 
 In both TTS modes, **Copy with furigana** beside **Text to speak** uses
 `POST /api/speech/furigana` to copy Japanese text with bracketed hiragana

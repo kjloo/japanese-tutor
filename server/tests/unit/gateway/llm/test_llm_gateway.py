@@ -7,6 +7,20 @@ from app.module.config.llm_config import LLMProviderType
 
 
 @patch("app.gateway.llm.llm_gateway.llm_provider")
+def test_chat_delegates_to_provider(mock_provider):
+    messages = [{"role": "user", "content": "こんにちは"}]
+    mock_provider.chat.return_value = "はじめまして"
+
+    assert llm_gateway.chat(messages, 100) == "はじめまして"
+    mock_provider.chat.assert_called_once_with(messages, 100)
+
+
+@patch("app.gateway.llm.llm_gateway.llm_provider", None)
+def test_chat_without_provider():
+    assert llm_gateway.chat([{"role": "user", "content": "こんにちは"}], 100) is None
+
+
+@patch("app.gateway.llm.llm_gateway.llm_provider")
 def test_generate_success(mock_provider):
     # Setup
     mock_provider.generate.return_value = "Success response"

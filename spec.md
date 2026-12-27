@@ -115,7 +115,8 @@ Current limitations:
 - Ignore-list sync and export have API endpoints and client API wrappers
   but no UI.
 - Input sources are discovered once, when the API starts.
-- Chat sends each message on its own, without conversation history.
+- The Japanese tutor sends the current text conversation with each turn.
+  It does not save conversations across sessions.
 
 The known-words data flow is described in
 `docs/spec/WORD_LIST_IMPLEMENTATION.md`. Unimplemented work is tracked in

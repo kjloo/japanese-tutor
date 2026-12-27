@@ -1,6 +1,7 @@
 import requests
 
 from app.gateway.llm.llm_provider import LLMProvider
+from app.model.llm.tutor_chat import ChatRole
 from app.module.logging_module import logger
 
 
@@ -24,12 +25,18 @@ class OpenAICompatibleProvider(LLMProvider):
         self.chat_template_kwargs = chat_template_kwargs
 
     def generate(self, prompt: str, system_prompt: str, max_tokens: int) -> str | None:
+        return self.chat(
+            [
+                {"role": "system", "content": system_prompt},
+                {"role": ChatRole.USER, "content": prompt},
+            ],
+            max_tokens,
+        )
+
+    def chat(self, messages: list[dict[str, str]], max_tokens: int) -> str | None:
         payload = {
             "model": self.model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": prompt},
-            ],
+            "messages": messages,
             "temperature": self.temperature,
             "max_tokens": max_tokens,
             "stream": False,
