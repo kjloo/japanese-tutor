@@ -1,0 +1,160 @@
+from unittest.mock import Mock
+
+import pytest
+import requests
+
+from app.gateway.anki.anki_connect_gateway import AnkiConnectGateway
+from app.gateway.anki.anki_duplicate_note_error import AnkiDuplicateNoteError
+from app.gateway.anki.anki_model import AnkiModel
+from app.gateway.anki.anki_note import AnkiNote
+from app.gateway.anki.anki_note_draft import AnkiNoteDraft
+from app.gateway.anki.anki_note_preflight import AnkiNotePreflight
+from app.util.exceptions import ServiceError
+
+URL = "http://anki.test"
+DRAFT = AnkiNoteDraft("Japanese", "Custom", {"Front": "猫"}, ["mine"])
+
+
+@pytest.fixture
+def post(monkeypatch):
+    post = Mock()
+    monkeypatch.setattr(requests, "post", post)
+    return post
+
+
+def rpc(post, result=None, error=None):
+    post.return_value = Mock(
+        status_code=200,
+        json=Mock(
+            return_value={
+                "result": result,
+                "error": error,
+            }
+        ),
+    )
+
+
+def test_anki_error_in_successful_http_response(post):
+    rpc(post, error="note is a duplicate")
+    with pytest.raises(ServiceError, match="AnkiConnect error: note is a duplicate"):
+        AnkiConnectGateway(URL).add_note(DRAFT)
+
+
+def test_null_result_without_anki_error_is_success(post):
+    rpc(post)
+    assert AnkiConnectGateway(URL).open_note_in_gui(123) is None
+    post.assert_called_once_with(
+        URL,
+        json={
+            "action": "guiEditNote",
+            "version": 6,
+            "params": {"note": 123},
+        },
+    )
+
+
+@pytest.mark.parametrize("body", [None, {}, {"result": 1, "error": "error"}])
+def test_malformed_rpc_result(post, body):
+    post.return_value = Mock(status_code=200, json=Mock(return_value=body))
+    with pytest.raises(ServiceError, match="AnkiConnect"):
+        AnkiConnectGateway(URL).get_decks()
+
+
+def test_transport_errors_do_not_confirm_duplicates(post):
+    gateway = AnkiConnectGateway(URL)
+    post.side_effect = requests.Timeout("duplicate")
+    with pytest.raises(ServiceError, match="Could not confirm") as exc:
+        gateway.add_note(DRAFT)
+    assert not isinstance(exc.value, AnkiDuplicateNoteError)
+    post.side_effect = None
+    post.return_value = Mock(status_code=503, text="Unavailable")
+    with pytest.raises(ServiceError, match="503 - Unavailable"):
+        gateway.get_decks()
+    post.return_value = Mock(status_code=200)
+    post.return_value.json.side_effect = requests.exceptions.JSONDecodeError(
+        "bad", "", 0
+    )
+    with pytest.raises(ServiceError, match="Could not confirm"):
+        gateway.get_decks()
+
+
+def test_recognizes_confirmed_duplicate(post):
+    rpc(post, error="cannot create note because it is a duplicate")
+    with pytest.raises(AnkiDuplicateNoteError) as exc:
+        AnkiConnectGateway(URL).add_note(DRAFT)
+    assert exc.value.confirmed
+
+
+def test_notes_and_models_are_decoded_to_domain_records(post):
+    gateway = AnkiConnectGateway(URL)
+    rpc(
+        post,
+        [
+            {},
+            {
+                "noteId": 123,
+                "modelName": "Custom",
+                "cards": [321],
+                "fields": {"Front": {"value": "猫", "order": 0}},
+            },
+        ],
+    )
+    assert gateway.get_notes_info([123, 999]) == [
+        AnkiNote(123, "Custom", {"Front": "猫"}, [321])
+    ]
+    rpc(post, [{"id": 2, "name": "Custom", "flds": []}])
+    assert gateway.find_models_by_ids([2]) == [AnkiModel(2, "Custom")]
+
+
+def test_draft_is_encoded_for_preflight_and_add(post):
+    gateway = AnkiConnectGateway(URL)
+    wire = {
+        "deckName": "Japanese",
+        "modelName": "Custom",
+        "fields": {"Front": "猫"},
+        "tags": ["mine"],
+    }
+    rpc(post, [{"canAdd": False, "error": "First field is empty"}])
+    assert gateway.can_add_note(DRAFT) == AnkiNotePreflight(
+        False, "First field is empty"
+    )
+    assert post.call_args.kwargs["json"]["params"] == {"notes": [wire]}
+    rpc(post, 123)
+    assert gateway.add_note(DRAFT) == 123
+    assert post.call_args.kwargs["json"]["params"] == {"note": wire}
+
+
+def test_malformed_note_details_raise_service_error(post):
+    rpc(post, [{"noteId": 123, "fields": {"Front": "猫"}}])
+    with pytest.raises(ServiceError, match="Invalid AnkiConnect note details"):
+        AnkiConnectGateway(URL).get_notes_info([123])
+
+
+def test_media_uses_bytes_and_never_requests_overwrite(post):
+    rpc(post, "stored.mp3")
+    assert AnkiConnectGateway(URL).store_media_file("new.mp3", b"audio") == "stored.mp3"
+    post.assert_called_once_with(
+        URL,
+        json={
+            "action": "storeMediaFile",
+            "version": 6,
+            "params": {
+                "filename": "new.mp3",
+                "data": "YXVkaW8=",
+                "deleteExisting": False,
+            },
+        },
+    )
+
+
+def test_find_notes_escapes_literals_and_accepts_empty_results(post):
+    rpc(post, [])
+    assert AnkiConnectGateway(URL).find_notes('A"B', " cat ") == []
+    post.assert_called_once_with(
+        URL,
+        json={
+            "action": "findNotes",
+            "version": 6,
+            "params": {"query": '"deck:A\\"B" "cat"'},
+        },
+    )

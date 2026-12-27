@@ -1,14 +1,14 @@
-from unittest.mock import Mock
-
 from app.gateway.anki.anki_card_request import AnkiCardRequest
 from app.model.anki.anki_values import AnkiValues
 from app.model.frequency.word_entry import WordEntry
 from app.model.japanese_content import JapaneseContent
 from app.model.short_def import ShortDef
-from app.service.anki import anki_service
+from app.module import gateway_module
+from app.service.anki.anki_service import AnkiService
+from tests.fakes.fake_anki_gateway import FakeAnkiGateway
 
 
-def test_word_entry_can_supply_anki_fields(monkeypatch):
+def test_word_entry_can_supply_anki_fields():
     first = JapaneseContent("猫がいる。")
     selected = JapaneseContent("猫が寝る。")
     definition = ShortDef("cat", "猫", "ねこ", "neko")
@@ -24,22 +24,21 @@ def test_word_entry_can_supply_anki_fields(monkeypatch):
         "sentence": "猫が寝る。",
     }
     assert AnkiValues.from_word_entry(WordEntry("猫")).to_dict() == {"kanji": "猫"}
-    post = Mock(return_value=123)
-    monkeypatch.setattr(anki_service.anki_gateway, "post", post)
+    gateway = FakeAnkiGateway()
     request = AnkiCardRequest(
         1, "Deck", "Basic", {"Front": "kanji", "Example": "sentence"}, values
     )
 
-    assert anki_service.create_card_in_deck(request) == 123
-    assert post.call_args_list[0].args[1]["note"]["fields"] == {
+    assert AnkiService(gateway).create_card_in_deck(request) == 123
+    assert gateway.calls[0][1].fields == {
         "Front": "猫",
         "Example": "猫が寝る。",
     }
 
 
 def test_anki_endpoint_preserves_default_note_fields(client, monkeypatch):
-    post = Mock(return_value=123)
-    monkeypatch.setattr(anki_service.anki_gateway, "post", post)
+    gateway = FakeAnkiGateway()
+    monkeypatch.setattr(gateway_module, "anki_gateway", gateway)
 
     response = client.post(
         "/api/anki/decks/1/cards",
@@ -51,7 +50,7 @@ def test_anki_endpoint_preserves_default_note_fields(client, monkeypatch):
     )
 
     assert response.json() == {"note": 123}
-    assert post.call_args_list[0].args[1]["note"]["fields"] == {
+    assert gateway.calls[0][1].fields == {
         "Front": "飲む",
         "Back": "to drink",
     }
