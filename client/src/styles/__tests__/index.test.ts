@@ -39,7 +39,9 @@ describe("global dropdown styles", () => {
     expect(style.getPropertyValue("background-position")).toBe(
       "right 0.75em center",
     );
-    expect(style.getPropertyValue("background-size")).toBe("1em");
+    expect(style.getPropertyValue("background-size")).toMatch(
+      /^1em(?: auto)?$/,
+    );
     expect(style.getPropertyValue("background-repeat")).toBe("no-repeat");
     expect(style.getPropertyValue("padding-right")).toBe("2.5em");
     expect(style.getPropertyValue("text-overflow")).toBe("ellipsis");
