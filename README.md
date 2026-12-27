@@ -185,8 +185,10 @@ Install AnkiConnect in the Anki desktop app and leave Anki running.
   Map at most one source value to each Anki field; you can reuse it in
   multiple fields. **Set as default for TTS** is optional. The exporter
   automatically prepares suggestions for mapped fields, such as dictionary
-  values for the vocab word and furigana. It requests an English
-  translation only if translation is mapped. Review and edit the draft,
+  values for the vocab word and furigana. If translation is mapped,
+  opening the draft or editing its sentence can send the sentence to the
+  configured LLM (including a hosted provider such as OpenRouter) before
+  you save the note. Review and edit the draft,
   then choose **Create new card** or **Update existing card**. A duplicate
   never updates a note automatically. To update, select the exact note in
   the saved deck and review the changes before saving; blank and unchanged

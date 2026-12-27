@@ -141,18 +141,21 @@ original field unchanged, is disabled for blank text or while copying, and
 reports success or failure beside the field.
 
 Generating a clip in either mode makes no Anki or translation requests.
-Open **Export to Anki** next to the download link to see the audio filename
-and the sentence used to generate that clip in a pop-out dialog. Close it
-with the close button, Escape, or by clicking outside it; the generated
-clip remains available on the TTS page. The vocab word used to generate
-the clip seeds the mapped draft and the editable Update note search; the
+Open **Export to Anki** next to the download link to start a draft in a
+pop-out dialog. The draft shows the sentence audio filename only if
+`sentence_audio` is mapped, and an editable sentence only if `sentence`
+is mapped. Close it with the close button, Escape, or by clicking outside
+it. Closing discards unsaved draft edits but leaves the generated clip
+available on the TTS page. The vocab word used to generate the clip seeds
+the mapped draft and the editable Update note search; the
 learner still selects the exact note before saving. After a configuration
 loads, the exporter prepares suggestions only if the mapping needs them:
 furigana, translation, dictionary values, or word audio. Preparation uses
 the vocab word (or the first candidate when no word was provided) and
 requests English translation from the configured LLM only if translation
-is mapped. Editing a nonblank sentence debounces preparation. **Word from
-sentence** changes untouched dictionary values to those of the chosen word.
+is mapped. Editing a nonblank sentence debounces preparation without
+regenerating the sentence audio. **Word from sentence** changes untouched
+dictionary values to those of the chosen word.
 Preparation preserves manual edits and deliberate blanks. Mapped text values
 remain editable, including when translation or lookup is unavailable.
 Conjugation and pitch accent are filled from UniDic when present. Choose a
@@ -173,9 +176,10 @@ draft edits and leaves the note selection empty, even for one match.
 The exporter displays the full target deck from the mapping. Choosing
 **Update existing card** automatically searches that deck if a vocab word
 or other search term is available, and switching mappings searches the
-new deck. Edit the query and use **Find notes** to run a different search.
-Pick a specific note of the configured type; presets never remember a
-target. The exporter compares draft values against the note's full saved
+new deck. The exporter filters the server's capped results to the
+configured note type. Edit the query and use **Find notes** to narrow the
+search. Pick a specific note of the configured type; presets never remember
+a target. The exporter compares draft values against the note's full saved
 values and sends only filled fields whose values differ. With no changes,
 Update is disabled. The exporter shows the selected note's ID and
 current fields alongside a before-and-after review of the fields to be
