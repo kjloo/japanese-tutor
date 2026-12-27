@@ -1,4 +1,18 @@
-import { useState, FunctionComponent, useRef, useEffect } from "react";
+import {
+  useState,
+  FunctionComponent,
+  useRef,
+  useEffect,
+  useCallback,
+} from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faChevronDown,
+  faChevronUp,
+  faPaperPlane,
+  faRotateRight,
+  faSliders,
+} from "@fortawesome/free-solid-svg-icons";
 import {
   ChatRole,
   JLPTLevel,
@@ -10,7 +24,10 @@ import {
 import { toApiError } from "../../api/client";
 import { transcribeSpeech } from "../../api/speech";
 import { fetchCapabilities } from "../../api/system";
-import AudioRecorder from "../AudioRecorder/AudioRecorder";
+import AudioRecorder, {
+  AudioRecorderHandle,
+  MAX_RECORDING_MS,
+} from "../AudioRecorder/AudioRecorder";
 import TutorReplyPlayer from "../TTS/TutorReplyPlayer";
 import styles from "./Chat.module.css";
 
@@ -22,18 +39,89 @@ enum VoiceStatus {
   TRANSCRIBING = "transcribing",
 }
 
+const MODE_OPTIONS: {
+  value: TutorMode;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: TutorMode.EVERYDAY,
+    label: "Everyday",
+    description: "Natural conversation at your level",
+  },
+  {
+    value: TutorMode.VOCABULARY,
+    label: "Vocabulary",
+    description: "Weave new words into conversation",
+  },
+  {
+    value: TutorMode.GRAMMAR,
+    label: "Grammar",
+    description: "Practice a pattern in context",
+  },
+];
+
+const REGISTER_OPTIONS: { value: TutorRegister; label: string }[] = [
+  { value: TutorRegister.CASUAL, label: "Casual" },
+  { value: TutorRegister.PROFESSIONAL, label: "Professional" },
+];
+
+const MAX_RECORDING_SECONDS = Math.floor(MAX_RECORDING_MS / 1000);
+
+function formatDuration(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+function formatSessionTitle(
+  mode: TutorMode,
+  register: TutorRegister,
+  jlptLevel: JLPTLevel,
+  targetItem: string,
+): string {
+  const trimmedTarget = targetItem.trim();
+  if (mode === TutorMode.EVERYDAY) {
+    const registerLabel =
+      register === TutorRegister.PROFESSIONAL ? "Professional" : "Casual";
+    return `${registerLabel} Everyday · ${jlptLevel}`;
+  }
+  const modeLabel = mode === TutorMode.VOCABULARY ? "Vocabulary" : "Grammar";
+  if (trimmedTarget) {
+    return `${modeLabel}: ${trimmedTarget} · ${jlptLevel}`;
+  }
+  return `${modeLabel} Practice · ${jlptLevel}`;
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return (
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    tag === "BUTTON" ||
+    tag === "A"
+  );
+}
+
 const Chat: FunctionComponent = () => {
   const [entries, setEntries] = useState<ChatEntry[]>([]);
   const [jlptLevel, setJlptLevel] = useState(JLPTLevel.N5);
   const [register, setRegister] = useState(TutorRegister.CASUAL);
   const [mode, setMode] = useState(TutorMode.EVERYDAY);
   const [targetItem, setTargetItem] = useState("");
+  const [isSetupOpen, setIsSetupOpen] = useState(true);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [canSpeak, setCanSpeak] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState(VoiceStatus.IDLE);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const messagesRef = useRef<HTMLDivElement>(null);
+  const recorderRef = useRef<AudioRecorderHandle>(null);
   const isBusy = isLoading || voiceStatus !== VoiceStatus.IDLE;
+  const isRecording = voiceStatus === VoiceStatus.RECORDING;
 
   useEffect(() => {
     void fetchCapabilities().then(({ stt }) => setCanSpeak(stt === true));
@@ -49,11 +137,15 @@ const Chat: FunctionComponent = () => {
   };
 
   const sendMessage = async (text: string) => {
+    const isFirstMessage = entries.length === 0;
     const nextEntries: ChatEntry[] = [
       ...entries,
       { role: ChatRole.USER, content: text },
     ];
     setEntries(nextEntries);
+    if (isFirstMessage) {
+      setIsSetupOpen(false);
+    }
     setIsLoading(true);
 
     try {
@@ -84,6 +176,7 @@ const Chat: FunctionComponent = () => {
 
   const handleRecorded = async (audio: Blob) => {
     setVoiceStatus(VoiceStatus.TRANSCRIBING);
+    setElapsedSeconds(0);
     try {
       const { text } = await transcribeSpeech(audio);
       void sendRef.current(text);
@@ -94,6 +187,50 @@ const Chat: FunctionComponent = () => {
     }
   };
 
+  const handleRecordingCancelled = useCallback(() => {
+    setVoiceStatus(VoiceStatus.IDLE);
+    setElapsedSeconds(0);
+  }, []);
+
+  useEffect(() => {
+    if (!canSpeak) return;
+
+    const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.repeat) return;
+
+      if (event.code === "Escape" && isRecording) {
+        event.preventDefault();
+        recorderRef.current?.cancel();
+        return;
+      }
+
+      const isAltM =
+        event.code === "KeyM" &&
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey;
+
+      const isSpaceOutsideInputs =
+        event.code === "Space" &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        !isInteractiveTarget(event.target) &&
+        !isInteractiveTarget(document.activeElement);
+
+      if (isAltM || isSpaceOutsideInputs) {
+        if (!isRecording && isBusy) return;
+        event.preventDefault();
+        recorderRef.current?.toggle();
+      }
+    };
+
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, [canSpeak, isBusy, isRecording]);
+
   const handleSendMessage = () => {
     const text = input.trim();
     if (!text || isBusy) return;
@@ -101,74 +238,161 @@ const Chat: FunctionComponent = () => {
     void sendMessage(text);
   };
 
-  const handleKeyPress = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && !e.nativeEvent.isComposing) {
       handleSendMessage();
     }
   };
 
+  const sessionTitle = formatSessionTitle(
+    mode,
+    register,
+    jlptLevel,
+    targetItem,
+  );
+  const targetPlaceholder =
+    mode === TutorMode.VOCABULARY
+      ? "e.g. 忘れ物 — or leave blank"
+      : "e.g. 〜てみる — or leave blank";
+
   return (
     <div className={styles.chatArea}>
-      <h1 className={styles.header}>Japanese Tutor</h1>
+      <header className={styles.header}>
+        <div className={styles.titleGroup}>
+          <span className={styles.eyebrow}>Japanese Tutor</span>
+          <h1 className={styles.sessionTitle}>{sessionTitle}</h1>
+        </div>
 
-      <div className={styles.controls}>
-        <label>
-          JLPT Level
-          <select
-            value={jlptLevel}
-            onChange={(e) => setJlptLevel(e.target.value as JLPTLevel)}
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={`${styles.headerButton} ${isSetupOpen ? styles.headerButtonActive : ""}`}
+            aria-expanded={isSetupOpen}
+            aria-controls="session-setup-panel"
+            onClick={() => setIsSetupOpen((open) => !open)}
           >
-            {Object.values(JLPTLevel).map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Register
-          <select
-            value={register}
-            onChange={(e) => setRegister(e.target.value as TutorRegister)}
-          >
-            <option value={TutorRegister.CASUAL}>Casual</option>
-            <option value={TutorRegister.PROFESSIONAL}>Professional</option>
-          </select>
-        </label>
-        <label>
-          Mode
-          <select
-            value={mode}
-            onChange={(e) => {
-              setMode(e.target.value as TutorMode);
-              setTargetItem("");
+            <FontAwesomeIcon icon={faSliders} />
+            <span>{isSetupOpen ? "Hide setup" : "Session setup"}</span>
+            <FontAwesomeIcon icon={isSetupOpen ? faChevronUp : faChevronDown} />
+          </button>
+          <button
+            type="button"
+            className={styles.headerButton}
+            disabled={isBusy || (!entries.length && !input)}
+            onClick={() => {
+              setEntries([]);
+              setInput("");
             }}
           >
-            <option value={TutorMode.EVERYDAY}>Everyday</option>
-            <option value={TutorMode.VOCABULARY}>Vocabulary</option>
-            <option value={TutorMode.GRAMMAR}>Grammar</option>
-          </select>
-        </label>
-        {mode !== TutorMode.EVERYDAY && (
-          <label>
-            Target (optional)
-            <input
-              value={targetItem}
-              onChange={(e) => setTargetItem(e.target.value)}
-            />
-          </label>
-        )}
-        <button
-          type="button"
-          disabled={isBusy || (!entries.length && !input)}
-          onClick={() => {
-            setEntries([]);
-            setInput("");
-          }}
+            <FontAwesomeIcon icon={faRotateRight} />
+            <span>New Session</span>
+          </button>
+        </div>
+      </header>
+
+      {isSetupOpen && (
+        <section
+          id="session-setup-panel"
+          className={styles.setupPanel}
+          aria-label="Session setup"
         >
-          New Session
-        </button>
-      </div>
+          <h2 className={styles.setupPrompt}>What do you want to practice?</h2>
+
+          <div className={styles.modeGrid} role="radiogroup" aria-label="Mode">
+            {MODE_OPTIONS.map((option) => {
+              const selected = mode === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  aria-label={option.label}
+                  className={`${styles.modeCard} ${selected ? styles.modeCardSelected : ""}`}
+                  onClick={() => {
+                    setMode(option.value);
+                    setTargetItem("");
+                  }}
+                >
+                  <span className={styles.modeTitle}>{option.label}</span>
+                  <span className={styles.modeDescription}>
+                    {option.description}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className={styles.setupOptionsRow}>
+            <div className={styles.optionGroup}>
+              <span className={styles.optionLabel} id="jlpt-level-label">
+                JLPT Level
+              </span>
+              <div
+                className={styles.pillGroup}
+                role="radiogroup"
+                aria-labelledby="jlpt-level-label"
+              >
+                {Object.values(JLPTLevel).map((level) => {
+                  const selected = jlptLevel === level;
+                  return (
+                    <button
+                      key={level}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={`${styles.pillButton} ${selected ? styles.pillButtonSelected : ""}`}
+                      onClick={() => setJlptLevel(level)}
+                    >
+                      {level}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className={styles.optionGroup}>
+              <span className={styles.optionLabel} id="register-label">
+                Register
+              </span>
+              <div
+                className={styles.pillGroup}
+                role="radiogroup"
+                aria-labelledby="register-label"
+              >
+                {REGISTER_OPTIONS.map((option) => {
+                  const selected = register === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={`${styles.pillButton} ${selected ? styles.pillButtonSelected : ""}`}
+                      onClick={() => setRegister(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {mode !== TutorMode.EVERYDAY && (
+            <label className={styles.targetField}>
+              <span>Target (optional)</span>
+              <input
+                className={styles.targetInput}
+                type="text"
+                value={targetItem}
+                onChange={(e) => setTargetItem(e.target.value)}
+                placeholder={targetPlaceholder}
+              />
+            </label>
+          )}
+        </section>
+      )}
 
       <div
         ref={messagesRef}
@@ -178,37 +402,51 @@ const Chat: FunctionComponent = () => {
       >
         {entries.length === 0 && (
           <div className={styles.emptyState}>
-            <p>Start a conversation!</p>
+            <p className={styles.emptyTitle}>Start a conversation</p>
+            <p className={styles.emptySubtitle}>
+              {canSpeak
+                ? "Type in Japanese below or press Alt+M to speak."
+                : "Type in Japanese below to begin."}
+            </p>
           </div>
         )}
-        {entries.map((entry, index) => (
-          <div
-            key={index}
-            className={`${styles.message} ${"role" in entry && entry.role === ChatRole.USER ? styles.user : styles.assistant}`}
-          >
-            <div className={styles.messageContent}>
-              {"error" in entry ? (
-                <p role="alert">{entry.error}</p>
-              ) : (
-                <>
-                  <p>{entry.content}</p>
-                  {entry.role === ChatRole.ASSISTANT && (
-                    <TutorReplyPlayer
-                      className={styles.replyAudio}
-                      text={entry.content}
-                      autoPlay={index === entries.length - 1}
-                      disabled={voiceStatus === VoiceStatus.RECORDING}
-                    />
-                  )}
-                </>
-              )}
+        {entries.map((entry, index) => {
+          const isError = "error" in entry;
+          const isUser = !isError && entry.role === ChatRole.USER;
+          return (
+            <div
+              key={index}
+              className={`${styles.message} ${isUser ? styles.user : styles.assistant}`}
+            >
+              <div
+                className={`${styles.messageContent} ${isError ? styles.errorBubble : ""}`}
+              >
+                {isError ? (
+                  <p role="alert">{entry.error}</p>
+                ) : (
+                  <>
+                    <p>{entry.content}</p>
+                    {entry.role === ChatRole.ASSISTANT && (
+                      <TutorReplyPlayer
+                        className={styles.replyAudio}
+                        text={entry.content}
+                        autoPlay={index === entries.length - 1}
+                        disabled={isRecording}
+                      />
+                    )}
+                  </>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
         {isLoading && (
           <div className={`${styles.message} ${styles.assistant}`}>
             <div className={styles.messageContent}>
-              <div className={styles.loadingDots}>
+              <div
+                className={styles.loadingDots}
+                aria-label="Tutor is replying"
+              >
                 <span></span>
                 <span></span>
                 <span></span>
@@ -218,41 +456,106 @@ const Chat: FunctionComponent = () => {
         )}
       </div>
 
-      {voiceStatus === VoiceStatus.TRANSCRIBING && (
-        <p className={styles.voiceStatus} role="status">
-          Transcribing...
-        </p>
-      )}
-
-      <div className={styles.chatInputArea}>
-        {canSpeak && (
-          <AudioRecorder
-            onStart={() => setVoiceStatus(VoiceStatus.RECORDING)}
-            onRecorded={(audio) => void handleRecorded(audio)}
-            onError={(message) => {
-              setVoiceStatus(VoiceStatus.IDLE);
-              addError(message);
-            }}
-            disabled={isBusy}
-          />
+      <div className={styles.composerArea}>
+        {isRecording && (
+          <div className={styles.listeningBar} role="status">
+            <div className={styles.listeningLeft}>
+              <span className={styles.listeningDot} aria-hidden="true" />
+              <span className={styles.waveBars} aria-hidden="true">
+                <span />
+                <span />
+                <span />
+                <span />
+              </span>
+              <span>Listening...</span>
+              <span className={styles.elapsedTime}>
+                {formatDuration(elapsedSeconds)} /{" "}
+                {formatDuration(MAX_RECORDING_SECONDS)}
+              </span>
+            </div>
+            <button
+              type="button"
+              className={styles.cancelRecordingButton}
+              aria-label="Cancel recording"
+              onClick={() => recorderRef.current?.cancel()}
+            >
+              Cancel
+            </button>
+          </div>
         )}
-        <input
-          aria-label="Message"
-          className={styles.chatInput}
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={handleKeyPress}
-          placeholder="Type your message..."
-          disabled={isLoading}
-        />
-        <button
-          className={styles.sendButton}
-          onClick={handleSendMessage}
-          disabled={!input.trim() || isBusy}
+
+        {voiceStatus === VoiceStatus.TRANSCRIBING && (
+          <div className={styles.transcribingBar} role="status">
+            Transcribing...
+          </div>
+        )}
+
+        <div
+          className={`${styles.composer} ${isRecording ? styles.composerRecording : ""}`}
         >
-          {isLoading ? "..." : "Send"}
-        </button>
+          <input
+            aria-label="Message"
+            className={styles.chatInput}
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={
+              isRecording
+                ? "Listening... press Alt+M to send or Esc to cancel"
+                : "Message your tutor..."
+            }
+            disabled={isLoading}
+          />
+          {canSpeak && (
+            <AudioRecorder
+              ref={recorderRef}
+              onStart={() => {
+                setElapsedSeconds(0);
+                setVoiceStatus(VoiceStatus.RECORDING);
+              }}
+              onRecorded={(audio) => void handleRecorded(audio)}
+              onCancel={handleRecordingCancelled}
+              onElapsedChange={setElapsedSeconds}
+              onError={(message) => {
+                setVoiceStatus(VoiceStatus.IDLE);
+                setElapsedSeconds(0);
+                addError(message);
+              }}
+              disabled={isBusy}
+              shortcutHint="Alt+M"
+            />
+          )}
+          <button
+            type="button"
+            className={styles.sendButton}
+            aria-label="Send"
+            title="Send (Enter)"
+            onClick={handleSendMessage}
+            disabled={!input.trim() || isBusy}
+          >
+            <FontAwesomeIcon icon={faPaperPlane} />
+          </button>
+        </div>
+
+        <p className={styles.shortcutHint}>
+          {canSpeak ? (
+            isRecording ? (
+              <>
+                <kbd>Alt+M</kbd> stop &amp; send · <kbd>Esc</kbd> cancel
+              </>
+            ) : (
+              <>
+                <kbd>Alt+M</kbd> or <kbd>Space</kbd> to speak · <kbd>Enter</kbd>{" "}
+                to send
+              </>
+            )
+          ) : (
+            <>
+              <kbd>Enter</kbd> to send
+            </>
+          )}
+        </p>
       </div>
     </div>
   );

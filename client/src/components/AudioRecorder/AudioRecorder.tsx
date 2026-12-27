@@ -1,4 +1,14 @@
-import { FunctionComponent, useEffect, useRef, useState } from "react";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faMicrophone, faStop } from "@fortawesome/free-solid-svg-icons";
+import styles from "./AudioRecorder.module.css";
 
 export const MAX_RECORDING_MS = 60_000;
 
@@ -10,14 +20,27 @@ const MIME_TYPES = [
   "audio/ogg;codecs=opus",
 ];
 
-interface AudioRecorderProps {
+export interface AudioRecorderHandle {
+  toggle: () => void;
+  cancel: () => void;
+}
+
+export interface AudioRecorderProps {
   onRecorded: (audio: Blob) => void;
   onError: (message: string) => void;
   onStart?: () => void;
+  onCancel?: () => void;
+  onElapsedChange?: (elapsedSeconds: number) => void;
   disabled?: boolean;
+  className?: string;
+  shortcutHint?: string;
 }
 
-type RecorderState = "idle" | "requesting" | "recording";
+enum RecorderState {
+  IDLE = "idle",
+  REQUESTING = "requesting",
+  RECORDING = "recording",
+}
 
 function describeError(error: unknown): string {
   const name = error instanceof DOMException ? error.name : "";
@@ -34,103 +57,193 @@ function releaseStream(stream: MediaStream) {
   stream.getTracks().forEach((track) => track.stop());
 }
 
-const AudioRecorder: FunctionComponent<AudioRecorderProps> = ({
-  onRecorded,
-  onError,
-  onStart,
-  disabled,
-}) => {
-  const [state, setState] = useState<RecorderState>("idle");
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const timeoutRef = useRef<number>(undefined);
-  const mountedRef = useRef(true);
+const AudioRecorder = forwardRef<AudioRecorderHandle, AudioRecorderProps>(
+  function AudioRecorder(
+    {
+      onRecorded,
+      onError,
+      onStart,
+      onCancel,
+      onElapsedChange,
+      disabled,
+      className,
+      shortcutHint,
+    },
+    ref,
+  ) {
+    const [state, setState] = useState(RecorderState.IDLE);
+    const stateRef = useRef(state);
+    stateRef.current = state;
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
+    const recorderRef = useRef<MediaRecorder | null>(null);
+    const timeoutRef = useRef<number>(undefined);
+    const intervalRef = useRef<number>(undefined);
+    const mountedRef = useRef(true);
+    const cancelledRef = useRef(false);
+
+    const clearTimers = useCallback(() => {
       window.clearTimeout(timeoutRef.current);
-      const recorder = recorderRef.current;
-      if (recorder && recorder.state !== "inactive") {
-        recorder.stop();
+      window.clearInterval(intervalRef.current);
+    }, []);
+
+    useEffect(() => {
+      mountedRef.current = true;
+      return () => {
+        mountedRef.current = false;
+        clearTimers();
+        const recorder = recorderRef.current;
+        if (recorder && recorder.state !== "inactive") {
+          recorder.stop();
+        }
+      };
+    }, [clearTimers]);
+
+    const stop = useCallback(() => {
+      clearTimers();
+      recorderRef.current?.stop();
+    }, [clearTimers]);
+
+    const cancel = useCallback(() => {
+      if (stateRef.current === RecorderState.IDLE) return;
+      cancelledRef.current = true;
+      clearTimers();
+      if (stateRef.current === RecorderState.RECORDING) {
+        recorderRef.current?.stop();
       }
-    };
-  }, []);
+    }, [clearTimers]);
 
-  const stop = () => {
-    window.clearTimeout(timeoutRef.current);
-    recorderRef.current?.stop();
-  };
-
-  const start = async () => {
-    onStart?.();
-    if (
-      !navigator.mediaDevices?.getUserMedia ||
-      typeof MediaRecorder === "undefined"
-    ) {
-      onError(
-        "Recording is not supported here. Use a current browser over HTTPS or localhost.",
-      );
-      return;
-    }
-
-    setState("requesting");
-    let stream: MediaStream | undefined;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!mountedRef.current) {
-        releaseStream(stream);
+    const start = useCallback(async () => {
+      cancelledRef.current = false;
+      onStart?.();
+      if (
+        !navigator.mediaDevices?.getUserMedia ||
+        typeof MediaRecorder === "undefined"
+      ) {
+        onError(
+          "Recording is not supported here. Use a current browser over HTTPS or localhost.",
+        );
         return;
       }
-      const mimeType = MIME_TYPES.find((type) =>
-        MediaRecorder.isTypeSupported(type),
-      );
-      const recorder = new MediaRecorder(
-        stream,
-        mimeType ? { mimeType } : undefined,
-      );
-      const chunks: Blob[] = [];
-      const activeStream = stream;
 
-      recorder.ondataavailable = (event) => {
-        chunks.push(event.data);
-      };
-      recorder.onstop = () => {
-        releaseStream(activeStream);
-        if (!mountedRef.current) return;
-        setState("idle");
-        const audio = new Blob(chunks, { type: recorder.mimeType });
-        if (audio.size === 0) {
-          onError("No audio was recorded.");
+      setState(RecorderState.REQUESTING);
+      let stream: MediaStream | undefined;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!mountedRef.current) {
+          releaseStream(stream);
           return;
         }
-        onRecorded(audio);
-      };
+        if (cancelledRef.current) {
+          releaseStream(stream);
+          setState(RecorderState.IDLE);
+          onCancel?.();
+          return;
+        }
+        const mimeType = MIME_TYPES.find((type) =>
+          MediaRecorder.isTypeSupported(type),
+        );
+        const recorder = new MediaRecorder(
+          stream,
+          mimeType ? { mimeType } : undefined,
+        );
+        const chunks: Blob[] = [];
+        const activeStream = stream;
 
-      recorder.start();
-      recorderRef.current = recorder;
-      timeoutRef.current = window.setTimeout(stop, MAX_RECORDING_MS);
-      setState("recording");
-    } catch (error: unknown) {
-      if (stream) releaseStream(stream);
-      setState("idle");
-      onError(describeError(error));
-    }
-  };
+        recorder.ondataavailable = (event) => {
+          chunks.push(event.data);
+        };
+        recorder.onstop = () => {
+          clearTimers();
+          releaseStream(activeStream);
+          if (!mountedRef.current) return;
+          setState(RecorderState.IDLE);
+          if (cancelledRef.current) {
+            cancelledRef.current = false;
+            onCancel?.();
+            return;
+          }
+          const audio = new Blob(chunks, { type: recorder.mimeType });
+          if (audio.size === 0) {
+            onError("No audio was recorded.");
+            return;
+          }
+          onRecorded(audio);
+        };
 
-  return state === "recording" ? (
-    <button type="button" onClick={stop}>
-      Stop recording
-    </button>
-  ) : (
-    <button
-      type="button"
-      onClick={() => void start()}
-      disabled={disabled || state === "requesting"}
-    >
-      {state === "requesting" ? "Waiting for microphone..." : "Start recording"}
-    </button>
-  );
-};
+        recorder.start();
+        recorderRef.current = recorder;
+        const startedAt = Date.now();
+        onElapsedChange?.(0);
+        intervalRef.current = window.setInterval(() => {
+          onElapsedChange?.(Math.floor((Date.now() - startedAt) / 1000));
+        }, 1000);
+        timeoutRef.current = window.setTimeout(stop, MAX_RECORDING_MS);
+        setState(RecorderState.RECORDING);
+      } catch (error: unknown) {
+        if (stream) releaseStream(stream);
+        setState(RecorderState.IDLE);
+        if (cancelledRef.current) {
+          cancelledRef.current = false;
+          onCancel?.();
+          return;
+        }
+        onError(describeError(error));
+      }
+    }, [
+      clearTimers,
+      onCancel,
+      onElapsedChange,
+      onError,
+      onRecorded,
+      onStart,
+      stop,
+    ]);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        toggle: () => {
+          if (stateRef.current === RecorderState.RECORDING) {
+            stop();
+          } else if (stateRef.current === RecorderState.IDLE && !disabled) {
+            void start();
+          }
+        },
+        cancel,
+      }),
+      [cancel, disabled, start, stop],
+    );
+
+    const isRecording = state === RecorderState.RECORDING;
+    const isRequesting = state === RecorderState.REQUESTING;
+    const label = isRecording
+      ? "Stop recording"
+      : isRequesting
+        ? "Waiting for microphone..."
+        : "Start recording";
+    const title =
+      shortcutHint && !isRequesting ? `${label} (${shortcutHint})` : label;
+
+    return (
+      <button
+        type="button"
+        className={[
+          styles.micButton,
+          isRecording ? styles.recording : "",
+          className,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        aria-label={label}
+        aria-pressed={isRecording}
+        title={title}
+        onClick={isRecording ? stop : () => void start()}
+        disabled={!isRecording && (disabled || isRequesting)}
+      >
+        <FontAwesomeIcon icon={isRecording ? faStop : faMicrophone} />
+      </button>
+    );
+  },
+);
 
 export default AudioRecorder;
