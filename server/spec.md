@@ -209,8 +209,8 @@ The caller sends the thread on every turn; the server does not save sessions.
   Blank or null targets are treated as omitted.
 - **Known words**: Optional `known_words` is a list of strings. When omitted,
   the partner uses the app's known-word list; an explicit empty list overrides
-  that default. At most 200 sorted words are included in the prompt to
-  guide N+1 practice; the prompt assumes common vocabulary and grammar at
+  that default. The full list is used for N+1 scoring but not sent in the
+  conversation prompt. The prompt assumes common vocabulary and grammar at
   or below the selected level are familiar even when the list is sparse.
   The scorer uses unique UniDic content-word lemmas. It excludes the full
   saved list, words the learner used, the selected target, and vocabulary

@@ -34,7 +34,6 @@ _MODES = {
     TutorMode.VOCABULARY: "目標の単語は、場面に合う形で使う。",
     TutorMode.GRAMMAR: "目標の文法は、場面に合う形に正しく活用して使う。",
 }
-_KNOWN_WORD_LIMIT = 200
 _MAX_ATTEMPTS = 3
 _MAX_REPLY_LENGTH = 260
 _MAX_SENTENCES = 4
@@ -341,14 +340,11 @@ def build_system_prompt(
     register: TutorRegister,
     mode: TutorMode,
     target_item: str | None,
-    known_words: list[str] | None,
     *,
     opening: bool = True,
     required_target: bool = True,
     previous_ended_with_question: bool = False,
 ) -> str:
-    words = word_service.get_ignore_list() if known_words is None else known_words
-    snapshot = sorted(words)[:_KNOWN_WORD_LIMIT]
     parts = [
         "親しみのある会話相手。解説せず、自然な日本語で一、二文。",
         "相手の話題に沿い、質問にはまず具体的に答える。時刻・場所・役割を保つ。聞いていない話を既出にしない。",
@@ -375,8 +371,6 @@ def build_system_prompt(
             "目標の語は「」で囲まず、ふつうの会話の中で自然に使い直す。"
             "聞き返すときは目標を使わなくてよい。"
         )
-    if snapshot:
-        parts.append("知っている語：" + "、".join(snapshot))
     if not opening and previous_ended_with_question:
         parts.append("前の返事で質問したので、今回は答えや提案で言い切る。")
     return "\n".join(parts)
@@ -414,7 +408,6 @@ def chat(
         register,
         mode,
         target_item,
-        words,
         opening=opening,
         required_target=required_target,
         previous_ended_with_question=previous_reply is not None

@@ -24,7 +24,7 @@ from app.util.exceptions import ServiceError
 def test_prompt_includes_level_register_and_mode(
     level, register, register_instruction, mode, mode_instruction
 ):
-    prompt = service.build_system_prompt(level, register, mode, None, [])
+    prompt = service.build_system_prompt(level, register, mode, None)
 
     assert f"JLPT {level}" in prompt
     assert register_instruction in prompt
@@ -50,20 +50,20 @@ def test_prompt_includes_level_register_and_mode(
 )
 def test_prompt_keeps_the_exact_target_in_context(mode, target, instruction):
     prompt = service.build_system_prompt(
-        JLPTLevel.N4, TutorRegister.PROFESSIONAL, mode, target, ["資料", "見る"]
+        JLPTLevel.N4, TutorRegister.PROFESSIONAL, mode, target
     )
 
     assert f"今回の目標：「{target}」" in prompt
     assert "流れに沿って今回の答えに目標を使う" in prompt
     assert instruction in prompt
-    assert "知っている語：見る、資料" in prompt
+    assert "知っている語：" not in prompt
     assert "名詞＋「でもいいですか」" not in prompt
     assert "確認してもいいですか" not in prompt
 
 
 def test_prompt_keeps_the_previous_target_when_one_is_not_supplied():
     prompt = service.build_system_prompt(
-        JLPTLevel.N4, TutorRegister.CASUAL, TutorMode.VOCABULARY, None, []
+        JLPTLevel.N4, TutorRegister.CASUAL, TutorMode.VOCABULARY, None
     )
 
     assert "既出の目標を使い続ける" in prompt
@@ -72,7 +72,7 @@ def test_prompt_keeps_the_previous_target_when_one_is_not_supplied():
 
 def test_tutor_rules_leave_room_for_history():
     prompt = service.build_system_prompt(
-        JLPTLevel.N5, TutorRegister.CASUAL, TutorMode.VOCABULARY, "約束", []
+        JLPTLevel.N5, TutorRegister.CASUAL, TutorMode.VOCABULARY, "約束"
     )
 
     assert len(prompt) <= 400
@@ -80,7 +80,7 @@ def test_tutor_rules_leave_room_for_history():
 
 
 def test_prompt_constrains_opening_to_one_shared_situation():
-    settings = (JLPTLevel.N5, TutorRegister.CASUAL, TutorMode.VOCABULARY, "約束", [])
+    settings = (JLPTLevel.N5, TutorRegister.CASUAL, TutorMode.VOCABULARY, "約束")
     opening = service.build_system_prompt(*settings)
     followup = service.build_system_prompt(*settings, opening=False)
 
@@ -92,7 +92,7 @@ def test_prompt_constrains_opening_to_one_shared_situation():
 @pytest.mark.parametrize("register", list(TutorRegister))
 def test_prompt_keeps_a_friendly_exchange_moving_in_either_register(register):
     prompt = service.build_system_prompt(
-        JLPTLevel.N5, register, TutorMode.EVERYDAY, None, [], opening=False
+        JLPTLevel.N5, register, TutorMode.EVERYDAY, None, opening=False
     )
 
     assert "親しみのある会話相手" in prompt
@@ -112,7 +112,6 @@ def test_prompt_prioritizes_clarification_over_target_reuse(opening):
         TutorRegister.CASUAL,
         TutorMode.VOCABULARY,
         "約束",
-        [],
         opening=opening,
     )
 
@@ -121,12 +120,21 @@ def test_prompt_prioritizes_clarification_over_target_reuse(opening):
     assert "聞き返すときは目標を使わなくてよい" in prompt
 
 
-def test_chat_preserves_thread_and_bounds_known_words(monkeypatch):
+def test_chat_preserves_thread_and_keeps_saved_words_for_scoring_only(monkeypatch):
+    saved_words = {f"単語{i:03}" for i in range(201)}
     monkeypatch.setattr(
         service.word_service,
         "get_ignore_list",
-        lambda: {f"単語{i:03}" for i in range(201)},
+        lambda: saved_words,
     )
+    score = service.tutor_vocabulary_service.analyze_n_plus_one
+    scored = []
+
+    def analyze(reply, known_words, *args):
+        scored.append(set(known_words))
+        return score(reply, known_words, *args)
+
+    monkeypatch.setattr(service.tutor_vocabulary_service, "analyze_n_plus_one", analyze)
     messages = [
         {"role": "user", "content": "駅で練習したい"},
         {"role": "assistant", "content": "切符をなくしたの？"},
@@ -137,10 +145,9 @@ def test_chat_preserves_thread_and_bounds_known_words(monkeypatch):
         assert history[0]["role"] == "system"
         prompt = history[0]["content"]
         assert "忘れ物" in prompt
-        assert "単語000" in prompt
-        assert "単語199" in prompt
+        assert "単語000" not in prompt
+        assert "単語199" not in prompt
         assert "単語200" not in prompt
-        assert prompt.index("単語000") < prompt.index("単語199")
         assert history[1:] == messages
         assert max_tokens == 250
         return "駅で忘れ物をしたんだね。"
@@ -157,6 +164,7 @@ def test_chat_preserves_thread_and_bounds_known_words(monkeypatch):
         )
         == "駅で忘れ物をしたんだね。"
     )
+    assert scored == [saved_words]
 
 
 @pytest.mark.parametrize("response", [None, "", " "])
