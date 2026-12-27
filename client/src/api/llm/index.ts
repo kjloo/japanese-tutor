@@ -32,6 +32,7 @@ export interface TutorMessage {
 }
 
 export interface TutorChatPayload {
+  partner_name?: string | null;
   messages: TutorMessage[];
   jlpt_level?: JLPTLevel;
   register?: TutorRegister;

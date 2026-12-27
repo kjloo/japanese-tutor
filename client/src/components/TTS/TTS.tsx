@@ -26,6 +26,11 @@ import {
   TTSMode,
   VoiceProfile,
 } from "../../api/speech";
+import {
+  CLONE_NAMES_REQUIRED,
+  cloneProfileLabel,
+  hasCloneNames,
+} from "../../api/speech/profileNames";
 import styles from "./TTS.module.css";
 import VoiceProfileEditor from "./VoiceProfileEditor";
 
@@ -101,7 +106,7 @@ const TTS: FunctionComponent = () => {
   const [profiles, setProfiles] = useState<VoiceProfile[]>([]);
   const [profilesLoading, setProfilesLoading] = useState(true);
 
-  const [selectedName, setSelectedName] = useState("");
+  const [selectedProfileId, setSelectedProfileId] = useState("");
   const [selectedMood, setSelectedMood] = useState("");
   const [instruct, setInstruct] = useState("");
   const [suggestingDescription, setSuggestingDescription] = useState(false);
@@ -152,8 +157,8 @@ const TTS: FunctionComponent = () => {
       .then((items) => {
         if (!active) return;
         setProfiles(items);
-        const profile = items[0];
-        setSelectedName(profile?.name ?? "");
+        const profile = items.find(hasCloneNames) ?? items[0];
+        setSelectedProfileId(profile?.id ?? "");
         setSelectedMood(profile?.moods[0]?.mood ?? "");
       })
       .catch((err) => {
@@ -173,7 +178,7 @@ const TTS: FunctionComponent = () => {
         (a, b) => a.name.localeCompare(b.name),
       ),
     );
-    setSelectedName(profile.name);
+    setSelectedProfileId(profile.id);
     setSelectedMood(
       profile.moods.find((mood) => mood.id === moodId)?.mood ??
         profile.moods[0]?.mood ??
@@ -181,16 +186,18 @@ const TTS: FunctionComponent = () => {
     );
   }
 
-  const handleProfileChange = (name: string) => {
-    setSelectedName(name);
-    const profile = profiles.find((item) => item.name === name);
+  const handleProfileChange = (id: string) => {
+    setSelectedProfileId(id);
+    const profile = profiles.find((item) => item.id === id);
     setSelectedMood(profile?.moods[0]?.mood ?? "");
   };
 
+  const usableProfiles = profiles.filter(hasCloneNames);
   const handleRandomProfile = () => {
-    if (profilesLoading || profiles.length === 0) return;
-    const randomProfile = profiles[Math.floor(Math.random() * profiles.length)];
-    handleProfileChange(randomProfile.name);
+    if (profilesLoading || usableProfiles.length === 0) return;
+    const randomProfile =
+      usableProfiles[Math.floor(Math.random() * usableProfiles.length)];
+    handleProfileChange(randomProfile.id);
   };
 
   function invalidateDescriptionSuggestion() {
@@ -257,7 +264,12 @@ const TTS: FunctionComponent = () => {
     };
 
     if (isVoiceClone) {
-      payload.name = selectedName;
+      if (!hasCloneNames(selectedProfile)) {
+        setGenerating(false);
+        setError(CLONE_NAMES_REQUIRED);
+        return;
+      }
+      payload.name = selectedProfile.name;
       payload.ref = selectedMood;
     } else {
       payload.instruct = instruct;
@@ -279,7 +291,7 @@ const TTS: FunctionComponent = () => {
   };
 
   const selectedProfile = profiles.find(
-    (profile) => profile.name === selectedName,
+    (profile) => profile.id === selectedProfileId,
   );
   const availableMoods = selectedProfile?.moods ?? [];
   const openProfileEditor =
@@ -301,7 +313,7 @@ const TTS: FunctionComponent = () => {
     text.trim() && filename.trim() && selectedLang && !generating,
   );
   const modeReady = isVoiceClone
-    ? Boolean(selectedName && selectedMood)
+    ? Boolean(hasCloneNames(selectedProfile) && selectedMood)
     : Boolean(instruct.trim() && samplingReady);
 
   const canGenerate = commonReady && modeReady;
@@ -422,7 +434,7 @@ const TTS: FunctionComponent = () => {
             <div className={styles.profileRow}>
               <select
                 id="name"
-                value={selectedName}
+                value={selectedProfileId}
                 onChange={(e) => handleProfileChange(e.target.value)}
                 disabled={profilesLoading}
                 className={styles.select}
@@ -431,8 +443,8 @@ const TTS: FunctionComponent = () => {
                   <option value="">No voice profiles yet</option>
                 )}
                 {profiles.map((profile) => (
-                  <option key={profile.id} value={profile.name}>
-                    {profile.name}
+                  <option key={profile.id} value={profile.id}>
+                    {cloneProfileLabel(profile)}
                   </option>
                 ))}
               </select>
@@ -456,7 +468,7 @@ const TTS: FunctionComponent = () => {
                 aria-label="Random voice profile"
                 title="Random voice profile"
                 onClick={handleRandomProfile}
-                disabled={profilesLoading || profiles.length === 0}
+                disabled={profilesLoading || usableProfiles.length === 0}
                 className={styles.iconButton}
               >
                 <FontAwesomeIcon icon={faDice} />
@@ -464,6 +476,11 @@ const TTS: FunctionComponent = () => {
             </div>
             {profilesLoading && (
               <p className={styles.help}>Loading voice profiles…</p>
+            )}
+            {selectedProfile && !hasCloneNames(selectedProfile) && (
+              <p className={styles.help} role="status">
+                {CLONE_NAMES_REQUIRED}
+              </p>
             )}
           </div>
           {editorVoice && (
@@ -481,7 +498,7 @@ const TTS: FunctionComponent = () => {
                 <div>
                   <h2 id="voice-dialog-title">
                     {editorVoice.profileId
-                      ? `Edit ${profiles.find((profile) => profile.id === editorVoice.profileId)?.name ?? "voice profile"}`
+                      ? `Edit ${profiles.find((profile) => profile.id === editorVoice.profileId)?.name || "voice profile"}`
                       : "New voice profile"}
                   </h2>
                   <p>Manage the recordings and moods used for voice cloning.</p>
@@ -519,7 +536,7 @@ const TTS: FunctionComponent = () => {
               id="ref"
               value={selectedMood}
               onChange={(e) => setSelectedMood(e.target.value)}
-              disabled={profilesLoading || !selectedName}
+              disabled={profilesLoading || !selectedProfileId}
               className={styles.select}
             >
               {availableMoods.map((mood) => (
@@ -528,7 +545,7 @@ const TTS: FunctionComponent = () => {
                 </option>
               ))}
             </select>
-            {selectedName &&
+            {selectedProfileId &&
               !profilesLoading &&
               availableMoods.length === 0 && (
                 <p className={`${styles.help} ${styles.helpError}`}>

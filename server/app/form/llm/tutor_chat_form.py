@@ -17,6 +17,7 @@ class TutorChatForm(BaseForm):
     register: TutorRegister
     mode: TutorMode
     target_item: str | None
+    partner_name: str | None
     known_words: list[str] | None
     max_tokens: int
 
@@ -36,6 +37,13 @@ class TutorChatForm(BaseForm):
         if target_item is not None and not isinstance(target_item, str):
             raise ValueError("target_item must be a string or null")
         self.target_item = (target_item or "").strip() or None
+
+        partner_name = payload.get("partner_name")
+        if partner_name is not None and not isinstance(partner_name, str):
+            raise ValueError("partner_name must be a string or null")
+        self.partner_name = (partner_name or "").strip() or None
+        if self.partner_name and len(self.partner_name) > 100:
+            raise ValueError("partner_name must have at most 100 characters")
 
         self.known_words = None
         if "known_words" in payload:

@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -137,3 +138,34 @@ def test_generate_speech_raises_on_gateway_failure(mock_gateway):
 def test_generate_speech_invalid_mode():
     with pytest.raises(ValueError, match="Invalid mode"):
         tts_service.generate_speech({"mode": "bogus", "text": "Hi", "lang": "English"})
+
+
+def test_expired_session_reference_is_not_recreated(monkeypatch, voice_store, wav):
+    with patch.object(
+        tts_service.tts_gateway, "generate_speech", return_value=wav()
+    ) as gateway:
+        voice = tts_service.create_session_voice("A calm voice")
+        reference = next(voice_store.rglob("reference.wav"))
+        os.utime(reference, (0, 0))
+        with pytest.raises(tts_service.ProfileNotFound, match="expired"):
+            tts_service.generate_speech(
+                {
+                    "mode": "clone",
+                    "text": "こんにちは",
+                    "lang": "Japanese",
+                    "session_voice_id": voice["session_voice_id"],
+                }
+            )
+        gateway.assert_called_once()
+        tts_service.create_session_voice("Another voice")
+        assert not reference.exists()
+
+
+@pytest.mark.parametrize("audio", [None, b"not an audio file"])
+def test_failed_voice_design_does_not_publish_a_session_voice(
+    monkeypatch, voice_store, audio
+):
+    monkeypatch.setattr(tts_service.tts_gateway, "generate_speech", lambda _: audio)
+    with pytest.raises(tts_service.ServiceError):
+        tts_service.create_session_voice("A calm voice")
+    assert not list(voice_store.rglob("reference.wav"))

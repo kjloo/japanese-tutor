@@ -344,6 +344,7 @@ def build_system_prompt(
     opening: bool = True,
     required_target: bool = True,
     previous_ended_with_question: bool = False,
+    partner_name: str | None = None,
 ) -> str:
     parts = [
         "親しみのある会話相手。解説せず、自然な日本語で一、二文。",
@@ -356,6 +357,10 @@ def build_system_prompt(
         _REGISTERS[register],
         _MODES[mode],
     ]
+    if partner_name:
+        parts.append(
+            f"あなたの名前は「{partner_name}」。名前を聞かれたり自己紹介したりするときは「{partner_name}」と名乗る。"
+        )
     if opening:
         parts.append(
             "相手が示した場面で話し始める。なければ二人に関わる場面を一つ選ぶ。"
@@ -384,6 +389,7 @@ def chat(
     target_item: str | None = None,
     known_words: list[str] | None = None,
     max_tokens: int = 1000,
+    partner_name: str | None = None,
 ) -> str:
     target_core = (
         _target_core(target_item) if target_item and mode != TutorMode.EVERYDAY else ""
@@ -412,8 +418,10 @@ def chat(
         required_target=required_target,
         previous_ended_with_question=previous_reply is not None
         and _ends_with_question(previous_reply),
+        partner_name=partner_name,
     )
     allowed_latin = _latin_tokens(normalize("NFKC", target_item or ""))
+    allowed_latin.update(_latin_tokens(normalize("NFKC", partner_name or "")))
     learner_messages = []
     for message in messages:
         if message["role"] == ChatRole.USER:

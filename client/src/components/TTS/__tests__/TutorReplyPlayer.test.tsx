@@ -21,6 +21,30 @@ const audio = { url: "blob:reply", filename: "reply.mp3" };
 const generateSpeech = vi.mocked(speech.generateSpeech);
 const revokeObjectURL = vi.fn();
 
+it("waits for the generated reference ID and then clones it", async () => {
+  let ready!: (id: string) => void;
+  const reference = new Promise<string>((resolve) => {
+    ready = resolve;
+  });
+  render(
+    <TutorReplyPlayer
+      text={text}
+      getSessionVoiceId={() => reference}
+      autoPlay
+    />,
+  );
+  await screen.findByRole("button", { name: "Generating audio…" });
+  expect(generateSpeech).not.toHaveBeenCalled();
+  await act(async () => ready("session-id"));
+  expect(generateSpeech).toHaveBeenCalledExactlyOnceWith({
+    mode: speech.TTSMode.CLONE,
+    text,
+    lang: "Japanese",
+    filename: "tutor_reply",
+    session_voice_id: "session-id",
+  });
+});
+
 it("offers the same generated audio for playback and download until the reply changes", async () => {
   const { container, rerender } = render(<TutorReplyPlayer text={text} />);
   expect(

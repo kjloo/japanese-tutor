@@ -31,7 +31,60 @@ export interface VoiceMood {
 export interface VoiceProfile {
   id: string;
   name: string;
+  japanese_name?: string;
+  has_avatar?: boolean;
   moods: VoiceMood[];
+}
+
+interface LearnerAvatarStatus {
+  has_avatar: boolean;
+}
+
+const learnerAvatarPath = "learner/avatar";
+
+function profileAvatarPath(id: string): string {
+  return `profiles/${encodeURIComponent(id)}/avatar`;
+}
+
+function avatarUrl(path: string, revision?: number): string {
+  return speechClient.url(path + (revision ? `?revision=${revision}` : ""));
+}
+
+function avatarForm(file: File): FormData {
+  const form = new FormData();
+  form.set("file", file);
+  return form;
+}
+
+export function voiceProfileAvatarUrl(id: string, revision?: number): string {
+  return avatarUrl(profileAvatarPath(id), revision);
+}
+
+export function uploadVoiceProfileAvatar(
+  id: string,
+  file: File,
+): Promise<VoiceProfile> {
+  return speechClient.put(profileAvatarPath(id), avatarForm(file));
+}
+
+export function deleteVoiceProfileAvatar(id: string): Promise<void> {
+  return speechClient.delete(profileAvatarPath(id));
+}
+
+export function learnerAvatarUrl(revision?: number): string {
+  return avatarUrl(learnerAvatarPath, revision);
+}
+
+export function fetchLearnerAvatarStatus(): Promise<LearnerAvatarStatus> {
+  return speechClient.get(`${learnerAvatarPath}/status`);
+}
+
+export function uploadLearnerAvatar(file: File): Promise<LearnerAvatarStatus> {
+  return speechClient.put(learnerAvatarPath, avatarForm(file));
+}
+
+export function deleteLearnerAvatar(): Promise<void> {
+  return speechClient.delete(learnerAvatarPath);
 }
 
 function moodPath(profile: string, voiceMood?: string): string {
@@ -49,8 +102,12 @@ export function saveVoiceProfile(form: FormData): Promise<VoiceProfile> {
 export function renameVoiceProfile(
   id: string,
   name: string,
+  japaneseName: string,
 ): Promise<VoiceProfile> {
-  return speechClient.put(`profiles/${encodeURIComponent(id)}`, { name });
+  return speechClient.put(`profiles/${encodeURIComponent(id)}`, {
+    name,
+    japanese_name: japaneseName,
+  });
 }
 
 export function saveVoiceMood(
@@ -86,6 +143,13 @@ export enum TTSMode {
   GENERATE = "generate",
 }
 
+export function createSessionVoice(instruct: string): Promise<{
+  session_voice_id: string;
+  transcript: string;
+}> {
+  return speechClient.post("session-voice", { instruct });
+}
+
 export interface GenerateSpeechPayload {
   mode: "clone" | "generate";
   text: string;
@@ -94,6 +158,7 @@ export interface GenerateSpeechPayload {
   name?: string;
   ref?: string;
   instruct?: string;
+  session_voice_id?: string;
   temperature?: number;
   top_k?: number;
   top_p?: number;

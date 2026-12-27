@@ -5,6 +5,7 @@ def test_chat_round_trip(client, monkeypatch):
     def respond(messages, max_tokens):
         assert messages[0]["role"] == "system"
         assert "JLPT N4" in messages[0]["content"]
+        assert "あなたの名前は「さくら」" in messages[0]["content"]
         assert messages[1:] == history
         assert max_tokens == 1000
         return "もちろんです。"
@@ -18,7 +19,12 @@ def test_chat_round_trip(client, monkeypatch):
 
     response = client.post(
         "/api/llm/chat",
-        json={"jlpt_level": "N4", "register": "professional", "messages": history},
+        json={
+            "jlpt_level": "N4",
+            "register": "professional",
+            "messages": history,
+            "partner_name": "さくら",
+        },
     )
     assert response.status_code == 200
     assert response.json() == {"response": "もちろんです。"}

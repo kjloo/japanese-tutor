@@ -89,6 +89,27 @@ Failed requests can be retried. Continuing Chat or hiding the
 panel preserves the selection and the in-memory cache of lessons for this
 session. **New Session** clears the selection and cached lessons.
 
+The header identifies the active **Conversation Partner**. Session setup
+defaults to a named **Generated voice**. The first spoken reply creates
+one temporary reference from its voice description; every spoken reply
+for that partner clones the same reference. **New voice** or **New Session**
+chooses a different generated partner and reference. Learners
+can instead choose a **Saved clone profile** and its mood. Each turn sends
+the partner's Japanese name. Each reply keeps the voice settings active when it was
+requested. If the temporary reference expires, start a new voice or
+session; playback does not silently substitute a different voice.
+Saved clones require an English name in Latin letters (e.g. Kyoko) and a
+Japanese name in hiragana, katakana or kanji (e.g. きょうこ or 京子). Neither
+field accepts spaces, punctuation, numbers or symbols. Incomplete
+profiles cannot be used in Chat or clone generation. Voice Profiles opens
+them for repair with both examples and keeps their moods and recordings.
+Learners can upload, replace or remove their picture from Session setup and
+set a saved clone's picture in the voice profile editor. Chat shows the
+learner's picture beside their messages and the clone's picture beside its
+replies. Generated voices and missing pictures use initials. Uploads accept
+PNG, JPEG, WebP and GIF up to 5 MiB; larger photos are resized proportionally
+to fit within 512 × 512 pixels. Pictures are static, even for animated inputs.
+
 When the `stt` capability is on, a compact microphone icon button sits inside
 the message box. Clicking it — or pressing `Alt+M` anywhere in Chat, or
 `Space` when focus is outside inputs and buttons — starts or stops recording;
@@ -96,7 +117,7 @@ the message box. Clicking it — or pressing `Alt+M` anywhere in Chat, or
 status bar above the message box shows live listening feedback with an elapsed
 timer and a **Cancel** button. Completed transcripts are sent as the learner's
 message without editing, leaving any typed draft alone. Every Conversation Partner reply has
-a `TutorReplyPlayer`, which generates speech in **Generate Voice** mode, and
+a `TutorReplyPlayer`, which uses the selected generated or cloned voice, and
 the newest one plays when it arrives. Reply audio pauses, and does not start,
 while recording. Compact play/pause and download icons sit alongside
 **Study with Tutor**, with labels on hover and keyboard focus. Once a reply's

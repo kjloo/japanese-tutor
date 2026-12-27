@@ -51,6 +51,7 @@ vi.mock("../VoiceProfileEditor", () => ({
 const profile = {
   id: "yui",
   name: "Yui",
+  japanese_name: "ゆい",
   moods: ["Calm", "Happy"].map((mood) => ({
     id: mood,
     mood,
@@ -87,10 +88,9 @@ it("updates clone options from the saved profile without refetching", async () =
     await screen.findByRole("button", { name: "Add voice profile" }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Mock save" }));
-  expect(await screen.findByRole("option", { name: "Yui" })).toHaveProperty(
-    "selected",
-    true,
-  );
+  expect(
+    await screen.findByRole("option", { name: "Yui (ゆい)" }),
+  ).toHaveProperty("selected", true);
   expect(screen.getByRole("option", { name: "Calm" })).toHaveProperty(
     "selected",
     true,
@@ -119,12 +119,28 @@ it("opens on the selected voice and mood, then restores focus on close", async (
   expect(trigger).toHaveFocus();
   fireEvent.click(trigger);
   fireEvent.click(screen.getByRole("button", { name: "Mock save" }));
-  expect(screen.getByRole("option", { name: "Renamed" })).toHaveProperty(
+  expect(screen.getByRole("option", { name: "Renamed (ゆい)" })).toHaveProperty(
     "selected",
     true,
   );
-  expect(screen.queryByRole("option", { name: "Yui" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("option", { name: "Yui (ゆい)" }),
+  ).not.toBeInTheDocument();
   expect(fetchProfiles).toHaveBeenCalledTimes(1);
+});
+
+it("lets an incomplete clone be selected for repair but not used for speech", async () => {
+  vi.mocked(fetchProfiles).mockResolvedValue([{ ...profile, name: "" }]);
+  render(<TTS />);
+  await screen.findByRole("option", { name: /ゆい.*needs names/ });
+  expect(
+    screen.getByText(/add both an English and a Japanese name/i),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Clone Voice" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Edit voice profile" }));
+  expect(
+    within(screen.getByRole("dialog")).getByText("yui/Calm"),
+  ).toBeInTheDocument();
 });
 
 async function openGenerateVoice() {
