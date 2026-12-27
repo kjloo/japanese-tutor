@@ -65,6 +65,24 @@
   margin-bottom: 1em;
 }
 
+.vocabGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 0.75rem;
+}
+
+.definition {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.5em 0.75em;
+  border: 1px solid var(--tts-action-border);
+  border-radius: 0.375em;
+  background: var(--tts-action-bg);
+  color: #21583b;
+  font: inherit;
+  resize: vertical;
+}
+
 .label {
   display: block;
   margin-bottom: 0.5em;
@@ -154,7 +172,8 @@
   color: #789181;
 }
 
-.voiceDialog {
+.voiceDialog,
+.ankiExportDialog {
   width: min(48rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
   box-sizing: border-box;
@@ -167,8 +186,40 @@
   font-family: system-ui, sans-serif;
 }
 
-.voiceDialog::backdrop {
+.voiceDialog::backdrop,
+.ankiExportDialog::backdrop {
   background: #14332270;
+}
+
+.ankiExportDialog {
+  width: min(57rem, calc(100% - 2rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 3.25rem;
+}
+
+.ankiExportDialog > section {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+html:has(.ankiExportDialog[open]) {
+  overflow: hidden;
+}
+
+.ankiExportHeader {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.35rem clamp(0.65rem, 2vw, 1.25rem);
+  border-bottom: 1px solid #d6e7d9;
+  background: var(--tts-action-bg);
+  color: #21583b;
+  font-weight: 600;
 }
 
 @media (max-width: 28rem) {
@@ -258,33 +309,39 @@
   margin-top: 0.25em;
 }
 
-/* Generate button */
-.generateArea {
-  text-align: center;
-  margin-top: 1em;
+.output {
+  margin-top: 1.25rem;
+  padding: 1rem;
+  border: 1px solid var(--tts-action-border);
+  border-radius: 0.75em;
+  background: var(--tts-action-bg);
 }
 
-.generateButton {
+.outputHeader,
+.playerRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.outputHeader h2 {
   margin: 0;
-  padding: 0.75em 1.5em;
-  font-size: 1em;
-  color: white;
-  background-color: #4caf50;
-  border: none;
-  border-radius: 0.5em;
-  cursor: pointer;
-  width: 100%;
-  max-width: 300px;
-  transition: background-color 0.3s ease;
+  font-size: 1.05em;
+  color: #21583b;
 }
 
-.generateButton:hover:not(:disabled) {
-  background-color: #45a049;
+.outputHeader p {
+  margin: 0.2rem 0 0;
+  color: #42634c;
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
 }
 
-.generateButton:disabled {
-  background-color: #a5d6a7;
-  cursor: not-allowed;
+.outputHeader > div {
+  min-width: 0;
+  flex: 1 1 12rem;
 }
 
 /* Offline banner */
@@ -305,20 +362,71 @@
   text-align: center;
 }
 
-/* Player */
-.playerArea {
-  margin-top: 1em;
-  text-align: center;
+.playerRow {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--tts-action-border);
 }
 
 .audio {
+  flex: 1 1 11rem;
+  min-width: 0;
   width: 100%;
-  max-width: 400px;
-  margin-bottom: 0.5em;
+  height: 2.5rem;
+  color-scheme: light;
 }
 
-.downloadLink {
-  color: #2e7d32;
-  text-decoration: underline;
-  font-weight: 500;
+.outputAction,
+.generateButton {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0.55em 0.75em;
+  border: 1px solid var(--tts-action-border);
+  border-radius: 0.5em;
+  background: white;
+  color: #21583b;
+  font:
+    600 0.875em system-ui,
+    sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.outputAction:hover {
+  background: var(--tts-action-hover-bg);
+}
+
+.generateButton {
+  border-color: #287343;
+  background: #287343;
+  color: white;
+}
+
+.generateButton:hover:not(:disabled) {
+  background: #21583b;
+}
+
+.generateButton:disabled {
+  border-color: var(--tts-action-border);
+  background: #dcebe0;
+  color: #506c58;
+  cursor: not-allowed;
+}
+
+.playerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+@media (max-width: 28rem) {
+  .vocabGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }

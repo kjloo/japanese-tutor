@@ -1,9 +1,12 @@
+from unicodedata import normalize
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from app.controller.voice_profile_controller import learner_routes, profile_routes
 from app.form.speech.generate_form import GenerateForm
 from app.form.speech.session_voice_form import SessionVoiceForm
+from app.module.dictionary_module import dictionary
 from app.module.logging_module import logger
 from app.service.speech import tts_service
 from app.service.speech.furigana_service import add_furigana
@@ -14,6 +17,13 @@ from app.util.exceptions import ServiceError
 speech_routes = APIRouter(prefix="/api/speech", tags=["speech"])
 speech_routes.include_router(profile_routes)
 speech_routes.include_router(learner_routes)
+
+
+@speech_routes.get("/definition")
+def get_definition(word: str) -> dict[str, str | None]:
+    word = normalize("NFKC", word).strip()
+    entry = dictionary.short_lookup(word) if word else None
+    return {"definition": entry.definition if entry else None}
 
 
 @speech_routes.post("/furigana")

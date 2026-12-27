@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import axios from "axios";
 import { ApiError, httpClient } from "../../client";
 import {
+  fetchDefinition,
   fetchFurigana,
   createSessionVoice,
   fetchProfiles,
@@ -30,6 +31,16 @@ describe("api/speech", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("looks up a word through the speech dictionary endpoint", async () => {
+    const get = vi
+      .spyOn(httpClient, "get")
+      .mockResolvedValueOnce({ data: { definition: "cat" } });
+    await expect(fetchDefinition("猫")).resolves.toBe("cat");
+    expect(get).toHaveBeenCalledWith("/api/speech/definition", {
+      params: { word: "猫" },
+    });
   });
 
   it("creates a generated session voice with the selected description", async () => {

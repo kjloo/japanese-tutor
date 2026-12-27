@@ -10,3 +10,5 @@ class AnkiCardRequest:
     model_name: str
     settings: dict[str, str]
     values: AnkiValues | None = None
+    audio_filename: str | None = None
+    word_audio_filename: str | None = None

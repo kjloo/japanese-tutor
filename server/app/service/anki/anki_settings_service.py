@@ -1,14 +1,17 @@
-from app.model.anki.anki_settings import AnkiSettings
+from app.model.anki.anki_settings import AnkiSettings, AnkiSource
 from app.model.anki.anki_values import AnkiValues
 from app.repository.anki.anki_repository import anki_repository
 
 
-def get_anki_config_fields() -> list[str]:
+def get_anki_config_fields(source: AnkiSource | None = None) -> list[str]:
     """
     Get the fields of the Anki configuration.
     :return: A list of field names for the Anki configuration.
     """
-    return AnkiValues.attributes()
+    fields = AnkiValues.attributes()
+    if source == AnkiSource.CHAT:
+        return [field for field in fields if field not in {"audio", "sentence_audio"}]
+    return fields
 
 
 def save_anki_config(data: AnkiSettings) -> AnkiSettings:
@@ -30,9 +33,9 @@ def get_anki_config(config_id: int) -> AnkiSettings:
     return anki_repository.get_config(config_id)
 
 
-def get_anki_configs() -> list[AnkiSettings]:
+def get_anki_configs(source: AnkiSource | None = None) -> list[AnkiSettings]:
     """
     Get all Anki configurations.
     :return: A list of all Anki configurations.
     """
-    return anki_repository.get_all_configs()
+    return anki_repository.get_all_configs(source)

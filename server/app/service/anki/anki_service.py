@@ -2,10 +2,10 @@ from app.gateway.anki import anki_gateway
 from app.gateway.anki.anki_card_request import AnkiCardRequest
 from app.model.anki.anki_values import AnkiValues
 from app.module.logging_module import logger
-from app.util.exceptions import ServiceError
+from app.service.anki import anki_exporter
 
 
-def create_card_in_deck(card: AnkiCardRequest) -> dict[str, int]:
+def create_card_in_deck(card: AnkiCardRequest) -> int:
     """
     Create a card in a specific deck in Anki.
     :param config_id: The ID of the deck.
@@ -17,7 +17,7 @@ def create_card_in_deck(card: AnkiCardRequest) -> dict[str, int]:
         if card.values is not None
         else AnkiValues(kanji="飲む", definition="to drink", sentence="水を飲む。")
     )
-    return _create_card(card, values)
+    return anki_exporter.create_card(card, values)
 
 
 def get_deck_names() -> dict[str, int]:
@@ -81,42 +81,6 @@ def get_cards_in_deck(deck_id: int, field_name: str) -> list[str]:
             logger.warning(f"Field '{field_name}' not found in note: {note['noteId']}")
 
     return field_values
-
-
-def _create_card(req: AnkiCardRequest, values: AnkiValues) -> dict[str, int]:
-    """
-    Create a card in a specific deck.
-    :param deck_id: The ID of the deck.
-    :param card: AnkiCardRequest object containing card details.
-    """
-    available = values.to_dict()
-    fields = {
-        key: available[value]
-        for key, value in req.settings.items()
-        if value in available
-    }
-
-    note = {
-        "deckName": req.deck_name,
-        "modelName": req.model_name,
-        "fields": fields,
-        "tags": ["tinkerm0nk3y808"],
-    }
-
-    response = anki_gateway.post("addNote", {"note": note})
-    if not response:
-        raise ValueError("Failed to create card in Anki")
-
-    # Try to open the card in Anki (using AnkiConnect's 'guiBrowse' action)
-    note_id = response
-    if note_id:
-        try:
-            # This will open the browser in Anki focused on the created note
-            anki_gateway.post("guiEditNote", {"note": note_id})
-        except ServiceError as e:
-            logger.warning(f"Could not open card in Anki: {e}")
-
-    return response
 
 
 def _get_deck_names() -> dict[str, int]:

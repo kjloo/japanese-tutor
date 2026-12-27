@@ -6,12 +6,15 @@ import {
   fetchAnkiConfigFields,
   fetchAnkiConfigs,
   fetchAnkiDeckCards,
+  fetchAnkiDeckNotes,
   fetchAnkiDecks,
   fetchAnkiModelFields,
   fetchAnkiModels,
+  prepareAnkiValues,
   saveAnkiConfig,
+  updateAnkiDeckCard,
 } from "../index";
-import type { AnkiConfig } from "../../../types/AnkiTypes";
+import { AnkiConfig, AnkiSource } from "../../../types/AnkiTypes";
 
 const sampleConfig: AnkiConfig = {
   _id: "cfg-1",
@@ -26,6 +29,49 @@ const sampleConfig: AnkiConfig = {
 describe("api/anki", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("searches a deck and updates only the specified note", async () => {
+    const notes = [
+      { note_id: 123, model_name: "Basic", fields: { Front: "猫" } },
+    ];
+    const get = vi
+      .spyOn(httpClient, "get")
+      .mockResolvedValueOnce({ data: { notes } });
+    const put = vi
+      .spyOn(httpClient, "put")
+      .mockResolvedValueOnce({ data: { note: 123, fields: { Front: "犬" } } });
+    expect(await fetchAnkiDeckNotes(10, "猫")).toEqual(notes);
+    expect(get).toHaveBeenCalledWith("/api/anki/decks/10/notes", {
+      params: { query: "猫" },
+    });
+    expect(await updateAnkiDeckCard(10, 123, sampleConfig)).toEqual({
+      note: 123,
+      fields: { Front: "犬" },
+    });
+    expect(put).toHaveBeenCalledWith(
+      "/api/anki/decks/10/cards/123",
+      sampleConfig,
+      undefined,
+    );
+  });
+
+  it("prepares editable fields for a sentence and an exact word", async () => {
+    const data = {
+      sentence_furigana: "猫[ねこ]がいる",
+      translation: null,
+      words: [],
+      selected_word: "猫",
+      values: { kanji: "猫", definition: "cat" },
+    };
+    const post = vi.spyOn(httpClient, "post").mockResolvedValueOnce({ data });
+    const payload = {
+      sentence: "猫がいる",
+      word: "猫",
+      include_translation: false,
+    };
+    expect(await prepareAnkiValues(payload)).toEqual(data);
+    expect(post).toHaveBeenCalledWith("/api/anki/prepare", payload, undefined);
   });
 
   it("fetches decks, models, fields, configs, and cards via /api/anki/*", async () => {
@@ -86,6 +132,37 @@ describe("api/anki", () => {
       2,
       "/api/anki/decks/10/cards",
       sampleConfig,
+      undefined,
+    );
+  });
+
+  it("filters configs and fields by source and preserves export values", async () => {
+    const getSpy = vi
+      .spyOn(httpClient, "get")
+      .mockResolvedValueOnce({ data: {} })
+      .mockResolvedValueOnce({ data: {} });
+    const postSpy = vi
+      .spyOn(httpClient, "post")
+      .mockResolvedValueOnce({ data: { note: 123 } });
+    expect(await fetchAnkiConfigs(AnkiSource.TTS)).toEqual([]);
+    expect(await fetchAnkiConfigFields(AnkiSource.CHAT)).toEqual([]);
+    expect(getSpy).toHaveBeenNthCalledWith(1, "/api/anki/configs", {
+      params: { source: "tts" },
+    });
+    expect(getSpy).toHaveBeenNthCalledWith(2, "/api/anki/configs/fields", {
+      params: { source: "chat" },
+    });
+    const payload = {
+      deck_name: "Japanese",
+      model_name: "Custom",
+      settings: { Expression: "sentence", Clip: "audio" },
+      values: { sentence: "猫" },
+      audio_filename: "demo.mp3",
+    };
+    expect(await createAnkiDeckCard(10, payload)).toEqual({ note: 123 });
+    expect(postSpy).toHaveBeenCalledWith(
+      "/api/anki/decks/10/cards",
+      payload,
       undefined,
     );
   });

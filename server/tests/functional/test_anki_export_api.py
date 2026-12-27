@@ -1,0 +1,546 @@
+from unittest.mock import Mock
+
+import pytest
+from requests import Timeout
+
+from app.model.anki.anki_settings import AnkiSettings
+from app.model.anki.anki_values import AnkiValues
+from app.service.anki import anki_exporter, anki_settings_service
+from app.util.exceptions import ServiceError
+
+CAN_ADD = [{"canAdd": True, "error": None}]
+
+
+def card_payload(**kwargs):
+    return {
+        "deck_name": "Japanese",
+        "model_name": "Custom",
+        "settings": {
+            "Expression": "sentence",
+            "Reading": "sentence_furigana",
+            "Natural Sentence Audio": "sentence_audio",
+            "Natural Audio": "audio",
+            "Gloss": "translation",
+        },
+        **kwargs,
+    }
+
+
+def test_exports_explicit_values_and_generated_audio(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    (tmp_path / "demo.mp3").write_bytes(b"audio")
+    post = Mock(side_effect=[CAN_ADD, False, "stored.mp3", 123, None])
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    furigana = Mock(return_value="猫[ねこ]が寝[ね]る")
+    monkeypatch.setattr(anki_exporter, "add_furigana", furigana)
+
+    response = client.post(
+        "/api/anki/decks/1/cards",
+        json=card_payload(
+            values={"sentence": "猫が寝る", "translation": "", "unknown": "ignore"},
+            audio_filename="demo.mp3",
+        ),
+    )
+
+    assert response.json() == {"note": 123}
+    furigana.assert_called_once_with("猫が寝る")
+    assert [request.args[0] for request in post.call_args_list] == [
+        "canAddNotesWithErrorDetail",
+        "retrieveMediaFile",
+        "storeMediaFile",
+        "addNote",
+        "guiEditNote",
+    ]
+    action, upload = post.call_args_list[2].args
+    assert action == "storeMediaFile"
+    assert upload["data"] == "YXVkaW8="
+    assert upload["deleteExisting"] is False
+    preview = post.call_args_list[0].args[1]["notes"][0]
+    assert preview["fields"]["Natural Sentence Audio"] == (
+        f"[sound:{upload['filename']}]"
+    )
+    action, params = post.call_args_list[3].args
+    assert action == "addNote"
+    assert params["note"]["fields"] == {
+        "Expression": "猫が寝る",
+        "Reading": "猫[ねこ]が寝[ね]る",
+        "Natural Sentence Audio": "[sound:stored.mp3]",
+    }
+
+
+def test_each_export_stores_and_references_its_own_filename(
+    client, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    (tmp_path / "demo.mp3").write_bytes(b"audio")
+    uploads, notes = [], []
+
+    def anki(action, params):
+        if action == "canAddNotesWithErrorDetail":
+            return CAN_ADD
+        if action == "retrieveMediaFile":
+            return False
+        if action == "storeMediaFile":
+            uploads.append(params["filename"])
+            return params["filename"]
+        if action == "addNote":
+            notes.append(params["note"]["fields"]["Natural Sentence Audio"])
+            return 123 + len(notes)
+
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", anki)
+    for _ in range(2):
+        response = client.post(
+            "/api/anki/decks/1/cards", json=card_payload(audio_filename="demo.mp3")
+        )
+        assert response.status_code == 200
+    assert len(set(uploads)) == 2
+    assert all(name.startswith("demo_") and name.endswith(".mp3") for name in uploads)
+    assert notes == [f"[sound:{name}]" for name in uploads]
+
+
+def test_word_audio_never_uses_the_sentence_recording(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    (tmp_path / "demo.mp3").write_bytes(b"audio")
+    (tmp_path / "word.mp3").write_bytes(b"word")
+    post = Mock(side_effect=[123, None, CAN_ADD, False, "stored.mp3", 124, None])
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    payload = card_payload(
+        settings={"Front": "sentence", "Natural Audio": "audio"},
+        audio_filename="demo.mp3",
+    )
+    assert client.post("/api/anki/decks/1/cards", json=payload).json() == {"note": 123}
+    assert post.call_args_list[0].args[1]["note"]["fields"] == {"Front": "水を飲む。"}
+    response = client.post(
+        "/api/anki/decks/1/cards", json={**payload, "word_audio_filename": "word.mp3"}
+    )
+    assert response.json() == {"note": 124}
+    assert post.call_args_list[5].args[1]["note"]["fields"]["Natural Audio"] == (
+        "[sound:stored.mp3]"
+    )
+    assert post.call_args_list[4].args[1]["data"] == "d29yZA=="
+    assert (
+        client.post(
+            "/api/anki/decks/1/cards",
+            json={**payload, "word_audio_filename": "demo.mp3"},
+        ).status_code
+        == 400
+    )
+
+
+def test_create_uploads_two_distinct_recordings(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    (tmp_path / "sentence.mp3").write_bytes(b"sentence")
+    (tmp_path / "word.mp3").write_bytes(b"word")
+    post = Mock(
+        side_effect=[
+            CAN_ADD,
+            False,
+            "stored-sentence.mp3",
+            False,
+            "stored-word.mp3",
+            123,
+            None,
+        ]
+    )
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    result = client.post(
+        "/api/anki/decks/1/cards",
+        json=card_payload(
+            audio_filename="sentence.mp3", word_audio_filename="word.mp3"
+        ),
+    )
+    assert result.json() == {"note": 123}
+    uploads = [
+        call.args[1] for call in post.call_args_list if call.args[0] == "storeMediaFile"
+    ]
+    assert [upload["data"] for upload in uploads] == ["c2VudGVuY2U=", "d29yZA=="]
+    assert uploads[0]["filename"] != uploads[1]["filename"]
+    assert (
+        post.call_args_list[5].args[1]["note"]["fields"].items()
+        >= {
+            "Natural Sentence Audio": "[sound:stored-sentence.mp3]",
+            "Natural Audio": "[sound:stored-word.mp3]",
+        }.items()
+    )
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ({}, {}),
+        (
+            {"sentence": "猫", "sentence_furigana": "手入力", "translation": "Cat"},
+            {"Expression": "猫", "Reading": "手入力", "Gloss": "Cat"},
+        ),
+    ],
+)
+def test_explicit_values_do_not_use_sample_or_replace_reading(
+    client, monkeypatch, values, expected
+):
+    post = Mock(return_value=123)
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    furigana = Mock()
+    monkeypatch.setattr(anki_exporter, "add_furigana", furigana)
+    response = client.post("/api/anki/decks/1/cards", json=card_payload(values=values))
+    assert response.json() == {"note": 123}
+    assert post.call_args_list[0].args[1]["note"]["fields"] == expected
+    furigana.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("filename", "status"),
+    [("../demo.mp3", 400), ("sub\\demo.mp3", 400), ("missing.mp3", 404)],
+)
+def test_rejects_unsafe_or_missing_audio(
+    client, monkeypatch, tmp_path, filename, status
+):
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    post = Mock()
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    response = client.post(
+        "/api/anki/decks/1/cards", json=card_payload(audio_filename=filename)
+    )
+    assert response.status_code == status
+    post.assert_not_called()
+
+
+def test_media_failure_does_not_create_note(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    (tmp_path / "demo.mp3").write_bytes(b"audio")
+    post = Mock(side_effect=[CAN_ADD, False, None])
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    response = client.post(
+        "/api/anki/decks/1/cards", json=card_payload(audio_filename="demo.mp3")
+    )
+    assert response.status_code == 400
+    assert response.json() == {"error": "Failed to store audio in Anki"}
+    assert [request.args[0] for request in post.call_args_list] == [
+        "canAddNotesWithErrorDetail",
+        "retrieveMediaFile",
+        "storeMediaFile",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("detail", "status", "message"),
+    [
+        (
+            "Cannot create note because it is a DUPLICATE",
+            409,
+            "update it in the exporter",
+        ),
+        ("First field is empty", 400, "First field is empty"),
+    ],
+)
+def test_rejected_anki_preflight_never_uploads_media(
+    client, monkeypatch, tmp_path, detail, status, message
+):
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    (tmp_path / "demo.mp3").write_bytes(b"audio")
+    post = Mock(return_value=[{"canAdd": False, "error": detail}])
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+
+    response = client.post(
+        "/api/anki/decks/1/cards", json=card_payload(audio_filename="demo.mp3")
+    )
+
+    assert response.status_code == status
+    assert message in response.json()["error"]
+    assert [request.args[0] for request in post.call_args_list] == [
+        "canAddNotesWithErrorDetail"
+    ]
+
+
+def test_malformed_anki_preflight_never_uploads_media(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    (tmp_path / "demo.mp3").write_bytes(b"audio")
+    post = Mock(return_value=[])
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    response = client.post(
+        "/api/anki/decks/1/cards", json=card_payload(audio_filename="demo.mp3")
+    )
+    assert response.status_code == 502
+    assert [request.args[0] for request in post.call_args_list] == [
+        "canAddNotesWithErrorDetail"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("add_error", "same_name", "status", "deletes"),
+    [
+        ("duplicate", True, 409, True),
+        ("duplicate", False, 409, False),
+        ("unknown", True, 502, False),
+        ("timeout", True, 502, False),
+    ],
+)
+def test_anki_add_failure_only_cleans_up_confirmed_owned_media(
+    client, monkeypatch, tmp_path, add_error, same_name, status, deletes
+):
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    (tmp_path / "demo.mp3").write_bytes(b"audio")
+
+    def anki(url, *, json):
+        action = json["action"]
+        if action == "addNote" and add_error == "timeout":
+            raise Timeout("Response timed out")
+        if action == "addNote" and add_error == "unknown":
+            raise ServiceError("Anki outcome unknown")
+        result, error = {
+            "canAddNotesWithErrorDetail": (CAN_ADD, None),
+            "retrieveMediaFile": (False, None),
+            "storeMediaFile": (
+                json["params"].get("filename") if same_name else "other.mp3",
+                None,
+            ),
+            "addNote": (None, "cannot create note because it is a duplicate"),
+            "deleteMediaFile": (None, None),
+        }[action]
+        return Mock(
+            status_code=200, json=Mock(return_value={"result": result, "error": error})
+        )
+
+    post = Mock(side_effect=anki)
+    monkeypatch.setattr(anki_exporter.anki_gateway.requests, "post", post)
+
+    response = client.post(
+        "/api/anki/decks/1/cards", json=card_payload(audio_filename="demo.mp3")
+    )
+
+    assert response.status_code == status
+    actions = [request.kwargs["json"]["action"] for request in post.call_args_list]
+    assert actions == [
+        "canAddNotesWithErrorDetail",
+        "retrieveMediaFile",
+        "storeMediaFile",
+        "addNote",
+    ] + (["deleteMediaFile"] if deletes else [])
+    if deletes:
+        assert post.call_args_list[4].kwargs["json"]["params"] == {
+            "filename": post.call_args_list[2].kwargs["json"]["params"]["filename"]
+        }
+
+
+def test_anki_never_overwrites_or_deletes_a_preexisting_media_name(
+    client, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    (tmp_path / "demo.mp3").write_bytes(b"audio")
+    post = Mock(side_effect=[CAN_ADD, "ZXhpc3Rpbmc="])
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+
+    response = client.post(
+        "/api/anki/decks/1/cards", json=card_payload(audio_filename="demo.mp3")
+    )
+
+    assert response.status_code == 502
+    assert [request.args[0] for request in post.call_args_list] == [
+        "canAddNotesWithErrorDetail",
+        "retrieveMediaFile",
+    ]
+
+
+NOTE = {
+    "noteId": 123,
+    "modelName": "Custom",
+    "cards": [321],
+    "fields": {
+        "Expression": {"value": "猫がいる"},
+        "Natural Audio": {"value": "[sound:keep.mp3]"},
+        "Natural Sentence Audio": {"value": "[sound:previous.mp3]"},
+        "Gloss": {"value": "Previous gloss"},
+        "Reading": {"value": "Existing reading"},
+    },
+}
+
+
+def test_find_update_targets_in_the_exact_deck(client, monkeypatch):
+    full_value = "猫" * 160 + "<br>Full saved definition"
+    target = {**NOTE, "fields": {**NOTE["fields"], "Gloss": {"value": full_value}}}
+    sibling = {**NOTE, "noteId": 456, "cards": [654]}
+    post = Mock(
+        side_effect=[
+            {"Japanese": 1, "Japanese::Extra": 2},
+            [123, 456],
+            [target, sibling],
+            {"Japanese": [321], "Japanese::Extra": [654]},
+        ]
+    )
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+
+    response = client.get("/api/anki/decks/1/notes", params={"query": "猫"})
+
+    assert response.json() == {
+        "notes": [
+            {
+                "note_id": 123,
+                "model_name": "Custom",
+                "fields": {
+                    key: data["value"] for key, data in target["fields"].items()
+                },
+            }
+        ]
+    }
+    assert post.call_args_list[1].args == (
+        "findNotes",
+        {"query": '"deck:Japanese" "猫"'},
+    )
+
+
+@pytest.mark.parametrize(
+    ("notes", "decks", "status"),
+    [
+        ([], None, 404),
+        ([NOTE], {"Japanese::Extra": [321]}, 404),
+        ([{**NOTE, "modelName": "Other"}], {"Japanese": [321]}, 400),
+    ],
+)
+def test_update_validates_target_before_upload(
+    client, monkeypatch, tmp_path, notes, decks, status
+):
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    (tmp_path / "demo.mp3").write_bytes(b"audio")
+    post = Mock(side_effect=[{"Japanese": 1}, notes, decks])
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+
+    response = client.put(
+        "/api/anki/decks/1/cards/123",
+        json=card_payload(values={"sentence": "new"}, audio_filename="demo.mp3"),
+    )
+
+    assert response.status_code == status
+    assert all(
+        request.args[0] in {"deckNamesAndIds", "notesInfo", "getDecks"}
+        for request in post.call_args_list
+    )
+
+
+@pytest.mark.parametrize("replace_word", [False, True])
+def test_update_patches_selected_fields_and_keeps_unrelated_fields_and_media(
+    client, monkeypatch, tmp_path, replace_word
+):
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    (tmp_path / "demo.mp3").write_bytes(b"audio")
+    (tmp_path / "word.mp3").write_bytes(b"word")
+    post = Mock(
+        side_effect=[
+            {"Japanese": 1},
+            [NOTE],
+            {"Japanese": [321]},
+            False,
+            "new.mp3",
+            *([False, "word-stored.mp3"] if replace_word else []),
+            None,
+        ]
+    )
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+
+    response = client.put(
+        "/api/anki/decks/1/cards/123",
+        json=card_payload(
+            settings={
+                "Gloss": "translation",
+                "Natural Sentence Audio": "sentence_audio",
+                "Natural Audio": "audio",
+                "Expression": "sentence",
+                "Reading": "sentence_furigana",
+            },
+            values={"translation": "A cat", "audio": " ", "sentence": ""},
+            audio_filename="demo.mp3",
+            word_audio_filename="word.mp3" if replace_word else None,
+        ),
+    )
+
+    fields = {"Gloss": "A cat", "Natural Sentence Audio": "[sound:new.mp3]"}
+    if replace_word:
+        fields["Natural Audio"] = "[sound:word-stored.mp3]"
+    assert response.json() == {
+        "note": 123,
+        "fields": fields,
+    }
+    assert [request.args[0] for request in post.call_args_list] == [
+        "deckNamesAndIds",
+        "notesInfo",
+        "getDecks",
+        "retrieveMediaFile",
+        "storeMediaFile",
+        *(["retrieveMediaFile", "storeMediaFile"] if replace_word else []),
+        "updateNoteFields",
+    ]
+    assert post.call_args_list[-1].args[1] == {
+        "note": {
+            "id": 123,
+            "fields": fields,
+        }
+    }
+
+
+def test_update_requires_an_explicit_non_blank_field(client, monkeypatch):
+    post = Mock(side_effect=[{"Japanese": 1}, [NOTE], {"Japanese": [321]}])
+    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+
+    response = client.put("/api/anki/decks/1/cards/123", json=card_payload())
+
+    assert response.status_code == 400
+    assert "at least one" in response.json()["error"]
+    assert post.call_count == 3
+
+
+def test_source_api_validates_filters_and_lists_fields(client, monkeypatch):
+    config = AnkiSettings(name="Speech", source="tts")
+    configs = Mock(return_value=[config])
+    monkeypatch.setattr(
+        anki_settings_service.anki_repository, "get_all_configs", configs
+    )
+    assert (
+        client.get("/api/anki/configs?source=tts").json()["configs"][0]["source"]
+        == "tts"
+    )
+    configs.assert_called_once_with("tts")
+    assert client.get("/api/anki/configs?source=invalid").status_code == 400
+    assert client.get("/api/anki/configs/fields?source=invalid").status_code == 400
+    assert client.get("/api/anki/configs/fields").json() == {
+        "fields": AnkiValues.attributes()
+    }
+    assert (
+        "sentence_furigana"
+        in client.get("/api/anki/configs/fields?source=tts").json()["fields"]
+    )
+
+
+def test_saving_config_defaults_to_mining(client, monkeypatch):
+    save = Mock()
+    monkeypatch.setattr(anki_settings_service.anki_repository, "upsert_config", save)
+    payload = {
+        "name": "Example",
+        "deck_id": 1,
+        "deck_name": "Japanese",
+        "model_id": 2,
+        "model_name": "Custom",
+        "settings": {"Expression": "sentence"},
+    }
+    for source in ("mining", "tts", "chat"):
+        body = payload if source == "mining" else {**payload, "source": source}
+        response = client.post("/api/anki/configs", json=body)
+        assert response.status_code == 200
+        assert response.json()["config"]["is_default"] is False
+        assert save.call_args.args[0].source == source
+    assert (
+        client.post(
+            "/api/anki/configs", json={**payload, "source": "invalid"}
+        ).status_code
+        == 400
+    )
+    assert save.call_count == 3
+    response = client.post(
+        "/api/anki/configs", json={**payload, "is_default": True, "note_id": 123}
+    )
+    assert response.status_code == 200
+    assert response.json()["config"]["is_default"] is True
+    assert "note_id" not in response.json()["config"]
+    assert (
+        client.post(
+            "/api/anki/configs", json={**payload, "is_default": "false"}
+        ).status_code
+        == 400
+    )
