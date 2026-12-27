@@ -54,6 +54,7 @@
 }
 
 .chatMessages {
+  box-sizing: border-box;
   width: 100%;
   height: 28rem;
   overflow-y: auto;
@@ -151,4 +152,32 @@
 
 .sendButton:active:not(:disabled) {
   transform: scale(0.98);
+}
+
+.replyAudio {
+  padding-bottom: 0.75rem;
+}
+
+.voiceStatus {
+  margin: 0;
+  padding: 0.5rem 2.5rem;
+}
+
+@media (max-width: 600px) {
+  .chatInputArea {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 1rem 0.5rem;
+  }
+
+  .chatInput {
+    order: -1;
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .sendButton {
+    margin-left: auto;
+    padding: 0 1.25rem;
+  }
 }
