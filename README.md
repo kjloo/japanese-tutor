@@ -191,7 +191,7 @@ app uses `none`. No configuration file needs to be copied.
 
 | Mode | Local command | Setup |
 | --- | --- | --- |
-| Word frequency only | `make dev LLM_PROVIDER=none` | No model server or API key. Mining stays available; the Chat and TTS UI and API are disabled. |
+| Word frequency only | `make dev LLM_PROVIDER=none` | No model server or API key. Mining stays available; the Chat and TTS UI and API and speech recognition are disabled. |
 | MLX | `make dev LLM_PROVIDER=mlx` | Follow the [Apple Silicon MLX setup](#apple-silicon-mlx-setup). Override `LLM_SERVER_URL` if the sidecar isn't at `http://localhost:8080/v1`. |
 | Ollama | `make dev LLM_PROVIDER=ollama` | Start Ollama and run `ollama pull qwen3:8b`. Set `OLLAMA_MODEL` for a different pulled tag, or `OLLAMA_SERVER_URL` for a different server (default `http://localhost:11434/v1`). |
 | OpenRouter | `make dev LLM_PROVIDER=openrouter` | Put `OPENROUTER_API_KEY` in `.env` and choose a model with `OPENROUTER_MODEL`. Set `OPENROUTER_BASE_URL` only to override `https://openrouter.ai/api/v1`. |
@@ -267,6 +267,34 @@ OPENROUTER_MODEL=<provider/model>
 Select `openrouter` as above. No MLX chat sidecar is needed. Chat requests
 are sent to OpenRouter and may incur charges. Choose an available model
 rather than relying on the repository's default model ID.
+
+### Speech recognition
+
+Speech recognition is off by default. Like Chat and TTS, it is disabled in
+word-frequency-only mode, so it needs an `LLM_PROVIDER` other than `none`.
+It does not call that provider, so its server and model need not be running.
+It runs [faster-whisper](https://github.com/SYSTRAN/faster-whisper) on the
+API host, so recordings are not sent to a third party.
+
+```bash
+make dev LLM_PROVIDER=ollama STT_PROVIDER=faster-whisper
+```
+
+Or set `STT_PROVIDER=faster-whisper` in `.env`; Compose reads it too. The
+app has no recording screen yet. Send Japanese audio to the API:
+
+```bash
+curl -F 'audio=@sample.wav;type=audio/wav' http://localhost:8000/api/speech/transcribe
+```
+
+The first transcription downloads the model from Hugging Face.
+
+| Setting | Default | Set it when |
+| --- | --- | --- |
+| `STT_PROVIDER` | `none` (YAML `stt.provider`) | `faster-whisper` enables recognition when `LLM_PROVIDER` is not `none`. |
+| `STT_MODEL` | `small` | You want a different size (`medium` is more accurate and slower) or a local model directory. |
+| `STT_DEVICE` | `auto` | You need to force `cpu` or `cuda`. |
+| `STT_COMPUTE_TYPE` | `int8` | Your hardware prefers another type, such as `float16` on a GPU. |
 
 ### Text-to-speech (TTS)
 

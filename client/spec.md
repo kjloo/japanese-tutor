@@ -55,6 +55,14 @@ to FastAPI.
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
 | `WaveformEditor` | Shows the reference audio waveform from the original WAV. Trim handles can be dragged or moved with arrow keys (0.05 s, Shift 0.5 s); dragging across the waveform selects a middle section to play or remove, and removed sections can be restored. **Set exact times** has numeric trim and selection inputs. **Clip volume** ranges from -12 to +12 dB and warns when the edit would clip. One player switches between **Original** and **Edited**; Edited playback renders the recipe on the server when Play is clicked. **Undo** (Ctrl/Cmd+Z) and **Revert to saved** change only the audio edits. | `GET /api/speech/profiles/{profile_id}/moods/{mood_id}/audio`, `POST /api/speech/profiles/preview`, `POST /api/speech/profiles/{profile_id}/moods/{mood_id}/preview` |
 
+`AudioRecorder` is a reusable control that no page mounts yet. It records
+with `MediaRecorder` in the first supported of WebM/Opus, WebM, MP4, or
+Ogg/Opus, stops after 60 seconds, releases the microphone when recording
+ends or it unmounts, and reports denied or missing microphones, unsupported
+browsers, and empty recordings. `transcribeSpeech` in `src/api/speech`
+uploads a recording to `POST /api/speech/transcribe`; the server reports
+whether that route is available as the `stt` capability.
+
 In both TTS modes, **Copy with furigana** beside **Text to speak** uses
 `POST /api/speech/furigana` to copy Japanese text with bracketed hiragana
 readings. Input whitespace is removed, and one ASCII space is inserted

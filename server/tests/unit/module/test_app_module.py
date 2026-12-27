@@ -36,6 +36,7 @@ def test_built_client_serves_known_browser_routes(tmp_path, monkeypatch):
         assert client.get("/api/system/capabilities").json() == {
             "chat": True,
             "tts": True,
+            "stt": True,
         }
         assert client.get("/api/capabilities").status_code == 404
         for path in ("/", "/mine", "/chat", "/tts"):
@@ -58,6 +59,7 @@ def test_none_mode_only_serves_mining(tmp_path, monkeypatch):
         assert client.get("/api/system/capabilities").json() == {
             "chat": False,
             "tts": False,
+            "stt": False,
         }
         assert client.get("/mine").text == index.read_text()
         assert "/api/frequency" in client.get("/openapi.json").text
@@ -74,6 +76,7 @@ def test_none_mode_only_serves_mining(tmp_path, monkeypatch):
         assert client.post("/api/llm/generate", json={}).status_code == 404
         assert client.post("/api/llm/describe", json={}).status_code == 404
         assert client.post("/api/speech/generate", json={}).status_code == 404
+        assert client.post("/api/speech/transcribe").status_code == 404
 
 
 def test_speech_output_does_not_serve_mining_data(tmp_path, monkeypatch):
@@ -92,3 +95,24 @@ def test_speech_output_does_not_serve_mining_data(tmp_path, monkeypatch):
             "..%2Fmine%2Fshow%2Fshow_0.mp3",
         ):
             assert client.get(f"/api/speech/output/{path}").status_code == 404, path
+
+
+@pytest.mark.parametrize(
+    ("llm_provider", "enabled"), [("none", False), ("ollama", True)]
+)
+def test_speech_recognition_follows_the_llm_mode(
+    tmp_path, monkeypatch, llm_provider, enabled
+):
+    monkeypatch.setattr(app_module, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setenv("LLM_PROVIDER", llm_provider)
+    monkeypatch.setattr(app_module.config, "LLM_CONFIG", LLMConfig({}))
+    app = FastAPI()
+    app_module.register_all_blueprints(app)
+
+    with TestClient(app) as client:
+        assert app_module.config.STT_CONFIG.enabled
+        assert client.get("/api/system/capabilities").json()["stt"] is enabled
+        # 422 means the route exists and is only missing its audio.
+        assert client.post("/api/speech/transcribe").status_code == (
+            422 if enabled else 404
+        )

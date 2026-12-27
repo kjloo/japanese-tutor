@@ -156,9 +156,10 @@ Word Check is not run.
   `end_time`, and `audio`.
 
 ### GET /api/system/capabilities
-Returns `{"chat": bool, "tts": bool}` for the configured mode without probing
-model servers. In the default `none` mode, both are false and the LLM and
-speech routes (including generated audio) below are not registered.
+Returns `{"chat": bool, "tts": bool, "stt": bool}` for the configured mode without probing
+model servers. In the default `none` mode, all are false and the LLM and
+speech routes (including generated audio and transcription) below are not
+registered.
 
 ### POST /api/llm/generate
 Generates text from the configured LLM provider (MLX sidecar, Ollama, or OpenRouter).
@@ -196,6 +197,33 @@ No audio is generated.
 
 - **Body**: `{"text": string, "language"?: string}` (both must be non-blank if supplied; `text` is required)
 - **Response**: `{"description": string}`, `400` on invalid input, `500` on provider failure, empty output, or a rejected retry
+
+### POST /api/speech/transcribe
+Transcribes recorded Japanese speech. Available only when `STT_PROVIDER` is
+`faster-whisper` and `LLM_PROVIDER` is not `none`; otherwise it returns 404
+and the `stt` capability is false. It does not call the LLM provider.
+
+Request: `multipart/form-data` with one file field, `audio`. The part's
+content type must be `audio/webm`, `audio/ogg`, `audio/mp4`, `audio/mpeg`,
+`audio/wav`, or `audio/x-wav` (codec parameters are ignored). Limits are
+10 MiB and 120 seconds. The server decodes the container and resamples to
+16 kHz mono; the language is fixed to Japanese. Nothing is stored.
+
+Response: `{"text": str, "language": "ja", "duration": seconds,
+"latency_ms": int, "provider": str, "model": str}`.
+
+Errors are `{"error": message, "code": code}`:
+
+| Status | `code` | Cause |
+| --- | --- | --- |
+| 400 | `invalid_audio` | Empty or undecodable audio |
+| 413 | `audio_too_large`, `audio_too_long` | Over a limit |
+| 415 | `unsupported_media_type` | Content type not listed above |
+| 422 | `no_speech` | Silence or no recognizable speech |
+| 503 | `provider_unavailable` | The model could not be loaded |
+| 500 | `transcription_failed` | Inference failed |
+
+A request without the `audio` field gets FastAPI's standard 422 response.
 
 ### POST /api/speech/furigana
 

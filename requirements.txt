@@ -2,6 +2,9 @@ unidic==1.1.0
 black==26.12.0
 ffmpeg-python==0.2.0
 fugashi[unidic]==1.5.2
+faster-whisper==1.2.1
+# faster-whisper 1.2.1 cannot decode audio with PyAV 19.
+av==18.1.1
 cutlet==0.5.2
 fastapi==0.168.5
 opentelemetry-api===1.46.2
