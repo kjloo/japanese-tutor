@@ -5,8 +5,10 @@ from requests import Timeout
 
 from app.model.anki.anki_settings import AnkiSettings
 from app.model.anki.anki_values import AnkiValues
+from app.module import gateway_module
 from app.service.anki import anki_exporter, anki_settings_service
 from app.util.exceptions import ServiceError
+from tests.fakes.fake_anki_gateway import FakeAnkiGateway
 
 CAN_ADD = [{"canAdd": True, "error": None}]
 
@@ -30,7 +32,7 @@ def test_exports_explicit_values_and_generated_audio(client, monkeypatch, tmp_pa
     monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(side_effect=[CAN_ADD, False, "stored.mp3", 123, None])
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
     furigana = Mock(return_value="猫[ねこ]が寝[ね]る")
     monkeypatch.setattr(anki_exporter, "add_furigana", furigana)
 
@@ -87,7 +89,7 @@ def test_each_export_stores_and_references_its_own_filename(
             notes.append(params["note"]["fields"]["Natural Sentence Audio"])
             return 123 + len(notes)
 
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", anki)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", anki)
     for _ in range(2):
         response = client.post(
             "/api/anki/decks/1/cards", json=card_payload(audio_filename="demo.mp3")
@@ -103,7 +105,7 @@ def test_word_audio_never_uses_the_sentence_recording(client, monkeypatch, tmp_p
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     (tmp_path / "word.mp3").write_bytes(b"word")
     post = Mock(side_effect=[123, None, CAN_ADD, False, "stored.mp3", 124, None])
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
     payload = card_payload(
         settings={"Front": "sentence", "Natural Audio": "audio"},
         audio_filename="demo.mp3",
@@ -142,7 +144,7 @@ def test_create_uploads_two_distinct_recordings(client, monkeypatch, tmp_path):
             None,
         ]
     )
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
     result = client.post(
         "/api/anki/decks/1/cards",
         json=card_payload(
@@ -178,7 +180,7 @@ def test_explicit_values_do_not_use_sample_or_replace_reading(
     client, monkeypatch, values, expected
 ):
     post = Mock(return_value=123)
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
     furigana = Mock()
     monkeypatch.setattr(anki_exporter, "add_furigana", furigana)
     response = client.post("/api/anki/decks/1/cards", json=card_payload(values=values))
@@ -196,7 +198,7 @@ def test_rejects_unsafe_or_missing_audio(
 ):
     monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     post = Mock()
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
     response = client.post(
         "/api/anki/decks/1/cards", json=card_payload(audio_filename=filename)
     )
@@ -208,7 +210,7 @@ def test_media_failure_does_not_create_note(client, monkeypatch, tmp_path):
     monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(side_effect=[CAN_ADD, False, None])
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
     response = client.post(
         "/api/anki/decks/1/cards", json=card_payload(audio_filename="demo.mp3")
     )
@@ -238,7 +240,7 @@ def test_rejected_anki_preflight_never_uploads_media(
     monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(return_value=[{"canAdd": False, "error": detail}])
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
 
     response = client.post(
         "/api/anki/decks/1/cards", json=card_payload(audio_filename="demo.mp3")
@@ -255,7 +257,7 @@ def test_malformed_anki_preflight_never_uploads_media(client, monkeypatch, tmp_p
     monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(return_value=[])
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
     response = client.post(
         "/api/anki/decks/1/cards", json=card_payload(audio_filename="demo.mp3")
     )
@@ -301,7 +303,7 @@ def test_anki_add_failure_only_cleans_up_confirmed_owned_media(
         )
 
     post = Mock(side_effect=anki)
-    monkeypatch.setattr(anki_exporter.anki_gateway.requests, "post", post)
+    monkeypatch.setattr("requests.post", post)
 
     response = client.post(
         "/api/anki/decks/1/cards", json=card_payload(audio_filename="demo.mp3")
@@ -327,7 +329,7 @@ def test_anki_never_overwrites_or_deletes_a_preexisting_media_name(
     monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(side_effect=[CAN_ADD, "ZXhpc3Rpbmc="])
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
 
     response = client.post(
         "/api/anki/decks/1/cards", json=card_payload(audio_filename="demo.mp3")
@@ -354,6 +356,42 @@ NOTE = {
 }
 
 
+def test_fake_gateway_round_trip_through_export_api(client, monkeypatch, tmp_path):
+    gateway = FakeAnkiGateway(decks={"Japanese": 1, "Japanese::Extra": 2})
+    monkeypatch.setattr(gateway_module, "anki_gateway", gateway)
+    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
+    (tmp_path / "clip.mp3").write_bytes(b"clip")
+    values = {
+        "sentence": "猫がいる",
+        "sentence_furigana": "猫[ねこ]がいる",
+        "translation": "A cat",
+    }
+    assert client.post(
+        "/api/anki/decks/1/cards",
+        json=card_payload(values=values, audio_filename="clip.mp3"),
+    ).json() == {"note": 123}
+    assert client.post(
+        "/api/anki/decks/2/cards",
+        json=card_payload(
+            deck_name="Japanese::Extra", values={**values, "sentence": "猫が寝る"}
+        ),
+    ).json() == {"note": 124}
+    [filename] = gateway.media
+    assert gateway.media[filename] == b"clip"
+    lookup = client.get("/api/anki/decks/1/notes", params={"query": "猫"})
+    assert [note["note_id"] for note in lookup.json()["notes"]] == [123]
+    assert (
+        lookup.json()["notes"][0]["fields"]["Natural Sentence Audio"]
+        == f"[sound:{filename}]"
+    )
+    update = client.put(
+        "/api/anki/decks/1/cards/123",
+        json=card_payload(values={"translation": "There is a cat"}),
+    )
+    assert update.json() == {"note": 123, "fields": {"Gloss": "There is a cat"}}
+    assert gateway.notes[123].fields["Gloss"] == "There is a cat"
+
+
 def test_find_update_targets_in_the_exact_deck(client, monkeypatch):
     full_value = "猫" * 160 + "<br>Full saved definition"
     target = {**NOTE, "fields": {**NOTE["fields"], "Gloss": {"value": full_value}}}
@@ -366,7 +404,7 @@ def test_find_update_targets_in_the_exact_deck(client, monkeypatch):
             {"Japanese": [321], "Japanese::Extra": [654]},
         ]
     )
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
 
     response = client.get("/api/anki/decks/1/notes", params={"query": "猫"})
 
@@ -401,7 +439,7 @@ def test_update_validates_target_before_upload(
     monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(side_effect=[{"Japanese": 1}, notes, decks])
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
 
     response = client.put(
         "/api/anki/decks/1/cards/123",
@@ -433,7 +471,7 @@ def test_update_patches_selected_fields_and_keeps_unrelated_fields_and_media(
             None,
         ]
     )
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
 
     response = client.put(
         "/api/anki/decks/1/cards/123",
@@ -477,7 +515,7 @@ def test_update_patches_selected_fields_and_keeps_unrelated_fields_and_media(
 
 def test_update_requires_an_explicit_non_blank_field(client, monkeypatch):
     post = Mock(side_effect=[{"Japanese": 1}, [NOTE], {"Japanese": [321]}])
-    monkeypatch.setattr(anki_exporter.anki_gateway, "post", post)
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
 
     response = client.put("/api/anki/decks/1/cards/123", json=card_payload())
 

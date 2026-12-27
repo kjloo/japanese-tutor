@@ -39,6 +39,23 @@ Use `ANKI_SERVER_URL` for AnkiConnect and `MONGO_HOST`, `MONGO_PORT`,
 MongoEngine stores known words in `word_list` and card configs in
 `anki_settings`; voice profiles are file-backed.
 
+### Gateway and service pattern
+
+Define a gateway around the operations the service needs, rather than a
+vendor's transport API. The adapter translates requests, responses and
+errors; the service owns application policy. Wire the default adapter at
+the module boundary and accept the gateway in service constructors so tests
+can substitute an in-memory fake without patching the transport.
+
+For Anki, `AnkiGateway` is the contract, `AnkiConnectGateway` implements it,
+and `gateway_module` selects the adapter. `AnkiService` looks up collection
+data and `AnkiExporter` owns field mapping, audio and safe duplicate cleanup.
+The gateway exchanges provider-neutral `AnkiNoteDraft`, `AnkiNote`,
+`AnkiModel`, and `AnkiNotePreflight` records; only the adapter translates
+AnkiConnect payloads.
+The gateway signals whether a duplicate rejection was confirmed; the
+exporter only attempts cleanup of media known to belong to that export.
+
 ## Endpoints
 
 ### GET /health

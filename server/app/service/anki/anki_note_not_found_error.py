@@ -1,0 +1,2 @@
+class AnkiNoteNotFoundError(Exception):
+    pass
