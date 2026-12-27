@@ -47,7 +47,7 @@ for `make dev` with Compose):
 
 | Mode | Command | Prerequisite |
 | --- | --- | --- |
-| Word frequency only | `make dev LLM_PROVIDER=none` | None. Chat and TTS UI and APIs are disabled; mining stays available. |
+| Word frequency only | `make dev LLM_PROVIDER=none` | None. Chat and TTS UI and APIs and speech recognition are disabled; mining stays available. |
 | MLX | `make dev LLM_PROVIDER=mlx` | Start `make sidecar/run` on Apple Silicon. |
 | Ollama | `make dev LLM_PROVIDER=ollama` | Start Ollama and run `ollama pull qwen3:8b` (or set `OLLAMA_MODEL` to a model you have). |
 | OpenRouter | `make dev LLM_PROVIDER=openrouter` | Put `OPENROUTER_API_KEY` in `.env`. |

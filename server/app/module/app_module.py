@@ -172,6 +172,7 @@ def register_all_blueprints(app: FastAPI):
     from app.controller.word_controller import word_routes
 
     model_features_enabled = config.LLM_CONFIG.model_features_enabled
+    stt_enabled = model_features_enabled and config.STT_CONFIG.enabled
 
     routers = [
         admin_routes,
@@ -189,6 +190,11 @@ def register_all_blueprints(app: FastAPI):
         from app.controller.speech_controller import speech_routes
 
         routers.extend([llm_routes, speech_routes])
+
+    if stt_enabled:
+        from app.controller.transcription_controller import transcription_routes
+
+        routers.append(transcription_routes)
 
     # Register all routers
     for router in routers:

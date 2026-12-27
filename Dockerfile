@@ -20,6 +20,8 @@ COPY --from=server-deps /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 WORKDIR /server
 ENV APP_DATA_ROOT=/server
+# World-writable so the speech model can be cached by any APP_USER.
+RUN install -d -m 1777 /models
 COPY server/app ./app
 COPY --from=client-builder /app/dist /app/static
 EXPOSE 8000

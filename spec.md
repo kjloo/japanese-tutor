@@ -10,9 +10,15 @@ design from prompt descriptions, with MP3 output. Generate Voice can
 suggest a one-time voice description from the text to speak using the
 configured LLM.
 
-Startup defaults to `none`: word-frequency and mining features, with chat
-and TTS disabled. To enable model features, select `mlx`, `ollama`, or
-`openrouter` with `LLM_PROVIDER` (or YAML `llm.provider`). Any of these
+`POST /api/speech/transcribe` transcribes recorded Japanese speech with a
+local faster-whisper model. It is enabled by
+`STT_PROVIDER=faster-whisper` (default `none`) when `LLM_PROVIDER` is not
+`none`. Inference does not call the LLM provider, so it works while that
+provider's server or model is unavailable.
+
+Startup defaults to `none`: word-frequency and mining features, with chat,
+TTS and speech recognition disabled. To enable model features, select
+`mlx`, `ollama`, or `openrouter` with `LLM_PROVIDER` (or YAML `llm.provider`). Any of these
 enables both Chat and TTS. Speech synthesis still needs the MLX audio sidecar;
 voice profile editing and furigana do not. Startup rejects
 unknown providers and validates the selected provider's settings. The three
@@ -45,7 +51,8 @@ settings in YAML are rejected at startup with their replacement nested paths.
   Compose publishes the app on `127.0.0.1:8000` by default and MongoDB
   8.0.8 on `127.0.0.1:27017` by default. MongoDB uses a named volume;
   the app bind-mounts `server/input/`, `server/output/`, `dictionaries/`,
-  `.ignorelist.json`, and `data/voices/`.
+  `.ignorelist.json`, and `data/voices/`. Downloaded speech models are
+  cached in a named volume.
   Neither mode starts or waits for the optional sidecars.
   The browser uses the app origin for API and Socket.IO connections.
   Every `make <component>/run`, test, and lint target runs the matching
@@ -93,6 +100,7 @@ Paths are relative to `server/app/` and `client/src/`.
 | Known words (ignore list) | `controller/word_controller.py`, `service/word_service.py`, `repository/word/` | Word Check only | MongoDB; AnkiConnect for sync |
 | Anki | `controller/anki_controller.py`, `service/anki/`, `gateway/anki/`, `repository/anki/` | `components/AnkiCard/` | AnkiConnect; MongoDB for card configs |
 | LLM chat and voice descriptions | `controller/llm_controller.py`, `service/llm/`, `gateway/llm/` | `components/Chat/`, `components/TTS/` | The selected LLM provider |
+| Speech recognition | `controller/transcription_controller.py`, `service/speech/stt_service.py`, `gateway/speech/stt_*`, `gateway/speech/faster_whisper_provider.py` | `components/AudioRecorder/`, `api/speech/` | faster-whisper model (downloaded on first use) |
 | Speech and voice profiles | `controller/{speech,voice_profile}_controller.py`, `service/speech/`, `gateway/speech/` | `components/TTS/` | `mlx_audio.server`; files under `data/voices/` |
 
 One directory under `server/input/` represents one source. A `.txt` file takes
