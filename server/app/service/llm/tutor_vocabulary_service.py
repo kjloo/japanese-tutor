@@ -1,0 +1,117 @@
+from dataclasses import dataclass
+from functools import lru_cache
+from unicodedata import normalize
+
+from app.model.llm.tutor_chat import JLPTLevel
+from app.module.dictionary_module import dictionary, wakati
+
+LESS_COMMON_WORD_BUDGET = 2
+# Bundled JMdict export priority bands, not official JLPT vocabulary labels.
+_MIN_PRIORITY = {
+    JLPTLevel.N5: 700,
+    JLPTLevel.N4: 600,
+    JLPTLevel.N3: 500,
+    JLPTLevel.N2: 200,
+    JLPTLevel.N1: 100,
+}
+_CONTENT_POS = {"名詞", "動詞", "形容詞", "形状詞", "副詞"}
+_FUNCTION_WORDS = {
+    "ある",
+    "いる",
+    "する",
+    "なる",
+    "できる",
+    "おる",
+    "こと",
+    "もの",
+    "ところ",
+    "ため",
+    "そう",
+    "よう",
+    "これ",
+    "それ",
+    "あれ",
+    "どれ",
+    "ここ",
+    "そこ",
+    "あそこ",
+    "どこ",
+    "いつ",
+    "何",
+}
+
+
+@dataclass(frozen=True)
+class NPlusOneAnalysis:
+    content_words: list[str]
+    known_used: list[str]
+    level_familiar_used: list[str]
+    unknown_words: list[str]
+    max_new_words: int
+
+    @property
+    def is_n_plus_one(self) -> bool:
+        return len(self.unknown_words) <= self.max_new_words
+
+
+def _content_lemmas(text: str) -> dict[str, str]:
+    lemmas: dict[str, str] = {}
+    for node in wakati(normalize("NFKC", text)):
+        feature = node.feature
+        base = feature.orthBase or node.surface
+        lemma = feature.lemma or base
+        if (
+            feature.pos1 not in _CONTENT_POS
+            or feature.pos2 == "数詞"
+            or base.isnumeric()
+            or base in _FUNCTION_WORDS
+            or lemma in _FUNCTION_WORDS
+        ):
+            continue
+        lemmas.setdefault(lemma.casefold(), base)
+    return lemmas
+
+
+@lru_cache(maxsize=8192)
+def _priority(word: str) -> int:
+    return max((entry[4] for entry in dictionary.dictionary.get(word, ())), default=0)
+
+
+def _is_level_familiar(key: str, base: str, jlpt_level: JLPTLevel) -> bool:
+    # UniDic may normalize a spelling (or a potential verb) to a shared lemma.
+    # Ignore UniDic's sense suffix when looking up the normalized headword.
+    return (
+        max(_priority(base), _priority(key.split("-", 1)[0]))
+        >= _MIN_PRIORITY[jlpt_level]
+    )
+
+
+def analyze_n_plus_one(
+    reply: str,
+    known_words: set[str] | list[str],
+    learner_messages: list[str],
+    target_item: str | None = None,
+    jlpt_level: JLPTLevel = JLPTLevel.N5,
+) -> NPlusOneAnalysis:
+    content = _content_lemmas(reply)
+    known = {lemma for word in known_words for lemma in _content_lemmas(word)}
+    allowed = known | {
+        lemma for message in learner_messages for lemma in _content_lemmas(message)
+    }
+    if target_item:
+        allowed.update(_content_lemmas(target_item))
+    level_familiar = {
+        lemma
+        for lemma, base in content.items()
+        if lemma not in allowed and _is_level_familiar(lemma, base, jlpt_level)
+    }
+    allowed.update(level_familiar)
+    return NPlusOneAnalysis(
+        content_words=list(content.values()),
+        known_used=[base for lemma, base in content.items() if lemma in known],
+        level_familiar_used=[
+            base for lemma, base in content.items() if lemma in level_familiar
+        ],
+        unknown_words=[base for lemma, base in content.items() if lemma not in allowed],
+        max_new_words=LESS_COMMON_WORD_BUDGET,
+    )

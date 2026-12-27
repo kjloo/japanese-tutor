@@ -2,6 +2,59 @@ import { createDomainClient } from "../client";
 
 const llmClient = createDomainClient("llm");
 
+export enum JLPTLevel {
+  N5 = "N5",
+  N4 = "N4",
+  N3 = "N3",
+  N2 = "N2",
+  N1 = "N1",
+}
+
+export enum TutorRegister {
+  CASUAL = "casual",
+  PROFESSIONAL = "professional",
+}
+
+export enum TutorMode {
+  EVERYDAY = "everyday",
+  VOCABULARY = "vocabulary",
+  GRAMMAR = "grammar",
+}
+
+export enum ChatRole {
+  USER = "user",
+  ASSISTANT = "assistant",
+}
+
+export interface TutorMessage {
+  role: ChatRole;
+  content: string;
+}
+
+export interface TutorChatPayload {
+  messages: TutorMessage[];
+  jlpt_level?: JLPTLevel;
+  register?: TutorRegister;
+  mode?: TutorMode;
+  target_item?: string | null;
+  known_words?: string[];
+  max_tokens?: number;
+}
+
+export interface TutorChatResponse {
+  response: string;
+}
+
+export async function sendTutorChat(
+  payload: TutorChatPayload,
+): Promise<string> {
+  const data = await llmClient.post<TutorChatResponse, TutorChatPayload>(
+    "chat",
+    payload,
+  );
+  return data.response;
+}
+
 export interface GenerateLlmPayload {
   prompt: string;
   system_prompt?: string;

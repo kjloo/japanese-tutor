@@ -20,6 +20,12 @@ def generate(prompt: str, system_prompt: str, max_tokens: int) -> str | None:
     return response
 
 
+def chat(messages: list[dict[str, str]], max_tokens: int) -> str | None:
+    if llm_provider is None:
+        return None
+    return llm_provider.chat(messages, max_tokens)
+
+
 def is_available() -> bool:
     """
     Check if the LLM provider is available and responding.

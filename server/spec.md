@@ -171,6 +171,54 @@ the response budget on hidden reasoning.
 - **Defaults**: a Japanese-focused system prompt and 2048 max tokens when omitted.
 - **Response**: `{"response": string}`, `400` on validation failure, `500` on provider failure
 
+### POST /api/llm/chat
+Continues a Japanese tutor conversation through the configured LLM provider.
+The caller sends the thread on every turn; the server does not save sessions.
+
+- **Body**: `messages` is a nonempty list of `{role, content}` objects.
+  Roles are `user` and `assistant`, content must be a nonblank string, and
+  the last message must be from `user`.
+- **Tutor settings**: `jlpt_level` (`N5`–`N1`, default `N5`) guides grammar,
+  vocabulary, and kanji. `register` is `casual` (default) or `professional`.
+  `mode` is `everyday` (default), `vocabulary`, or `grammar`. The latter
+  two accept an optional `target_item` string, or let the model select one
+  and reuse it in context. The prompt asks for an in-character opening
+  in a concrete situation, without describing the exercise or giving
+  target-specific examples, and asks the tutor to answer direct questions from its own
+  perspective before adding a follow-up. It distinguishes the learner
+  waiting from the tutor going to meet them. The prompt asks the tutor to
+  keep the established place and situation unless the learner asks to change them.
+  The tutor aims to use an explicit target in the opening reply and
+  after a tutor reply that did not use it.
+  Blank or null targets are treated as omitted.
+- **Known words**: Optional `known_words` is a list of strings. When omitted,
+  the tutor uses the app's known-word list; an explicit empty list overrides
+  that default. At most 200 sorted words are included in the prompt to
+  guide N+1 practice; the prompt assumes common vocabulary and grammar at
+  or below the selected level are familiar even when the list is sparse.
+  The scorer uses unique UniDic content-word lemmas. It excludes the full
+  saved list, words the learner used, the selected target, and vocabulary
+  whose bundled JMdict export priority is within the selected level's
+  commonality band. Minimum priority scores are N5: 700, N4: 600, N3: 500,
+  N2: 200, and N1: 100. These progressively broader bands approximate
+  commonality; neither JMdict priority nor UniDic gives official JLPT
+  labels, and the scorer does not assess grammar or individual senses.
+  Up to two other less-common lemmas are allowed. Additional ones prompt
+  soft coaching, not a hard rejection, including when the saved list is empty.
+- **Generation**: Optional `max_tokens` is a positive integer (default 1000).
+  Blank or non-Japanese replies, unexpected Latin text, script/think markup,
+  and learner echoes (including mirrored questions with substantial
+  content overlap) are unusable. Excessive length, clear register mismatches,
+  and missing a target on a practice turn are issues the tutor tries to
+  correct, not reasons to erase an otherwise usable reply. The server
+  prefers a reply with no issues and makes at most three attempts. If no
+  clean reply is produced, it prefers usable replies that include the target
+  when due, then ranks them by the remaining pedagogical issues and vocabulary
+  excess, favoring the earlier reply in a tie. These checks
+  are heuristic; they do not certify naturalness.
+- **Response**: `{"response": string}`, `400` on validation failure, `500` if
+  no usable reply is available.
+
 ### GET /api/llm/status
 Checks the configured provider's `/models` endpoint, unlike the capabilities
 route, which only reads configuration.

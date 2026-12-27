@@ -19,6 +19,10 @@ class LLMProvider(ABC):
         """
 
     @abstractmethod
+    def chat(self, messages: list[dict[str, str]], max_tokens: int) -> str | None:
+        """Generate a reply to an ordered conversation."""
+
+    @abstractmethod
     def is_loaded(self) -> bool:
         """
         Check if the LLM provider is available and responding.
