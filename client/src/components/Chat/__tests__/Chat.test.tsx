@@ -739,7 +739,9 @@ describe("Chat", () => {
     capabilities.mockResolvedValue({ chat: true, tts: true, stt: true });
     transcribe.mockResolvedValue(transcription("こんにちは"));
     send.mockResolvedValue("こんにちは！");
-    render(<Chat />);
+    await act(async () => {
+      render(<Chat />);
+    });
     await screen.findByRole("button", { name: "Start recording" });
 
     // Alt+M starts recording even when focus is inside the message input
@@ -771,7 +773,9 @@ describe("Chat", () => {
 
   it("ignores keyboard shortcuts while IME composition is active", async () => {
     capabilities.mockResolvedValue({ chat: true, tts: true, stt: true });
-    render(<Chat />);
+    await act(async () => {
+      render(<Chat />);
+    });
     await screen.findByRole("button", { name: "Start recording" });
 
     fireEvent.keyDown(window, {
