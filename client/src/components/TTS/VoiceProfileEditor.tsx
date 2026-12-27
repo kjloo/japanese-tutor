@@ -7,14 +7,24 @@ import {
 } from "react";
 import {
   AudioRecipe,
+  deleteVoiceProfileAvatar,
   EMPTY_RECIPE,
   previewVoiceMood,
   renameVoiceProfile,
   saveVoiceProfile,
   saveVoiceMood,
+  uploadVoiceProfileAvatar,
   VoiceProfile,
   voiceMoodAudio,
+  voiceProfileAvatarUrl,
 } from "../../api/speech";
+import {
+  cloneProfileLabel,
+  hasCloneNames,
+  validEnglishName,
+  validJapaneseName,
+} from "../../api/speech/profileNames";
+import { AvatarUpload } from "../Avatar/Avatar";
 import WaveformEditor from "./WaveformEditor";
 import styles from "./VoiceProfileEditor.module.css";
 
@@ -54,6 +64,9 @@ export default function VoiceProfileEditor({
   const [profileId, setProfileId] = useState(initialProfile?.id ?? "");
   const [moodId, setMoodId] = useState(initialMood?.id ?? "");
   const [name, setName] = useState(initialProfile?.name ?? "");
+  const [japaneseName, setJapaneseName] = useState(
+    initialProfile?.japanese_name ?? "",
+  );
   const [mood, setMood] = useState(initialMood?.mood ?? "");
   const [transcript, setTranscript] = useState(initialMood?.transcript ?? "");
   const [wav, setWav] = useState<File>();
@@ -69,18 +82,25 @@ export default function VoiceProfileEditor({
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [sourceRevision, setSourceRevision] = useState(0);
+  const [avatarRevision, setAvatarRevision] = useState(0);
   const [fileRevision, setFileRevision] = useState(0);
   const uploadUrl = useAudioUrl(wav);
   const profile = profiles.find((item) => item.id === profileId);
+  const needsNames = !!profile && !hasCloneNames(profile);
+  const editingNames = !profile || renaming || needsNames;
+  const namesValid = validEnglishName(name) && validJapaneseName(japaneseName);
   const saved = profile?.moods.find((item) => item.id === moodId);
   const savedRecipe = wav ? EMPTY_RECIPE : (saved?.recipe ?? EMPTY_RECIPE);
   const dirty =
     !!wav ||
     mood !== (saved?.mood ?? "") ||
     transcript !== (saved?.transcript ?? "") ||
-    (!profile && !!name) ||
+    (!profile && (!!name || !!japaneseName)) ||
     JSON.stringify(recipe) !== JSON.stringify(savedRecipe) ||
-    (renaming && name !== profile?.name);
+    (editingNames &&
+      profile &&
+      (name !== profile?.name ||
+        japaneseName !== (profile?.japanese_name ?? "")));
   const source =
     uploadUrl ||
     (moodId
@@ -130,6 +150,7 @@ export default function VoiceProfileEditor({
     const next = profiles.find((item) => item.id === id);
     setProfileId(id);
     setName(next?.name ?? "");
+    setJapaneseName(next?.japanese_name ?? "");
     setRenaming(false);
     selectMood(next?.moods[0]?.id ?? "", next);
   }
@@ -137,6 +158,7 @@ export default function VoiceProfileEditor({
   function saveResult(next: VoiceProfile, selected: string) {
     setProfileId(next.id);
     setName(next.name);
+    setJapaneseName(next.japanese_name ?? "");
     selectMood(selected, next);
     setSourceRevision((value) => value + 1);
     setNotice(
@@ -171,12 +193,15 @@ export default function VoiceProfileEditor({
 
   function save(event: FormEvent) {
     event.preventDefault();
-    if (!valid) return;
+    if (!valid || (!profile && !namesValid)) return;
     void run(async () => {
       const form = audioForm(recipe);
       form.set("mood", mood.trim());
       form.set("transcript", transcript.trim());
-      if (!profileId) form.set("name", name.trim());
+      if (!profileId) {
+        form.set("name", name);
+        form.set("japanese_name", japaneseName);
+      }
       const next = profileId
         ? await saveVoiceMood(profileId, moodId, form)
         : await saveVoiceProfile(form);
@@ -192,8 +217,8 @@ export default function VoiceProfileEditor({
     <section className={styles.editor} aria-label="Voice profile editor">
       {!busy && !error && profiles.length === 0 && (
         <p className={styles.empty}>
-          No voice profiles yet. Add a name, mood, WAV and transcript to create
-          your first voice.
+          No voice profiles yet. Add both names, a mood, a WAV and a transcript
+          to create your first voice.
         </p>
       )}
       <form onSubmit={save}>
@@ -220,7 +245,7 @@ export default function VoiceProfileEditor({
                       </option>
                       {profiles.map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.name}
+                          {cloneProfileLabel(item)}
                         </option>
                       ))}
                     </select>
@@ -236,29 +261,58 @@ export default function VoiceProfileEditor({
                   )}
                 </div>
               )}
-              {(!profile || renaming) && (
-                <div className={styles.row}>
+              {needsNames && (
+                <p className={styles.hint} role="status">
+                  Add both names to use this clone. All existing recordings will
+                  be kept.
+                </p>
+              )}
+              {editingNames && (
+                <div>
                   <label>
-                    Profile name
+                    English name
                     <input
-                      required={!profile}
+                      placeholder="Kyoko"
+                      required
                       maxLength={100}
+                      aria-describedby="english-name-tip"
+                      aria-invalid={!!name && !validEnglishName(name)}
                       value={name}
                       onChange={(event) => setName(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Japanese name (Japanese characters)
+                    <input
+                      placeholder="きょうこ"
+                      required
+                      maxLength={100}
+                      aria-describedby="japanese-name-tip"
+                      aria-invalid={
+                        !!japaneseName && !validJapaneseName(japaneseName)
+                      }
+                      value={japaneseName}
+                      onChange={(event) => setJapaneseName(event.target.value)}
                     />
                   </label>
                   {profile && (
                     <button
                       type="button"
                       className={styles.secondary}
-                      disabled={!name.trim() || name.trim() === profile.name}
+                      disabled={
+                        !namesValid ||
+                        (name === profile.name &&
+                          japaneseName === (profile.japanese_name ?? ""))
+                      }
                       onClick={() =>
                         void run(async () => {
                           const next = await renameVoiceProfile(
                             profileId,
-                            name.trim(),
+                            name,
+                            japaneseName,
                           );
                           setName(next.name);
+                          setJapaneseName(next.japanese_name ?? "");
                           setRenaming(false);
                           onSaved(next, moodId);
                         })
@@ -269,17 +323,55 @@ export default function VoiceProfileEditor({
                   )}
                 </div>
               )}
-              {profile && !renaming && (
+              {editingNames && (
+                <>
+                  <p id="english-name-tip" className={styles.hint}>
+                    Use A–Z letters only, e.g. Kyoko. No spaces or punctuation.
+                  </p>
+                  <p id="japanese-name-tip" className={styles.hint}>
+                    Use hiragana, katakana, or kanji, e.g. きょうこ or 京子. No
+                    spaces or punctuation.
+                  </p>
+                </>
+              )}
+              {profile && !editingNames && (
                 <button
                   type="button"
                   className={styles.secondary}
                   onClick={() => {
                     setName(profile.name);
+                    setJapaneseName(profile.japanese_name ?? "");
                     setRenaming(true);
                   }}
                 >
                   Rename profile
                 </button>
+              )}
+              {profile && (
+                <AvatarUpload
+                  label="Clone profile picture"
+                  src={
+                    profile.has_avatar
+                      ? voiceProfileAvatarUrl(profile.id, avatarRevision)
+                      : undefined
+                  }
+                  onUpload={(file) =>
+                    void run(async () => {
+                      const updated = await uploadVoiceProfileAvatar(
+                        profile.id,
+                        file,
+                      );
+                      setAvatarRevision((value) => value + 1);
+                      onSaved(updated, moodId);
+                    })
+                  }
+                  onRemove={() =>
+                    void run(async () => {
+                      await deleteVoiceProfileAvatar(profile.id);
+                      onSaved({ ...profile, has_avatar: false }, moodId);
+                    })
+                  }
+                />
               )}
               {profile && (
                 <div className={styles.row}>
@@ -385,7 +477,10 @@ export default function VoiceProfileEditor({
             </section>
           </div>
           <div className={styles.actions}>
-            <button type="submit" disabled={!valid}>
+            <button
+              type="submit"
+              disabled={!valid || (!profile && !namesValid)}
+            >
               {moodId
                 ? "Save mood"
                 : profileId

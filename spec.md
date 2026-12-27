@@ -9,6 +9,13 @@ Apple Silicon) supporting voice cloning from local voice profiles and voice
 design from prompt descriptions, with MP3 output. Generate Voice can
 suggest a one-time voice description from the text to speak using the
 configured LLM.
+Conversation Partner sessions pair a named generated voice or saved clone
+with the name used in Japanese conversation. Generated partners use one
+temporary reference voice per session, cloned for each spoken reply.
+Saved clones require both English and Japanese names; recordings on
+incomplete profiles are preserved for repair before use.
+Learners can personalize Chat with pictures for themselves and each saved
+clone. Both kinds of picture are stored locally and fit within 512 × 512 pixels.
 
 `POST /api/speech/transcribe` transcribes recorded Japanese speech with a
 local faster-whisper model. It is enabled by

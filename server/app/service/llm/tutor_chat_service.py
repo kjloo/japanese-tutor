@@ -269,6 +269,7 @@ def build_system_prompt(
     *,
     opening: bool = True,
     required_target: bool = True,
+    partner_name: str | None = None,
 ) -> str:
     words = word_service.get_ignore_list() if known_words is None else known_words
     snapshot = sorted(words)[:_KNOWN_WORD_LIMIT]
@@ -301,6 +302,10 @@ def build_system_prompt(
             "練習の目標は別に、会話の流れに合うところで使う。"
         ),
     ]
+    if partner_name:
+        parts.append(
+            f"あなたの名前は「{partner_name}」。名前を聞かれたり自己紹介したりするときは「{partner_name}」と名乗る。"
+        )
     if snapshot:
         parts.append(
             "知っている語："
@@ -350,6 +355,7 @@ def chat(
     target_item: str | None = None,
     known_words: list[str] | None = None,
     max_tokens: int = 1000,
+    partner_name: str | None = None,
 ) -> str:
     target_core = (
         _target_core(target_item) if target_item and mode != TutorMode.EVERYDAY else ""
@@ -377,8 +383,10 @@ def chat(
         words,
         opening=previous_reply is None,
         required_target=bool(target_core),
+        partner_name=partner_name,
     )
     allowed_latin = _latin_tokens(normalize("NFKC", target_item or ""))
+    allowed_latin.update(_latin_tokens(normalize("NFKC", partner_name or "")))
     learner_messages = []
     for message in messages:
         if message["role"] == ChatRole.USER:

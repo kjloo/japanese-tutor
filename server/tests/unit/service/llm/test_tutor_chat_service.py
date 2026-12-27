@@ -82,6 +82,30 @@ def test_prompt_keeps_the_previous_target_when_one_is_not_supplied():
     assert "知っている語：" not in prompt
 
 
+@pytest.mark.parametrize(
+    ("name", "reply"),
+    [("さくら", "さくらだよ。"), ("Ｓａｋｕｒａ", "Sakuraだよ。")],
+)
+def test_chat_uses_partner_name_and_accepts_it_in_replies(monkeypatch, name, reply):
+    def respond(history, max_tokens):
+        assert f"あなたの名前は「{name}」" in history[0]["content"]
+        assert f"「{name}」と名乗る" in history[0]["content"]
+        return reply
+
+    monkeypatch.setattr(service.llm_gateway, "chat", respond)
+    assert (
+        service.chat(
+            [{"role": "user", "content": "名前は何？"}],
+            JLPTLevel.N5,
+            TutorRegister.CASUAL,
+            TutorMode.EVERYDAY,
+            known_words=[],
+            partner_name=name,
+        )
+        == reply
+    )
+
+
 def test_chat_preserves_thread_and_bounds_known_words(monkeypatch):
     monkeypatch.setattr(
         service.word_service,

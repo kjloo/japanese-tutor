@@ -45,6 +45,7 @@ def test_manifest_is_atomic_and_failed_replace_leaves_previous_data(repo):
             None,
             None,
             name="Yui",
+            japanese_name="ゆい",
             mood="Calm",
             transcript="Hello",
             upload=WavUpload(b"wav", sentinel.decoded),
@@ -79,6 +80,139 @@ def test_initialize_preserves_existing_manifest(repo):
     VoiceProfileRepository(repo.root).initialize()
 
     assert repo.index.read_bytes() == previous
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        {"name": "Yui"},
+        {"japanese_name": "ゆい"},
+        {"name": "Yui", "japanese_name": "Yui"},
+        {"name": "京子", "japanese_name": "ゆい"},
+        {"name": "Yui", "japanese_name": "Yuiゆい"},
+    ],
+)
+def test_incomplete_clone_is_editable_but_unusable_until_repaired(repo, wav, names):
+    reference = repo.root / "legacy/mood/reference.wav"
+    reference.parent.mkdir(parents=True)
+    reference.write_bytes(wav())
+    original = reference.with_name("original.wav")
+    original.write_bytes(wav())
+    repo.index.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "legacy",
+                    **names,
+                    "moods": [
+                        {
+                            "id": "mood",
+                            "mood": "Calm",
+                            "transcript": "こんにちは",
+                            "original": "legacy/mood/original.wav",
+                            "reference": "legacy/mood/reference.wav",
+                        }
+                    ],
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    profile = repo.get("legacy")
+    assert repo.list() == [profile]
+    assert profile.name == names.get("name", "")
+    assert profile.japanese_name == names.get("japanese_name", "")
+    with pytest.raises(ValueError, match="both an English and a Japanese name"):
+        repo.reference(profile.name, "Calm")
+    repaired = repo.rename("legacy", "Yui", "結衣")
+    assert repaired.moods == profile.moods
+    assert repo.reference("Yui", "Calm") == (reference, "こんにちは")
+    assert reference.read_bytes() == original.read_bytes() == wav()
+
+
+@pytest.mark.parametrize("japanese_name", ["きょうこ", "京子", "キョウコ"])
+def test_rename_requires_both_names_and_japanese_characters(repo, japanese_name):
+    repo.initialize()
+    repo.index.write_text(
+        '[{"id":"profile","name":"Yui","japanese_name":"ゆい"}]',
+        encoding="utf-8",
+    )
+    for invalid in (None, " ", "Kyoko", "あ" * 101):
+        with pytest.raises(ValueError, match="Japanese name"):
+            repo.rename("profile", "Changed", invalid)
+    with pytest.raises(ValueError, match="English name"):
+        repo.rename("profile", " ", japanese_name)
+    assert repo.rename("profile", "Yui", japanese_name).japanese_name == japanese_name
+    assert repo.get("profile").name == "Yui"
+
+
+@pytest.mark.parametrize(
+    "english",
+    [
+        "123",
+        "京子",
+        "Kyoko123",
+        "Kyokoあ",
+        "Mary-Jane",
+        "O'Connor",
+        "O’Connor",
+        "Dr.Mary",
+        "Mary Jane",
+        "Kyoko ",
+        " Mary",
+        "Mary\tJane",
+        "Kyoko\n",
+        "Kyoko!",
+    ],
+)
+def test_rename_rejects_invalid_english_script(repo, english):
+    repo.initialize()
+    repo.index.write_text('[{"id":"profile"}]')
+    with pytest.raises(ValueError, match="English name"):
+        repo.rename("profile", english, "京子")
+
+
+@pytest.mark.parametrize(
+    "japanese",
+    [
+        "123",
+        "Kyokoあ",
+        "Ｋｙｏｋｏあ",
+        "タロウ・ヤマダ",
+        "タロー-ヤマダ",
+        "山田 太郎",
+        "山田　太郎",
+        " 京子",
+        "京子\n",
+        "山田\t太郎",
+        "京子☆",
+        "㍿",
+        "ー々",
+    ],
+)
+def test_rename_rejects_mixed_or_invalid_japanese_script(repo, japanese):
+    repo.initialize()
+    repo.index.write_text('[{"id":"profile"}]')
+    with pytest.raises(ValueError, match="Japanese name"):
+        repo.rename("profile", "Kyoko", japanese)
+
+
+@pytest.mark.parametrize(
+    ("english", "japanese"),
+    [
+        ("Mary", "さくら"),
+        ("Connor", "京子"),
+        ("Taro", "タロウヤマダ"),
+        ("Taro", "タロー"),
+        ("Kyoko", "佐々木"),
+        ("Kyoko", "𠮷田"),
+    ],
+)
+def test_rename_allows_normal_names_in_each_script(repo, english, japanese):
+    repo.initialize()
+    repo.index.write_text('[{"id":"profile"}]')
+    profile = repo.rename("profile", english, japanese)
+    assert (profile.name, profile.japanese_name) == (english, japanese)
 
 
 @pytest.mark.parametrize("escape", ["traversal", "absolute", "symlink"])

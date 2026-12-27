@@ -1,16 +1,30 @@
 import json
 import os
+import re
 from pathlib import Path
 from threading import RLock
+from typing import BinaryIO
 from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
 from app.module.tts_module import tts_config
+from app.service.speech.avatar import prepare_avatar
 from app.service.speech.voice_audio_editor import (
     AudioRecipe,
     VoiceAudioEditor,
     WavUpload,
+)
+
+ENGLISH_NAME = re.compile(r"[A-Za-z]{1,100}")
+JAPANESE_LETTERS = (
+    "\u3041-\u3096\u30a1-\u30fa\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U000323af"
+)
+JAPANESE_CHARACTER = re.compile(f"[{JAPANESE_LETTERS}]")
+JAPANESE_NAME = re.compile(f"[{JAPANESE_LETTERS}ー々]{{1,100}}")
+CLONE_NAMES_REQUIRED = (
+    "Add both an English and a Japanese name using only letters in the correct "
+    "script in Voice Profiles before using this clone."
 )
 
 
@@ -23,7 +37,9 @@ class VoiceMood(BaseModel):
 
 class VoiceProfile(BaseModel):
     id: str
-    name: str
+    name: str = ""
+    japanese_name: str = ""
+    has_avatar: bool = False
     moods: list[VoiceMood] = Field(default_factory=list)
 
 
@@ -34,6 +50,7 @@ class StoredMood(VoiceMood):
 
 class StoredProfile(VoiceProfile):
     moods: list[StoredMood] = Field(default_factory=list)
+    avatar: str | None = None
 
 
 class ProfileNotFound(LookupError):
@@ -98,13 +115,18 @@ class VoiceProfileRepository:
 
     def _read_manifest(self) -> dict[str, StoredProfile]:
         self.initialize()
-        return {
+        profiles = {
             record["id"]: StoredProfile.model_validate(record)
             for record in json.loads(self.index.read_text(encoding="utf-8"))
         }
+        for profile in profiles.values():
+            profile.has_avatar = profile.avatar is not None
+        return profiles
 
     def _write_manifest(self, profiles: dict[str, StoredProfile]) -> None:
-        records = [profile.model_dump() for profile in profiles.values()]
+        records = [
+            profile.model_dump(exclude={"has_avatar"}) for profile in profiles.values()
+        ]
         self._atomic_write(
             self.index,
             (json.dumps(records, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
@@ -122,6 +144,58 @@ class VoiceProfileRepository:
 
     def get(self, profile_id: str) -> StoredProfile:
         return self._profile(self._read_manifest(), profile_id)
+
+    def _learner_avatar_path(self) -> Path:
+        return self._resolve_path(self.root, "_learner/avatar.png")
+
+    def learner_has_avatar(self) -> bool:
+        return self._learner_avatar_path().is_file()
+
+    def read_avatar(self, profile_id: str | None = None) -> bytes:
+        with self._lock:
+            if profile_id is None:
+                path = self._learner_avatar_path()
+            else:
+                profile = self.get(profile_id)
+                if not profile.avatar:
+                    raise ProfileNotFound("Profile picture not found.")
+                path = self._resolve_path(self.root, profile.avatar)
+            try:
+                return path.read_bytes()
+            except FileNotFoundError as exc:
+                raise ProfileNotFound("Profile picture not found.") from exc
+
+    def save_profile_avatar(self, profile_id: str, source: BinaryIO) -> VoiceProfile:
+        self.get(profile_id)
+        data = prepare_avatar(source)
+        with self._lock:
+            profiles = self._read_manifest()
+            profile = self._profile(profiles, profile_id)
+            relative = f"{profile.id}/avatar.png"
+            self._atomic_write(self._resolve_path(self.root, relative), data)
+            if profile.avatar != relative:
+                profile.avatar = relative
+                self._write_manifest(profiles)
+            profile.has_avatar = True
+            return profile
+
+    def save_learner_avatar(self, source: BinaryIO) -> None:
+        data = prepare_avatar(source)
+        with self._lock:
+            self._atomic_write(self._learner_avatar_path(), data)
+
+    def delete_avatar(self, profile_id: str | None = None) -> None:
+        with self._lock:
+            if profile_id is None:
+                self._learner_avatar_path().unlink(missing_ok=True)
+                return
+            profiles = self._read_manifest()
+            profile = self._profile(profiles, profile_id)
+            if profile.avatar is not None:
+                path = self._resolve_path(self.root, profile.avatar)
+                profile.avatar = None
+                self._write_manifest(profiles)
+                path.unlink(missing_ok=True)
 
     @staticmethod
     def _find_mood(profile: StoredProfile, mood_id: str) -> StoredMood:
@@ -159,31 +233,60 @@ class VoiceProfileRepository:
     def reference(self, name: str, mood: str) -> tuple[Path, str]:
         for profile in self.list():
             if profile.name == name:
+                try:
+                    self._english_name(profile.name)
+                    self._japanese_name(profile.japanese_name)
+                except ValueError as exc:
+                    raise ValueError(CLONE_NAMES_REQUIRED) from exc
                 for voice_mood in profile.moods:
                     if voice_mood.mood == mood:
                         return self.audio_path(voice_mood), voice_mood.transcript
         raise ProfileNotFound("Voice profile or mood not found.")
 
     @staticmethod
-    def _required(value: str, field: str, limit: int) -> str:
-        value = value.strip()
+    def _required(value: str | None, field: str, limit: int) -> str:
+        value = (value or "").strip()
         if not value or len(value) > limit:
             raise ValueError(f"{field} must have between 1 and {limit} characters.")
         return value
 
     def _unique_name(
-        self, name: str, profile_id: str, profiles: dict[str, StoredProfile]
+        self, name: str | None, profile_id: str, profiles: dict[str, StoredProfile]
     ) -> str:
-        name = self._required(name, "Profile name", 100)
+        name = self._english_name(name)
         if any(p.id != profile_id and p.name == name for p in profiles.values()):
             raise ValueError("That profile name is already in use.")
         return name
 
-    def rename(self, profile_id: str, name: str) -> VoiceProfile:
+    @staticmethod
+    def _english_name(value: str | None) -> str:
+        if not value or not ENGLISH_NAME.fullmatch(value):
+            raise ValueError(
+                "English name must be 1–100 Latin letters (A–Z), without spaces or punctuation."
+            )
+        return value
+
+    @staticmethod
+    def _japanese_name(value: str | None) -> str:
+        if (
+            not value
+            or not JAPANESE_NAME.fullmatch(value)
+            or not JAPANESE_CHARACTER.search(value)
+        ):
+            raise ValueError(
+                "Japanese name must be 1–100 characters in hiragana, katakana, "
+                "or kanji, without spaces or punctuation (e.g. きょうこ or 京子)."
+            )
+        return value
+
+    def rename(
+        self, profile_id: str, name: str | None, japanese_name: str | None = None
+    ) -> VoiceProfile:
         with self._lock:
             profiles = self._read_manifest()
             profile = self._profile(profiles, profile_id)
             profile.name = self._unique_name(name, profile.id, profiles)
+            profile.japanese_name = self._japanese_name(japanese_name)
             self._write_manifest(profiles)
             return profile
 
@@ -193,6 +296,7 @@ class VoiceProfileRepository:
         mood_id: str | None,
         *,
         name: str | None = None,
+        japanese_name: str | None = None,
         mood: str,
         transcript: str,
         upload: WavUpload | None = None,
@@ -204,7 +308,8 @@ class VoiceProfileRepository:
                 identifier = uuid4().hex
                 profile = StoredProfile(
                     id=identifier,
-                    name=self._unique_name(name or "", identifier, profiles),
+                    name=self._unique_name(name, identifier, profiles),
+                    japanese_name=self._japanese_name(japanese_name),
                 )
             else:
                 profile = self._profile(profiles, profile_id)

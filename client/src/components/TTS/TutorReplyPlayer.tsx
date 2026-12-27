@@ -39,6 +39,7 @@ export interface TutorReplyPlayerProps {
   mode?: TTSMode;
   profileName?: string;
   mood?: string;
+  getSessionVoiceId?: () => Promise<string>;
   autoPlay?: boolean;
   disabled?: boolean;
   className?: string;
@@ -47,6 +48,7 @@ export interface TutorReplyPlayerProps {
 
 interface ReplyAudioProps {
   payload: GenerateSpeechPayload;
+  getSessionVoiceId?: () => Promise<string>;
   autoPlay: boolean;
   disabled: boolean;
   className?: string;
@@ -55,6 +57,7 @@ interface ReplyAudioProps {
 
 function ReplyAudio({
   payload,
+  getSessionVoiceId,
   autoPlay,
   disabled,
   className,
@@ -131,7 +134,14 @@ function ReplyAudio({
     setError("");
     setStatus(PlaybackStatus.LOADING);
     try {
-      const result = await generateSpeech(payloadRef.current);
+      const sessionVoiceId = getSessionVoiceId
+        ? await getSessionVoiceId()
+        : undefined;
+      if (!active.current) return;
+      const result = await generateSpeech({
+        ...payloadRef.current,
+        ...(sessionVoiceId ? { session_voice_id: sessionVoiceId } : {}),
+      });
       if (!active.current || !media.current) {
         URL.revokeObjectURL(result.url);
         return;
@@ -153,7 +163,7 @@ function ReplyAudio({
     } finally {
       pending.current = false;
     }
-  }, [play, ready]);
+  }, [getSessionVoiceId, play, ready]);
 
   useEffect(() => {
     if (
@@ -257,25 +267,29 @@ export default function TutorReplyPlayer({
   mode = TTSMode.GENERATE,
   profileName,
   mood,
+  getSessionVoiceId,
   autoPlay = false,
   disabled = false,
   className,
   children,
 }: TutorReplyPlayerProps) {
   const payload: GenerateSpeechPayload = {
-    mode,
+    mode: getSessionVoiceId ? TTSMode.CLONE : mode,
     text,
     lang,
     filename: "tutor_reply",
-    ...(mode === TTSMode.CLONE
-      ? { name: profileName, ref: mood }
-      : { instruct }),
+    ...(getSessionVoiceId
+      ? {}
+      : mode === TTSMode.CLONE
+        ? { name: profileName, ref: mood }
+        : { instruct }),
   };
 
   return (
     <ReplyAudio
       key={JSON.stringify([text, lang, instruct, mode, profileName, mood])}
       payload={payload}
+      getSessionVoiceId={getSessionVoiceId}
       autoPlay={autoPlay}
       disabled={disabled || !text.trim()}
       className={className}

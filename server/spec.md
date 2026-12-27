@@ -192,6 +192,10 @@ The caller sends the thread on every turn; the server does not save sessions.
   The partner aims to use an explicit target in the opening reply and
   after a partner reply that did not use it.
   Blank or null targets are treated as omitted.
+- **Partner identity**: Optional `partner_name` supplies the name the tutor
+  should use when introducing itself. It is trimmed, limited to 100
+  characters, and treated as omitted when blank or null. Latin tokens in
+  that name are allowed, including for English-only saved clone profiles.
 - **Known words**: Optional `known_words` is a list of strings. When omitted,
   the partner uses the app's known-word list; an explicit empty list overrides
   that default. At most 200 sorted words are included in the prompt to
@@ -317,9 +321,12 @@ in Docker) and returns a playable URL.
 
 - **Body**:
   - `text` (string, required), `lang` (string, required)
-  - `mode` (`"clone"` | `"generate"` — inferred from `name`+`ref` if omitted)
-  - clone: `name` + `ref` (`VoiceProfile` name and `VoiceMood` mood);
-    an unknown profile or mood is a `400`
+  - `mode` (`"clone"` | `"generate"` — clone is inferred from
+    `session_voice_id` or `name`+`ref` if omitted)
+  - clone: either `name` + `ref` (`VoiceProfile` name and `VoiceMood` mood)
+    or `session_voice_id`; an unknown saved profile or mood or an incomplete
+    saved profile is a `400`,
+    and an unknown or expired session voice is a `404`
   - generate: required `instruct` (voice description); ignored in clone mode
   - optional `filename` (legacy alias `out`) and sampling
     params `temperature`, `top_k`, `top_p`, `repetition_penalty`,
@@ -333,6 +340,18 @@ given, the stem uses the profile name (or `Design`) and language.
 When `TTS_REFERENCE_ROOT` is set, clone requests use reference paths
 relative to the voices directory, rooted at that directory on the sidecar host.
 
+### POST /api/speech/session-voice
+
+Creates a short VoiceDesign WAV once and returns
+`{"session_voice_id": string, "transcript": string}` with status `201`.
+Send `instruct` (1–1000 characters), optionally `lang` (defaults to Japanese)
+and `seed_text` (up to 300 characters, defaults to a short Japanese line).
+Provide a sample in the requested language when using a language other than
+Japanese. Invalid input returns `400`; unavailable or invalid sidecar audio
+returns `502`. The WAV and transcript are published together under
+`TTS_VOICES_DIR/_sessions`, never listed as saved voice profiles. References
+expire after 24 hours; expired files are removed when another is created.
+
 ### GET /api/speech/status
 - **Response**: `{"provider": string, "available": bool, "config": {"clone_model": string, "design_model": string, "timeout": int}}`
   — health-checks the TTS sidecar using its `/models` endpoint.
@@ -343,7 +362,8 @@ checkpoints named in the project spec; override them with `TTS_CLONE_MODEL` /
 
 ### Voice profiles (`/api/speech/profiles`)
 
-A `VoiceProfile` has an `id`, a `name` and a list of `moods`. Each
+A `VoiceProfile` has an `id`, a `name`, a `japanese_name`, a `has_avatar` flag
+and a list of `moods`. Each
 `VoiceMood` has an `id`, a `mood` label, a `transcript` of its reference
 audio, and an edit `recipe`. Every route that returns a profile returns
 this shape; stored file paths are not exposed. Profile names are unique,
@@ -358,14 +378,28 @@ routes are enabled.
 | Method and relative path | Behavior |
 | --- | --- |
 | `GET` (base path, no trailing slash) | List voice profiles, sorted by name |
-| `POST` (base path, no trailing slash) | Create a voice profile and first mood with multipart `name`, `mood`, `transcript`, `wav`, and optional JSON-string `recipe`; returns `201` |
+| `POST` (base path, no trailing slash) | Create a voice profile and first mood with multipart `name`, `japanese_name`, `mood`, `transcript`, `wav`, and optional JSON-string `recipe`; returns `201` |
 | `POST /preview` | Render a draft reference WAV from multipart `wav` and JSON-string `recipe`, without saving |
 | `GET /{profile_id}` | Read a voice profile and its moods |
-| `PUT /{profile_id}` | Rename a profile with JSON `{"name": "..."}` |
+| `PUT /{profile_id}` | Rename or repair a profile with JSON `{"name": "Kyoko", "japanese_name": "きょうこ"}` |
+| `PUT /{profile_id}/avatar` | Upload or replace the picture with multipart `file`; returns the updated profile |
+| `GET /{profile_id}/avatar` | Return the saved PNG with `Cache-Control: no-cache`, or `404` if unset |
+| `DELETE /{profile_id}/avatar` | Remove the saved picture; returns `204` |
 | `POST /{profile_id}/moods` | Add a mood with multipart `mood`, `transcript`, `wav`, and optional JSON-string `recipe`; returns `201` |
 | `PUT /{profile_id}/moods/{mood_id}` | Update multipart `mood` and `transcript`, with optional replacement `wav` and JSON-string `recipe`. If omitted, the recipe is kept for the current WAV or reset for a replacement. |
 | `GET /{profile_id}/moods/{mood_id}/audio` | Play the saved reference audio; use `?original=true` for the original WAV |
 | `POST /{profile_id}/moods/{mood_id}/preview` | Return a rendered WAV for the multipart `recipe` and optional replacement `wav`, without saving |
+
+The English `name` remains the clone lookup key. Create and rename require
+both names, each 1–100 characters. The English name uses ASCII Latin letters
+only; the Japanese name uses hiragana, katakana or kanji with Japanese
+prolongation and iteration marks. Spaces, punctuation, numbers, symbols,
+and characters from the wrong script return `400`.
+Existing manifests may omit either name; omitted names are returned as
+empty strings. Incomplete or invalid profiles remain readable and editable
+with their existing recordings, but cannot be used for clone generation
+until both names are repaired.
+Profiles without a saved picture have `has_avatar: false`.
 
 Recipes specify `start` and optional `end` in seconds, a list of interior
 `cuts` (up to 100, non-overlapping) with start/end times in the original
@@ -384,6 +418,18 @@ never reads `my_dataset/`; archived legacy datasets require the pinned
 importer documented in the README. Docker uses the writable
 `./data/voices:/data/voices` bind mount, and ordinary Compose runs do not
 mount `my_dataset/`.
+
+### Learner picture (`/api/speech/learner/avatar`)
+
+Use `GET /status` to read `{"has_avatar": boolean}`, `PUT` with multipart
+`file` to save or replace the learner picture, `GET` to read it as PNG
+(`Cache-Control: no-cache`; `404` if unset), and `DELETE` to remove it
+(`204`). Learner and clone uploads accept PNG, JPEG, WebP and GIF no
+larger than 5 MiB, with each input dimension at most 8192 pixels and at
+most 32 million input pixels in total. Invalid inputs return `400`.
+Both paths save a single frame as a PNG under `TTS_VOICES_DIR`. Images
+larger than 512 × 512 pixels are proportionally resized to fit, and
+smaller images keep their dimensions.
 
 ### GET /api/speech/languages
 - **Response**: `{"languages": string[]}` — the app's fixed TTS language

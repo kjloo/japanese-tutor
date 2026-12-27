@@ -11,7 +11,17 @@ import {
   TutorRegister,
   type TutorLessonResponse,
 } from "../../../api/llm";
-import { generateSpeech, transcribeSpeech } from "../../../api/speech";
+import {
+  EMPTY_RECIPE,
+  createSessionVoice,
+  fetchLearnerAvatarStatus,
+  uploadLearnerAvatar,
+  deleteLearnerAvatar,
+  fetchProfiles,
+  generateSpeech,
+  transcribeSpeech,
+  TTSMode,
+} from "../../../api/speech";
 import { fetchCapabilities } from "../../../api/system";
 import type { AudioRecorderHandle } from "../../AudioRecorder/AudioRecorder";
 import Chat from "../Chat";
@@ -24,6 +34,11 @@ vi.mock("../../../api/llm", async (importOriginal) => ({
 
 vi.mock("../../../api/speech", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../api/speech")>()),
+  fetchProfiles: vi.fn(),
+  createSessionVoice: vi.fn(),
+  fetchLearnerAvatarStatus: vi.fn(),
+  uploadLearnerAvatar: vi.fn(),
+  deleteLearnerAvatar: vi.fn(),
   generateSpeech: vi.fn(),
   transcribeSpeech: vi.fn(),
 }));
@@ -99,6 +114,7 @@ vi.mock("../../AudioRecorder/AudioRecorder", () => ({
 const send = vi.mocked(sendTutorChat);
 const explain = vi.mocked(explainPartnerReply);
 const speak = vi.mocked(generateSpeech);
+const profiles = vi.mocked(fetchProfiles);
 const transcribe = vi.mocked(transcribeSpeech);
 const capabilities = vi.mocked(fetchCapabilities);
 
@@ -150,6 +166,18 @@ describe("Chat", () => {
     transcribe.mockReset();
     speak.mockReset();
     speak.mockResolvedValue({ url: "blob:reply", filename: "reply.mp3" });
+    vi.mocked(createSessionVoice).mockReset().mockResolvedValue({
+      session_voice_id: "session-id",
+      transcript: "こんにちは。",
+    });
+    profiles.mockReset().mockResolvedValue([]);
+    vi.mocked(fetchLearnerAvatarStatus)
+      .mockReset()
+      .mockResolvedValue({ has_avatar: false });
+    vi.mocked(uploadLearnerAvatar)
+      .mockReset()
+      .mockResolvedValue({ has_avatar: true });
+    vi.mocked(deleteLearnerAvatar).mockReset().mockResolvedValue(undefined);
     capabilities.mockResolvedValue({ chat: true, tts: true, stt: false });
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -350,6 +378,7 @@ describe("Chat", () => {
       register: TutorRegister.PROFESSIONAL,
       mode: TutorMode.VOCABULARY,
       target_item: "忘れ物",
+      partner_name: expect.any(String),
     });
   });
 
@@ -420,6 +449,22 @@ describe("Chat", () => {
       "あそこだよ。",
       "どういたしまして。",
     ]);
+    const [firstTurn, nextTurn] = send.mock.calls.map(
+      ([payload]) => payload.partner_name,
+    );
+    expect(firstTurn).toBeTruthy();
+    expect(nextTurn).toBe(firstTurn);
+    const [firstVoice, nextVoice] = speak.mock.calls.map(
+      ([payload]) => payload,
+    );
+    expect(firstVoice).toMatchObject({
+      mode: TTSMode.CLONE,
+      session_voice_id: "session-id",
+    });
+    expect(nextVoice.session_voice_id).toBe(firstVoice.session_voice_id);
+    expect(createSessionVoice).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+    );
     const downloads = await vi.waitFor(() => {
       const links = screen.getAllByRole("link", { name: "Download audio" });
       expect(links).toHaveLength(2);
@@ -429,6 +474,264 @@ describe("Chat", () => {
     expect(downloads[1]).toHaveAttribute("download", "reply.mp3");
     expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue(
       "下書き",
+    );
+  });
+
+  it("rerolls generated identity for a new voice and a new session", async () => {
+    send.mockResolvedValue("こんにちは。");
+    vi.mocked(createSessionVoice)
+      .mockResolvedValueOnce({
+        session_voice_id: "first",
+        transcript: "こんにちは。",
+      })
+      .mockResolvedValueOnce({
+        session_voice_id: "reroll",
+        transcript: "こんにちは。",
+      })
+      .mockResolvedValueOnce({
+        session_voice_id: "new-session",
+        transcript: "こんにちは。",
+      });
+    render(<Chat />);
+    const header = screen.getByRole("banner");
+    const original = header.textContent;
+    submit("名前は何？");
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Session setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "New voice" }));
+    expect(header.textContent).not.toBe(original);
+    const rerolled = header.textContent;
+    submit("名前は何？");
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "New Session" }));
+    expect(header.textContent).not.toBe(rerolled);
+    expect(screen.queryByText("こんにちは。")).not.toBeInTheDocument();
+    submit("名前は何？");
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledTimes(3));
+    expect(
+      speak.mock.calls.map(([payload]) => payload.session_voice_id),
+    ).toEqual(["first", "reroll", "new-session"]);
+  });
+
+  it("keeps the reply visible and retries session voice creation if it fails", async () => {
+    send.mockResolvedValue("こんにちは。");
+    vi.mocked(createSessionVoice).mockRejectedValueOnce(
+      new Error("Could not design the voice"),
+    );
+    render(<Chat />);
+    expect(createSessionVoice).not.toHaveBeenCalled();
+    submit("名前は何？");
+    expect(await screen.findByText("こんにちは。")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not design the voice",
+    );
+    expect(speak).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry audio" }));
+    await screen.findByRole("link", { name: "Download audio" });
+    expect(createSessionVoice).toHaveBeenCalledTimes(2);
+    expect(speak).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["ゆい", "Yui (ゆい)", "ゆい"],
+    ["結衣", "Yui (結衣)", "結衣"],
+  ])(
+    "carries a saved clone's identity (%s) and selected mood across replies",
+    async (japanese_name, displayName, partnerName) => {
+      profiles.mockResolvedValue([
+        {
+          id: "yui",
+          name: "Yui",
+          japanese_name,
+          moods: [
+            { id: "calm", mood: "Calm", transcript: "", recipe: EMPTY_RECIPE },
+            {
+              id: "happy",
+              mood: "Happy",
+              transcript: "",
+              recipe: EMPTY_RECIPE,
+            },
+          ],
+        },
+      ]);
+      send
+        .mockResolvedValueOnce("私だよ。")
+        .mockResolvedValueOnce("そうだよ。");
+      render(<Chat />);
+      selectOption("Partner voice", "Saved clone profile");
+      await screen.findByRole("option", { name: displayName });
+      expect(screen.getByLabelText("Mood")).toHaveValue("calm");
+      expect(
+        within(screen.getByRole("banner")).getByText(displayName),
+      ).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Mood"), {
+        target: { value: "happy" },
+      });
+      submit("名前は何？");
+      await screen.findByText("私だよ。");
+      submit("本当？");
+      await screen.findByText("そうだよ。");
+      expect(send.mock.calls.map(([payload]) => payload.partner_name)).toEqual([
+        partnerName,
+        partnerName,
+      ]);
+      await vi.waitFor(() => expect(speak).toHaveBeenCalledTimes(2));
+      for (const [payload] of speak.mock.calls) {
+        expect(payload).toMatchObject({
+          mode: TTSMode.CLONE,
+          name: "Yui",
+          ref: "Happy",
+        });
+      }
+    },
+  );
+
+  it("lists incomplete clones as unavailable and blocks Chat until one is repaired", async () => {
+    const profile = {
+      id: "old",
+      name: "Kyoko",
+      moods: [
+        { id: "calm", mood: "Calm", transcript: "", recipe: EMPTY_RECIPE },
+      ],
+    };
+    profiles.mockResolvedValue([profile]);
+    const view = render(<Chat />);
+    selectOption("Partner voice", "Saved clone profile");
+    expect(
+      await screen.findByRole("option", { name: /Kyoko.*needs names/ }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/add both an English and a Japanese name/i),
+    ).toBeInTheDocument();
+    submit("こんにちは");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(send).not.toHaveBeenCalled();
+    view.unmount();
+    profiles.mockResolvedValue([{ ...profile, japanese_name: "京子" }]);
+    send.mockResolvedValue("京子だよ。");
+    explain.mockResolvedValue(lesson("The partner introduces herself."));
+    render(<Chat />);
+    selectOption("Partner voice", "Saved clone profile");
+    await screen.findByRole("option", { name: "Kyoko (京子)" });
+    submit("こんにちは");
+    await screen.findByText("京子だよ。");
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ partner_name: "京子" }),
+    );
+    await vi.waitFor(() =>
+      expect(speak).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mode: TTSMode.CLONE,
+          name: "Kyoko",
+          ref: "Calm",
+        }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Study with Tutor" }));
+    const tutor = within(screen.getByRole("complementary", { name: "Tutor" }));
+    expect(
+      await tutor.findByText("The partner introduces herself."),
+    ).toBeVisible();
+    expect(explain).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [
+          { role: ChatRole.USER, content: "こんにちは" },
+          { role: ChatRole.ASSISTANT, content: "京子だよ。" },
+        ],
+      }),
+    );
+  });
+
+  it("explains when no saved profiles are available", async () => {
+    render(<Chat />);
+    selectOption("Partner voice", "Saved clone profile");
+    expect(
+      await screen.findByText(/No saved clone profiles/),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the uploaded learner picture and saved clone picture beside messages", async () => {
+    const file = new File(["image"], "photo.webp", { type: "image/webp" });
+    profiles.mockResolvedValue([
+      {
+        id: "yui",
+        name: "Yui",
+        japanese_name: "ゆい",
+        has_avatar: true,
+        moods: [
+          { id: "calm", mood: "Calm", transcript: "", recipe: EMPTY_RECIPE },
+        ],
+      },
+    ]);
+    send.mockResolvedValue("ゆいだよ。");
+    render(<Chat />);
+    const control = await screen.findByLabelText("Your profile picture");
+    await vi.waitFor(() => expect(control).toBeEnabled());
+    fireEvent.change(control, { target: { files: [file] } });
+    expect(
+      await screen.findByAltText("Your profile picture preview"),
+    ).toHaveAttribute("src", "/api/speech/learner/avatar?revision=1");
+    expect(uploadLearnerAvatar).toHaveBeenCalledWith(file);
+    selectOption("Partner voice", "Saved clone profile");
+    await screen.findByRole("option", { name: "Yui (ゆい)" });
+    submit("名前は何？");
+    await screen.findByText("ゆいだよ。");
+    const thread = screen.getByRole("log");
+    expect(within(thread).getByAltText("Your avatar")).toHaveAttribute(
+      "src",
+      "/api/speech/learner/avatar?revision=1",
+    );
+    expect(within(thread).getByAltText("Yui (ゆい) avatar")).toHaveAttribute(
+      "src",
+      "/api/speech/profiles/yui/avatar",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Session setup" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove your profile picture" }),
+    );
+    await vi.waitFor(() =>
+      expect(
+        within(thread).queryByAltText("Your avatar"),
+      ).not.toBeInTheDocument(),
+    );
+    expect(deleteLearnerAvatar).toHaveBeenCalledOnce();
+  });
+
+  it("keeps generated and learner avatars as badges when no photo is present", async () => {
+    vi.mocked(uploadLearnerAvatar).mockRejectedValue(
+      new Error("Invalid image"),
+    );
+    send.mockResolvedValue("こんにちは。");
+    render(<Chat />);
+    const control = await screen.findByLabelText("Your profile picture");
+    await vi.waitFor(() => expect(control).toBeEnabled());
+    fireEvent.change(control, {
+      target: { files: [new File(["bad"], "bad.png")] },
+    });
+    expect(await screen.findByText("Invalid image")).toBeInTheDocument();
+    submit("こんばんは");
+    await screen.findByText("こんにちは。");
+    const thread = screen.getByRole("log");
+    expect(
+      within(thread).getByRole("img", { name: "Your avatar" }).tagName,
+    ).toBe("SPAN");
+    expect(within(thread).getAllByRole("img")).toHaveLength(2);
+    expect(within(thread).queryByAltText(/avatar/)).not.toBeInTheDocument();
+  });
+
+  it("reports profile fetch errors without blocking generated voices", async () => {
+    profiles.mockRejectedValue(new Error("Unavailable"));
+    send.mockResolvedValue("こんにちは。");
+    render(<Chat />);
+    selectOption("Partner voice", "Saved clone profile");
+    expect(
+      await screen.findByText(/Could not load saved clone profiles/),
+    ).toBeInTheDocument();
+    selectOption("Partner voice", "Generated voice");
+    submit("名前は何？");
+    await screen.findByText("こんにちは。");
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ partner_name: expect.any(String) }),
     );
   });
 
