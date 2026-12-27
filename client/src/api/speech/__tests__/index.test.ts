@@ -7,6 +7,7 @@ import {
   fetchLanguages,
   fetchSpeechStatus,
   generateSpeech,
+  transcribeSpeech,
   previewVoiceMood,
   saveVoiceMood,
 } from "../index";
@@ -152,5 +153,22 @@ describe("api/speech", () => {
         filename: "bad",
       }),
     ).rejects.toThrow(ApiError);
+  });
+
+  it("uploads a recording as multipart audio in its own format", async () => {
+    const post = vi
+      .spyOn(httpClient, "post")
+      .mockResolvedValueOnce({ data: { text: "こんにちは" } });
+
+    const result = await transcribeSpeech(
+      new Blob(["x"], { type: "audio/mp4" }),
+    );
+
+    expect(result.text).toBe("こんにちは");
+    const [url, form] = post.mock.calls[0];
+    expect(url).toBe("/api/speech/transcribe");
+    const audio = (form as FormData).get("audio") as File;
+    expect(audio.name).toBe("recording.mp4");
+    expect(audio.type).toBe("audio/mp4");
   });
 });

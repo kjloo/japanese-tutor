@@ -21,6 +21,11 @@ services:
       MONGO_PASSWORD:
       ANKI_SERVER_URL: ${DOCKER_ANKI_SERVER_URL:-http://host.docker.internal:8765}
       LLM_PROVIDER:
+      STT_PROVIDER:
+      STT_MODEL:
+      STT_DEVICE:
+      STT_COMPUTE_TYPE:
+      HF_HOME: /models
       LLM_SERVER_URL: ${DOCKER_LLM_SERVER_URL:-http://host.docker.internal:8080/v1}
       LLM_MODEL_NAME:
       OLLAMA_SERVER_URL: ${DOCKER_OLLAMA_SERVER_URL:-http://host.docker.internal:11434/v1}
@@ -49,6 +54,9 @@ services:
       - <<: *local-data
         source: ./data/voices
         target: /data/voices
+      - type: volume
+        source: model_cache
+        target: /models
     ports:
       - "${SERVER_BIND:-127.0.0.1}:${SERVER_PORT:-8000}:8000"
     healthcheck:
@@ -75,3 +83,4 @@ services:
 
 volumes:
   mongo_data:
+  model_cache:

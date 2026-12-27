@@ -113,6 +113,22 @@ interface GenerateSpeechApiResponse {
   mode?: string;
 }
 
+export interface Transcription {
+  text: string;
+  language: string;
+  duration: number;
+  latency_ms: number;
+  provider: string;
+  model: string;
+}
+
+export function transcribeSpeech(audio: Blob): Promise<Transcription> {
+  const extension = audio.type.split(";")[0].split("/")[1] || "webm";
+  const form = new FormData();
+  form.append("audio", audio, `recording.${extension}`);
+  return speechClient.post("transcribe", form);
+}
+
 export async function fetchLanguages(): Promise<string[]> {
   try {
     const data = await speechClient.get<{ languages?: string[] }>("languages");
