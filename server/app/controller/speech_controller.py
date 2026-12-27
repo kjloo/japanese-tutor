@@ -1,15 +1,19 @@
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from app.controller.voice_profile_controller import profile_routes
+from app.controller.voice_profile_controller import learner_routes, profile_routes
 from app.form.speech.generate_form import GenerateForm
+from app.form.speech.session_voice_form import SessionVoiceForm
 from app.module.logging_module import logger
 from app.service.speech import tts_service
 from app.service.speech.furigana_service import add_furigana
 from app.service.speech.language_service import LanguageService
+from app.service.speech.voice_profile_repository import ProfileNotFound
+from app.util.exceptions import ServiceError
 
 speech_routes = APIRouter(prefix="/api/speech", tags=["speech"])
 speech_routes.include_router(profile_routes)
+speech_routes.include_router(learner_routes)
 
 
 @speech_routes.post("/furigana")
@@ -31,6 +35,8 @@ def generate_speech(payload: dict):
 
     try:
         return tts_service.generate_speech(form.to_dict())
+    except ProfileNotFound as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     except Exception as e:  # noqa: BLE001
@@ -38,6 +44,20 @@ def generate_speech(payload: dict):
             f"speech_controller.py.generate_speech: TTS Generation failed: {e!s}"
         )
         return JSONResponse({"error": "Internal model error"}, status_code=500)
+
+
+@speech_routes.post("/session-voice", status_code=201)
+def create_session_voice(payload: dict):
+    try:
+        form = SessionVoiceForm(payload)
+        return tts_service.create_session_voice(
+            form.instruct, form.lang, form.seed_text
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except ServiceError as exc:
+        logger.error(f"Session voice generation failed: {exc}")
+        return JSONResponse({"error": str(exc)}, status_code=502)
 
 
 @speech_routes.get("/status")

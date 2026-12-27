@@ -19,12 +19,15 @@ from app.service.speech.voice_profile_repository import (
 )
 
 profile_routes = APIRouter(prefix="/profiles")
+learner_routes = APIRouter(prefix="/learner")
 WavFile = Annotated[UploadFile, File()]
+ImageFile = Annotated[UploadFile, File()]
 FormText = Annotated[str, Form()]
 
 
 class ProfileName(BaseModel):
-    name: str
+    name: str | None = None
+    japanese_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,11 +67,12 @@ def list_profiles():
 
 @profile_routes.post("", status_code=201, response_model=VoiceProfile)
 def create_profile(
-    name: FormText,
     mood: FormText,
     transcript: FormText,
     wav: WavFile,
     recipe: Annotated[str | None, Form()] = None,
+    japanese_name: Annotated[str | None, Form()] = None,
+    name: Annotated[str | None, Form()] = None,
 ):
     with profile_repository() as repo:
         audio = AudioForm.parse(wav, recipe)
@@ -76,6 +80,7 @@ def create_profile(
             None,
             None,
             name=name,
+            japanese_name=japanese_name,
             mood=mood,
             transcript=transcript,
             upload=audio.upload,
@@ -107,7 +112,58 @@ def get_profile(profile_id: str):
 @profile_routes.put("/{profile_id}", response_model=VoiceProfile)
 def rename_profile(profile_id: str, payload: ProfileName):
     with profile_repository() as repo:
-        return repo.rename(profile_id, payload.name)
+        return repo.rename(profile_id, payload.name, payload.japanese_name)
+
+
+def avatar_response(data: bytes) -> Response:
+    return Response(
+        data,
+        media_type="image/png",
+        headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@profile_routes.put("/{profile_id}/avatar", response_model=VoiceProfile)
+def save_profile_avatar(profile_id: str, file: ImageFile):
+    with profile_repository() as repo:
+        return repo.save_profile_avatar(profile_id, file.file)
+
+
+@profile_routes.get("/{profile_id}/avatar")
+def get_profile_avatar(profile_id: str):
+    with profile_repository() as repo:
+        return avatar_response(repo.read_avatar(profile_id))
+
+
+@profile_routes.delete("/{profile_id}/avatar", status_code=204)
+def delete_profile_avatar(profile_id: str):
+    with profile_repository() as repo:
+        repo.delete_avatar(profile_id)
+
+
+@learner_routes.get("/avatar/status")
+def learner_avatar_status() -> dict[str, bool]:
+    with profile_repository() as repo:
+        return {"has_avatar": repo.learner_has_avatar()}
+
+
+@learner_routes.put("/avatar")
+def save_learner_avatar(file: ImageFile) -> dict[str, bool]:
+    with profile_repository() as repo:
+        repo.save_learner_avatar(file.file)
+        return {"has_avatar": True}
+
+
+@learner_routes.get("/avatar")
+def get_learner_avatar():
+    with profile_repository() as repo:
+        return avatar_response(repo.read_avatar())
+
+
+@learner_routes.delete("/avatar", status_code=204)
+def delete_learner_avatar():
+    with profile_repository() as repo:
+        repo.delete_avatar()
 
 
 @profile_routes.post(

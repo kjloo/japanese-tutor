@@ -14,6 +14,7 @@ def test_defaults():
     assert form.register is TutorRegister.CASUAL
     assert form.mode is TutorMode.EVERYDAY
     assert form.target_item is None
+    assert form.partner_name is None
     assert form.known_words is None
     assert form.max_tokens == 1000
 
@@ -23,10 +24,12 @@ def test_normalizes_optional_text():
         {
             "messages": MESSAGES,
             "target_item": "  忘れ物  ",
+            "partner_name": "  さくら  ",
             "known_words": [" 駅 ", "", "駅", "行く"],
         }
     )
     assert form.target_item == "忘れ物"
+    assert form.partner_name == "さくら"
     assert form.known_words == ["駅", "行く"]
     assert (
         TutorChatForm(
@@ -35,6 +38,14 @@ def test_normalizes_optional_text():
         == []
     )
     assert TutorChatForm({"messages": MESSAGES, "target_item": " "}).target_item is None
+
+
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_blank_partner_name_is_optional(value):
+    assert (
+        TutorChatForm({"messages": MESSAGES, "partner_name": value}).partner_name
+        is None
+    )
 
 
 @pytest.mark.parametrize(
@@ -54,6 +65,8 @@ def test_normalizes_optional_text():
         ("known_words", ["駅", 42]),
         ("known_words", None),
         ("target_item", []),
+        ("partner_name", []),
+        ("partner_name", "あ" * 101),
         ("max_tokens", 0),
         ("max_tokens", "1000"),
         ("max_tokens", True),

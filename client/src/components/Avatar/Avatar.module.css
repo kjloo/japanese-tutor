@@ -1,0 +1,45 @@
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #d7eee0;
+  color: #234b32;
+  font-weight: 700;
+}
+
+.upload {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.controls {
+  display: grid;
+  justify-items: start;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.controls label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+}
+
+.controls input {
+  max-width: 100%;
+}
+
+.controls button {
+  border: 1px solid #adc9b6;
+  border-radius: 0.4rem;
+  background: #fff;
+  color: #234b32;
+  padding: 0.25rem 0.55rem;
+  cursor: pointer;
+}

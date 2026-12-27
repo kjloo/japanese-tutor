@@ -55,7 +55,10 @@ describe("api/llm", () => {
     const postSpy = vi
       .spyOn(httpClient, "post")
       .mockResolvedValueOnce({ data: { response: "こんにちは" } });
-    const payload = { messages: [{ role: ChatRole.USER, content: "Hello" }] };
+    const payload = {
+      messages: [{ role: ChatRole.USER, content: "Hello" }],
+      partner_name: "さくら",
+    };
 
     expect(await sendTutorChat(payload)).toBe("こんにちは");
     expect(postSpy).toHaveBeenCalledWith("/api/llm/chat", payload, undefined);

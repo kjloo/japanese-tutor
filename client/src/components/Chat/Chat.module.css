@@ -64,6 +64,12 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: #4f7758;
+  overflow-wrap: anywhere;
+}
+
+.eyebrow span {
+  text-transform: none;
+  letter-spacing: normal;
 }
 
 .sessionTitle {
@@ -134,6 +140,8 @@
   background: linear-gradient(180deg, #f6fbf7 0%, #f1f8f3 100%);
   border-bottom: 1px solid #e1efe4;
   flex-shrink: 0;
+  max-height: 65%;
+  overflow-y: auto;
 }
 
 .setupPrompt {
@@ -295,6 +303,42 @@
   box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.12);
 }
 
+.voiceSetup {
+  min-width: 0;
+  margin: 0;
+  padding: 0.5rem 0 0;
+  border: 0;
+}
+
+.voiceDetails {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 1rem;
+  margin-top: 0.55rem;
+  font-size: 0.85rem;
+  color: #26452e;
+  overflow-wrap: anywhere;
+}
+
+.voiceDetails p,
+.voiceNotice {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  color: #4a6651;
+}
+
+.voiceField {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.voiceField select {
+  min-width: 0;
+}
+
 /* Conversation thread */
 .chatMessages {
   flex: 1;
@@ -332,10 +376,11 @@
 .message {
   display: flex;
   width: 100%;
+  gap: 0.5rem;
 }
 
 .user {
-  justify-content: flex-end;
+  flex-direction: row-reverse;
 }
 
 .assistant {

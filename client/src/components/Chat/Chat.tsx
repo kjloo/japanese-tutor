@@ -24,17 +24,51 @@ import {
   type TutorMessage,
 } from "../../api/llm";
 import { toApiError } from "../../api/client";
-import { transcribeSpeech } from "../../api/speech";
+import {
+  deleteLearnerAvatar,
+  fetchLearnerAvatarStatus,
+  fetchProfiles,
+  learnerAvatarUrl,
+  transcribeSpeech,
+  TTSMode,
+  uploadLearnerAvatar,
+  voiceProfileAvatarUrl,
+  type VoiceProfile,
+} from "../../api/speech";
+import {
+  CLONE_NAMES_REQUIRED,
+  cloneProfileLabel,
+  hasCloneNames,
+} from "../../api/speech/profileNames";
 import { fetchCapabilities } from "../../api/system";
 import AudioRecorder, {
   AudioRecorderHandle,
   MAX_RECORDING_MS,
 } from "../AudioRecorder/AudioRecorder";
+import { Avatar, AvatarUpload } from "../Avatar/Avatar";
 import TutorReplyPlayer from "../TTS/TutorReplyPlayer";
 import TutorPanel, { type TutorLessonState } from "./TutorPanel";
+import {
+  makeSessionVoice,
+  resolvePartnerVoice,
+  type PartnerVoice,
+} from "./partnerVoice";
 import styles from "./Chat.module.css";
 
-type ChatEntry = TutorMessage | { error: string };
+type ChatEntry =
+  | { role: ChatRole.USER; content: string }
+  | {
+      role: ChatRole.ASSISTANT;
+      content: string;
+      voice: PartnerVoice;
+      getSessionVoiceId?: () => Promise<string>;
+    }
+  | { error: string };
+
+const VOICE_OPTIONS = [
+  { value: TTSMode.GENERATE, label: "Generated voice" },
+  { value: TTSMode.CLONE, label: "Saved clone profile" },
+];
 
 enum VoiceStatus {
   IDLE = "idle",
@@ -96,6 +130,12 @@ function formatSessionTitle(
   return `${modeLabel} Practice · ${jlptLevel}`;
 }
 
+function toTutorMessages(entries: ChatEntry[]): TutorMessage[] {
+  return entries.flatMap((entry) =>
+    "role" in entry ? [{ role: entry.role, content: entry.content }] : [],
+  );
+}
+
 function isInteractiveTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
@@ -126,6 +166,19 @@ const Chat: FunctionComponent = () => {
   const [canSpeak, setCanSpeak] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState(VoiceStatus.IDLE);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [voiceMode, setVoiceMode] = useState(TTSMode.GENERATE);
+  const [generated, setGenerated] = useState(() => makeSessionVoice());
+  const [profiles, setProfiles] = useState<VoiceProfile[]>();
+  const [profileLoadFailed, setProfileLoadFailed] = useState(false);
+  const [profileId, setProfileId] = useState("");
+  const [moodId, setMoodId] = useState("");
+  const [hasLearnerAvatar, setHasLearnerAvatar] = useState(false);
+  const [learnerAvatarRevision, setLearnerAvatarRevision] = useState(0);
+  const [learnerAvatarBusy, setLearnerAvatarBusy] = useState(true);
+  const [learnerAvatarError, setLearnerAvatarError] = useState("");
+  const learnerPicture = hasLearnerAvatar
+    ? learnerAvatarUrl(learnerAvatarRevision)
+    : undefined;
   const messagesRef = useRef<HTMLDivElement>(null);
   const recorderRef = useRef<AudioRecorderHandle>(null);
   const sessionVersion = useRef(0);
@@ -135,9 +188,38 @@ const Chat: FunctionComponent = () => {
     selectedReplyIndex === undefined ? undefined : entries[selectedReplyIndex];
 
   const target = mode !== TutorMode.EVERYDAY ? targetItem.trim() : "";
+  const usableProfiles = profiles?.filter(hasCloneNames);
+  const profile =
+    usableProfiles?.find((item) => item.id === profileId) ??
+    usableProfiles?.[0];
+  const hasIncompleteProfiles = profiles?.some((item) => !hasCloneNames(item));
+  const mood =
+    profile?.moods.find((item) => item.id === moodId) ?? profile?.moods[0];
+  const partner = resolvePartnerVoice(
+    voiceMode,
+    generated.voice,
+    profile,
+    mood?.id,
+  );
+  const hasPartner = !!partner;
 
   useEffect(() => {
     void fetchCapabilities().then(({ stt }) => setCanSpeak(stt === true));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void fetchProfiles().then(
+      (saved) => {
+        if (active) setProfiles(saved);
+      },
+      () => {
+        if (active) setProfileLoadFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -145,11 +227,53 @@ const Chat: FunctionComponent = () => {
     if (container) container.scrollTop = container.scrollHeight;
   }, [entries]);
 
+  useEffect(() => {
+    let active = true;
+    void fetchLearnerAvatarStatus()
+      .then(
+        ({ has_avatar }) => {
+          if (active) setHasLearnerAvatar(has_avatar);
+        },
+        () => {
+          if (active)
+            setLearnerAvatarError("Could not load your profile picture.");
+        },
+      )
+      .finally(() => {
+        if (active) setLearnerAvatarBusy(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function changeLearnerAvatar(file?: File) {
+    setLearnerAvatarBusy(true);
+    setLearnerAvatarError("");
+    try {
+      if (file) {
+        const { has_avatar } = await uploadLearnerAvatar(file);
+        setHasLearnerAvatar(has_avatar);
+        setLearnerAvatarRevision((value) => value + 1);
+      } else {
+        await deleteLearnerAvatar();
+        setHasLearnerAvatar(false);
+      }
+    } catch (failure) {
+      setLearnerAvatarError(
+        toApiError(failure, "Could not update your profile picture.").message,
+      );
+    } finally {
+      setLearnerAvatarBusy(false);
+    }
+  }
+
   const addError = (message: string) => {
     setEntries((prev) => [...prev, { error: `Error: ${message}` }]);
   };
 
   const sendMessage = async (text: string) => {
+    if (!partner) return;
     const isFirstMessage = entries.length === 0;
     const nextEntries: ChatEntry[] = [
       ...entries,
@@ -163,15 +287,25 @@ const Chat: FunctionComponent = () => {
 
     try {
       const content = await sendTutorChat({
-        messages: nextEntries.filter(
-          (entry): entry is TutorMessage => "role" in entry,
-        ),
+        messages: toTutorMessages(nextEntries),
         jlpt_level: jlptLevel,
         register,
         mode,
+        partner_name: partner.japaneseName,
         ...(target ? { target_item: target } : {}),
       });
-      setEntries((prev) => [...prev, { role: ChatRole.ASSISTANT, content }]);
+      setEntries((prev) => [
+        ...prev,
+        {
+          role: ChatRole.ASSISTANT,
+          content,
+          voice: partner,
+          getSessionVoiceId:
+            partner.mode === TTSMode.GENERATE
+              ? generated.getSessionVoiceId
+              : undefined,
+        },
+      ]);
     } catch (error: unknown) {
       const message =
         error instanceof Error ? error.message : "An unexpected error occurred";
@@ -191,9 +325,7 @@ const Chat: FunctionComponent = () => {
     setLesson({ status: "loading" });
     try {
       const lesson = await explainPartnerReply({
-        messages: entries
-          .slice(0, index + 1)
-          .filter((entry): entry is TutorMessage => "role" in entry),
+        messages: toTutorMessages(entries.slice(0, index + 1)),
         jlpt_level: jlptLevel,
         register,
         mode,
@@ -220,6 +352,7 @@ const Chat: FunctionComponent = () => {
     setInput("");
     setSelectedReplyIndex(undefined);
     setLessons({});
+    setGenerated((previous) => makeSessionVoice(previous.voice));
   };
 
   // The recorder keeps the callbacks from when recording started.
@@ -273,7 +406,7 @@ const Chat: FunctionComponent = () => {
         !isInteractiveTarget(document.activeElement);
 
       if (isAltM || isSpaceOutsideInputs) {
-        if (!isRecording && isBusy) return;
+        if (!isRecording && (isBusy || !hasPartner)) return;
         event.preventDefault();
         recorderRef.current?.toggle();
       }
@@ -281,11 +414,11 @@ const Chat: FunctionComponent = () => {
 
     window.addEventListener("keydown", handleGlobalKeyDown);
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
-  }, [canSpeak, isBusy, isRecording]);
+  }, [canSpeak, hasPartner, isBusy, isRecording]);
 
   const handleSendMessage = () => {
     const text = input.trim();
-    if (!text || isBusy) return;
+    if (!text || isBusy || !partner) return;
     setInput("");
     void sendMessage(text);
   };
@@ -313,7 +446,15 @@ const Chat: FunctionComponent = () => {
     >
       <header className={styles.header}>
         <div className={styles.titleGroup}>
-          <span className={styles.eyebrow}>Conversation Partner</span>
+          <span className={styles.eyebrow}>
+            Conversation Partner
+            {partner ? (
+              <>
+                {" "}
+                · <span>{partner.displayName}</span>
+              </>
+            ) : null}
+          </span>
           <h1 className={styles.sessionTitle}>{sessionTitle}</h1>
         </div>
 
@@ -452,6 +593,124 @@ const Chat: FunctionComponent = () => {
               />
             </label>
           )}
+
+          <AvatarUpload
+            label="Your profile picture"
+            src={learnerPicture}
+            disabled={learnerAvatarBusy}
+            onUpload={(file) => void changeLearnerAvatar(file)}
+            onRemove={() => void changeLearnerAvatar()}
+          />
+          {learnerAvatarError && (
+            <p className={styles.voiceNotice} role="alert">
+              {learnerAvatarError}
+            </p>
+          )}
+
+          <fieldset className={styles.voiceSetup} disabled={isBusy}>
+            <legend className={styles.optionLabel}>
+              Conversation Partner voice
+            </legend>
+            <div
+              className={styles.pillGroup}
+              role="radiogroup"
+              aria-label="Partner voice"
+            >
+              {VOICE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={voiceMode === option.value}
+                  className={`${styles.pillButton} ${voiceMode === option.value ? styles.pillButtonSelected : ""}`}
+                  onClick={() => setVoiceMode(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            {voiceMode === TTSMode.GENERATE ? (
+              <div className={styles.voiceDetails}>
+                <div>
+                  <strong>{partner?.displayName}</strong>
+                  <p>{generated.voice.instruct}</p>
+                </div>
+                <button
+                  type="button"
+                  className={styles.headerButton}
+                  onClick={() =>
+                    setGenerated((previous) => makeSessionVoice(previous.voice))
+                  }
+                >
+                  New voice
+                </button>
+              </div>
+            ) : profiles?.length ? (
+              <div className={styles.voiceDetails}>
+                <label className={styles.voiceField}>
+                  Saved profile
+                  <select
+                    className={styles.targetInput}
+                    value={profile?.id ?? ""}
+                    onChange={(event) => {
+                      setProfileId(event.target.value);
+                      setMoodId("");
+                    }}
+                  >
+                    {!profile && (
+                      <option value="" disabled>
+                        No usable saved clones
+                      </option>
+                    )}
+                    {profiles?.map((item) => (
+                      <option
+                        key={item.id}
+                        value={item.id}
+                        disabled={!hasCloneNames(item)}
+                      >
+                        {cloneProfileLabel(item)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {mood ? (
+                  <label className={styles.voiceField}>
+                    Mood
+                    <select
+                      className={styles.targetInput}
+                      value={mood.id}
+                      onChange={(event) => setMoodId(event.target.value)}
+                    >
+                      {profile.moods.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.mood}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  profile && (
+                    <p className={styles.voiceNotice}>
+                      This profile has no saved moods.
+                    </p>
+                  )
+                )}
+                {hasIncompleteProfiles && (
+                  <p className={styles.voiceNotice} role="status">
+                    {CLONE_NAMES_REQUIRED}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className={styles.voiceNotice} role="status">
+                {profileLoadFailed
+                  ? "Could not load saved clone profiles. You can still use a generated voice."
+                  : profiles
+                    ? "No saved clone profiles yet. Create one in Text-to-Speech or choose a generated voice."
+                    : "Loading saved clone profiles…"}
+              </p>
+            )}
+          </fieldset>
         </section>
       )}
 
@@ -474,11 +733,29 @@ const Chat: FunctionComponent = () => {
         {entries.map((entry, index) => {
           const isError = "error" in entry;
           const isUser = !isError && entry.role === ChatRole.USER;
+          const voice =
+            !isError && entry.role === ChatRole.ASSISTANT
+              ? entry.voice
+              : undefined;
+          const cloneId =
+            voice?.mode === TTSMode.CLONE ? voice.profileId : undefined;
+          const clonePicture =
+            cloneId &&
+            profiles?.some((item) => item.id === cloneId && item.has_avatar)
+              ? voiceProfileAvatarUrl(cloneId)
+              : undefined;
           return (
             <div
               key={index}
               className={`${styles.message} ${isUser ? styles.user : styles.assistant}`}
             >
+              {!isError && (
+                <Avatar
+                  name={voice?.japaneseName ?? "You"}
+                  label={voice ? `${voice.displayName} avatar` : "Your avatar"}
+                  src={isUser ? learnerPicture : clonePicture}
+                />
+              )}
               <div
                 className={`${styles.messageContent} ${isError ? styles.errorBubble : ""}`}
               >
@@ -491,6 +768,8 @@ const Chat: FunctionComponent = () => {
                       <TutorReplyPlayer
                         className={styles.replyActions}
                         text={entry.content}
+                        {...entry.voice}
+                        getSessionVoiceId={entry.getSessionVoiceId}
                         autoPlay={index === entries.length - 1}
                         disabled={isRecording}
                       >
@@ -595,7 +874,7 @@ const Chat: FunctionComponent = () => {
                 setElapsedSeconds(0);
                 addError(message);
               }}
-              disabled={isBusy}
+              disabled={isBusy || !hasPartner}
               shortcutHint="Alt+M"
             />
           )}
@@ -605,7 +884,7 @@ const Chat: FunctionComponent = () => {
             aria-label="Send"
             title="Send (Enter)"
             onClick={handleSendMessage}
-            disabled={!input.trim() || isBusy}
+            disabled={!input.trim() || isBusy || !hasPartner}
           >
             <FontAwesomeIcon icon={faPaperPlane} />
           </button>

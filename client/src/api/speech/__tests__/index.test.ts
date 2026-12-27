@@ -3,12 +3,21 @@ import axios from "axios";
 import { ApiError, httpClient } from "../../client";
 import {
   fetchFurigana,
+  createSessionVoice,
   fetchProfiles,
   fetchLanguages,
   fetchSpeechStatus,
   generateSpeech,
   transcribeSpeech,
   previewVoiceMood,
+  renameVoiceProfile,
+  uploadVoiceProfileAvatar,
+  deleteVoiceProfileAvatar,
+  voiceProfileAvatarUrl,
+  fetchLearnerAvatarStatus,
+  uploadLearnerAvatar,
+  deleteLearnerAvatar,
+  learnerAvatarUrl,
   saveVoiceMood,
 } from "../index";
 
@@ -21,6 +30,19 @@ describe("api/speech", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("creates a generated session voice with the selected description", async () => {
+    const voice = { session_voice_id: "voice-id", transcript: "こんにちは。" };
+    const post = vi
+      .spyOn(httpClient, "post")
+      .mockResolvedValueOnce({ data: voice });
+    await expect(createSessionVoice("A calm voice")).resolves.toEqual(voice);
+    expect(post).toHaveBeenCalledWith(
+      "/api/speech/session-voice",
+      { instruct: "A calm voice" },
+      undefined,
+    );
   });
 
   it("posts the original text to the furigana endpoint and returns the formatted text", async () => {
@@ -61,6 +83,50 @@ describe("api/speech", () => {
       form,
       { responseType: "blob" },
     );
+  });
+
+  it("sends both names when renaming a profile", async () => {
+    const put = vi.spyOn(httpClient, "put").mockResolvedValue({ data: {} });
+    await renameVoiceProfile("profile", "Yui", "ゆい");
+    expect(put.mock.calls.map(([, body]) => body)).toEqual([
+      { name: "Yui", japanese_name: "ゆい" },
+    ]);
+  });
+
+  it("uses the local learner and clone avatar endpoints", async () => {
+    const put = vi.spyOn(httpClient, "put").mockResolvedValue({ data: {} });
+    const remove = vi
+      .spyOn(httpClient, "delete")
+      .mockResolvedValue({ data: undefined });
+    vi.spyOn(httpClient, "get").mockResolvedValue({
+      data: { has_avatar: false },
+    });
+    const file = new File(["image"], "avatar.png", { type: "image/png" });
+
+    await uploadVoiceProfileAvatar("profile/name", file);
+    await uploadLearnerAvatar(file);
+    expect(
+      put.mock.calls.map(([url, body]) => [
+        url,
+        (body as FormData).get("file"),
+      ]),
+    ).toEqual([
+      ["/api/speech/profiles/profile%2Fname/avatar", file],
+      ["/api/speech/learner/avatar", file],
+    ]);
+    expect(voiceProfileAvatarUrl("profile/name")).toBe(
+      "/api/speech/profiles/profile%2Fname/avatar",
+    );
+    expect(learnerAvatarUrl(1)).toBe("/api/speech/learner/avatar?revision=1");
+    await expect(fetchLearnerAvatarStatus()).resolves.toEqual({
+      has_avatar: false,
+    });
+    await deleteVoiceProfileAvatar("profile/name");
+    await deleteLearnerAvatar();
+    expect(remove.mock.calls.map(([url]) => url)).toEqual([
+      "/api/speech/profiles/profile%2Fname/avatar",
+      "/api/speech/learner/avatar",
+    ]);
   });
 
   it("fetches languages from /api/speech/languages and falls back to [] on error", async () => {

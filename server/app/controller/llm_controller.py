@@ -60,6 +60,7 @@ def chat(payload: dict) -> TutorChatResponse | JSONResponse:
                 target_item=form.target_item,
                 known_words=form.known_words,
                 max_tokens=form.max_tokens,
+                partner_name=form.partner_name,
             )
         }
     except Exception as e:  # noqa: BLE001

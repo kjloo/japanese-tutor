@@ -26,13 +26,16 @@ def test_create_profile_validates_upload_and_passes_it_to_repository(repo):
     with patch.object(
         controller.VoiceAudioEditor, "read_upload", return_value=validated
     ) as read:
-        result = controller.create_profile("Yui", "Calm", "Hello", upload)
+        result = controller.create_profile(
+            "Calm", "Hello", upload, name="Yui", japanese_name="ゆい"
+        )
 
     read.assert_called_once_with("ref.wav", upload.file)
     repo.save_mood.assert_called_once_with(
         None,
         None,
         name="Yui",
+        japanese_name="ゆい",
         mood="Calm",
         transcript="Hello",
         upload=validated,
