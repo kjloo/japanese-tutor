@@ -5,7 +5,7 @@ def test_copy_furigana(client):
     response = client.post("/api/speech/furigana", json={"text": " 高く\t跳ぶ。　"})
 
     assert response.status_code == 200
-    assert response.json() == {"text": "高[たか]く跳[と]ぶ。"}
+    assert response.json() == {"text": "高[たか]く 跳[と]ぶ。"}
 
 
 @pytest.mark.parametrize("payload", [{}, {"text": 7}, {"text": " \t\n　"}])

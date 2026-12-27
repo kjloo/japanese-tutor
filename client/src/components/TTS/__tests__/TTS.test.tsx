@@ -140,7 +140,9 @@ async function openGenerateVoice() {
 
 it("copies the formatted reading without editing the text to speak", async () => {
   vi.mocked(fetchProfiles).mockResolvedValue([]);
-  vi.mocked(fetchFurigana).mockResolvedValueOnce("高[たか]くスマホに");
+  vi.mocked(fetchFurigana).mockResolvedValueOnce(
+    "テンション 高[たか]くスマホに",
+  );
   const writeText = vi.fn().mockResolvedValue(undefined);
   const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", {
@@ -156,7 +158,7 @@ it("copies the formatted reading without editing the text to speak", async () =>
     fireEvent.change(field, { target: { value: " \t　" } });
     expect(button).toBeDisabled();
 
-    const source = "高く\n スマホに　";
+    const source = "テンション高く\n スマホに　";
     fireEvent.change(field, { target: { value: source } });
     fireEvent.click(button);
     expect(button).toBeDisabled();
@@ -164,7 +166,7 @@ it("copies the formatted reading without editing the text to speak", async () =>
     expect(
       await screen.findByText("Copied with furigana."),
     ).toBeInTheDocument();
-    expect(writeText).toHaveBeenCalledWith("高[たか]くスマホに");
+    expect(writeText).toHaveBeenCalledWith("テンション 高[たか]くスマホに");
     expect(field).toHaveValue(source);
     expect(button).toBeEnabled();
   } finally {
