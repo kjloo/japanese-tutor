@@ -59,29 +59,39 @@ to FastAPI.
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
 | `WaveformEditor` | Shows the reference audio waveform from the original WAV. Trim handles can be dragged or moved with arrow keys (0.05 s, Shift 0.5 s); dragging across the waveform selects a middle section to play or remove, and removed sections can be restored. **Set exact times** has numeric trim and selection inputs. **Clip volume** ranges from -12 to +12 dB and warns when the edit would clip. One player switches between **Original** and **Edited**; Edited playback renders the recipe on the server when Play is clicked. **Undo** (Ctrl/Cmd+Z) and **Revert to saved** change only the audio edits. | `GET /api/speech/profiles/{profile_id}/moods/{mood_id}/audio`, `POST /api/speech/profiles/preview`, `POST /api/speech/profiles/{profile_id}/moods/{mood_id}/preview` |
 
-**Chat** offers a **JLPT Level** (N5–N1), **Register** (Casual or
-Professional), and **Mode** (Everyday, Vocabulary, or Grammar). Vocabulary
-and Grammar have an optional **Target** field; when blank, the tutor can
-choose the target. Learners can ask for a situation or let one develop in
-the conversation. Each send includes the thread, excluding local error
-bubbles. **New Session** clears the conversation and draft but keeps the
-tutor settings. The conversation is not persisted.
+**Chat** displays a dynamic session title at the top reflecting the active
+settings (for example, `Casual Everyday · N5` or `Vocabulary: 忘れ物 · N4`)
+alongside a **Session setup** / **Hide setup** toggle and **New Session**.
+The hideable **What do you want to practice?** setup panel lets learners pick
+a **Mode** (Everyday, Vocabulary, or Grammar), **JLPT Level** (N5–N1), and
+**Register** (Casual or Professional), revealing an optional **Target** field
+only for Vocabulary and Grammar; when blank, the tutor chooses the target.
+Setup opens by default on an empty thread, collapses automatically on the
+first sent message, and can be toggled at any time. Learners can ask for a
+situation or let one develop in the conversation. Each send includes the
+thread, excluding local error bubbles. **New Session** clears the conversation
+and draft but keeps the tutor settings. The conversation is not persisted.
 
-When the `stt` capability is on, **Start recording** records a turn; the
-transcript is sent as the learner's message without editing, and a typed
-draft is left alone. Every tutor reply has a `TutorReplyPlayer`, which
-generates speech in **Generate Voice** mode, and the newest one plays when it
-arrives. Reply audio pauses, and does not start, while recording. Once a
-reply's audio exists, **Download** saves that same MP3 without generating it
-again.
+When the `stt` capability is on, a compact microphone icon button sits inside
+the message box. Clicking it — or pressing `Alt+M` anywhere in Chat, or
+`Space` when focus is outside inputs and buttons — starts or stops recording;
+`Escape` cancels an active recording without sending. While listening, a
+status bar above the message box shows live listening feedback with an elapsed
+timer and a **Cancel** button. Completed transcripts are sent as the learner's
+message without editing, leaving any typed draft alone. Every tutor reply has
+a `TutorReplyPlayer`, which generates speech in **Generate Voice** mode, and
+the newest one plays when it arrives. Reply audio pauses, and does not start,
+while recording. Once a reply's audio exists, **Download** saves that same MP3
+without generating it again.
 
-`AudioRecorder` (used by `Chat`) records with `MediaRecorder` in the first
-supported of WebM/Opus, WebM, MP4, or Ogg/Opus, stops after 60 seconds,
-releases the microphone when recording ends or it unmounts, and reports
-denied or missing microphones, unsupported browsers, and empty recordings.
-`transcribeSpeech` in `src/api/speech` uploads the recording to
-`POST /api/speech/transcribe`; the server reports whether that route is
-available as the `stt` capability.
+`AudioRecorder` (used by `Chat`) renders a compact microphone/stop icon button,
+exposes imperative `toggle` and `cancel` controls, records with `MediaRecorder`
+in the first supported of WebM/Opus, WebM, MP4, or Ogg/Opus, stops after 60
+seconds, tracks elapsed seconds, releases the microphone when recording ends,
+is cancelled, or unmounts, and reports denied or missing microphones,
+unsupported browsers, and empty recordings. `transcribeSpeech` in
+`src/api/speech` uploads the recording to `POST /api/speech/transcribe`; the
+server reports whether that route is available as the `stt` capability.
 
 In both TTS modes, **Copy with furigana** beside **Text to speak** uses
 `POST /api/speech/furigana` to copy Japanese text with bracketed hiragana

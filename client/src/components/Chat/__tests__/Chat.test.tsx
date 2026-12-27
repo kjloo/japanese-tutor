@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { forwardRef, useImperativeHandle, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../api/client";
 import {
@@ -10,6 +11,7 @@ import {
 } from "../../../api/llm";
 import { generateSpeech, transcribeSpeech } from "../../../api/speech";
 import { fetchCapabilities } from "../../../api/system";
+import type { AudioRecorderHandle } from "../../AudioRecorder/AudioRecorder";
 import Chat from "../Chat";
 
 vi.mock("../../../api/llm", async (importOriginal) => ({
@@ -26,24 +28,69 @@ vi.mock("../../../api/speech", async (importOriginal) => ({
 vi.mock("../../../api/system", () => ({ fetchCapabilities: vi.fn() }));
 
 vi.mock("../../AudioRecorder/AudioRecorder", () => ({
-  default: (props: {
-    onStart: () => void;
-    onRecorded: (audio: Blob) => void;
-    onError: (message: string) => void;
-    disabled: boolean;
-  }) => (
-    <>
-      <button type="button" disabled={props.disabled} onClick={props.onStart}>
-        Start recording
-      </button>
-      <button type="button" onClick={() => props.onRecorded(new Blob(["a"]))}>
-        Stop recording
-      </button>
-      <button type="button" onClick={() => props.onError("Mic denied")}>
-        Fail recording
-      </button>
-    </>
-  ),
+  MAX_RECORDING_MS: 60_000,
+  default: forwardRef<
+    AudioRecorderHandle,
+    {
+      onStart?: () => void;
+      onRecorded: (audio: Blob) => void;
+      onError: (message: string) => void;
+      onCancel?: () => void;
+      onElapsedChange?: (seconds: number) => void;
+      disabled?: boolean;
+    }
+  >(function MockAudioRecorder(props, ref) {
+    const [recording, setRecording] = useState(false);
+
+    const start = () => {
+      if (props.disabled) return;
+      setRecording(true);
+      props.onElapsedChange?.(0);
+      props.onStart?.();
+    };
+
+    const stop = () => {
+      setRecording(false);
+      props.onRecorded(new Blob(["a"]));
+    };
+
+    const cancel = () => {
+      if (!recording) return;
+      setRecording(false);
+      props.onCancel?.();
+    };
+
+    useImperativeHandle(ref, () => ({
+      toggle: () => {
+        if (recording) stop();
+        else start();
+      },
+      cancel,
+    }));
+
+    return (
+      <>
+        {recording ? (
+          <button type="button" onClick={stop}>
+            Stop recording
+          </button>
+        ) : (
+          <button type="button" disabled={props.disabled} onClick={start}>
+            Start recording
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setRecording(false);
+            props.onError("Mic denied");
+          }}
+        >
+          Fail recording
+        </button>
+      </>
+    );
+  }),
 }));
 
 const send = vi.mocked(sendTutorChat);
@@ -60,6 +107,18 @@ function transcription(text: string) {
     provider: "faster-whisper",
     model: "small",
   };
+}
+
+function selectOption(groupName: string, optionName: string) {
+  const group = screen.getByRole("radiogroup", { name: groupName });
+  fireEvent.click(within(group).getByRole("radio", { name: optionName }));
+}
+
+function expectSelected(groupName: string, optionName: string) {
+  const group = screen.getByRole("radiogroup", { name: groupName });
+  expect(
+    within(group).getByRole("radio", { name: optionName }),
+  ).toHaveAttribute("aria-checked", "true");
 }
 
 async function record() {
@@ -88,11 +147,17 @@ describe("Chat", () => {
     URL.revokeObjectURL = vi.fn();
   });
 
-  it("shows defaults, keeps the target out of everyday mode, and skips blank messages", () => {
+  it("shows the session title at the top, defaults in setup, and skips blank messages", () => {
     render(<Chat />);
-    expect(screen.getByLabelText("JLPT Level")).toHaveValue(JLPTLevel.N5);
-    expect(screen.getByLabelText("Register")).toHaveValue(TutorRegister.CASUAL);
-    expect(screen.getByLabelText("Mode")).toHaveValue(TutorMode.EVERYDAY);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Casual Everyday · N5" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("What do you want to practice?"),
+    ).toBeInTheDocument();
+    expectSelected("JLPT Level", JLPTLevel.N5);
+    expectSelected("Register", "Casual");
+    expectSelected("Mode", "Everyday");
     expect(
       screen.queryByLabelText("Target (optional)"),
     ).not.toBeInTheDocument();
@@ -101,25 +166,59 @@ describe("Chat", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("sends the selected settings, optional target, and complete thread", async () => {
+  it("lets the user hide and reopen session setup and updates the session title", () => {
+    render(<Chat />);
+    const toggle = screen.getByRole("button", { name: "Hide setup" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(toggle);
+    expect(
+      screen.queryByText("What do you want to practice?"),
+    ).not.toBeInTheDocument();
+
+    const reopen = screen.getByRole("button", { name: "Session setup" });
+    expect(reopen).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(reopen);
+    expect(
+      screen.getByText("What do you want to practice?"),
+    ).toBeInTheDocument();
+
+    selectOption("JLPT Level", JLPTLevel.N4);
+    selectOption("Mode", "Vocabulary");
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Vocabulary Practice · N4",
+      }),
+    ).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Target (optional)"), {
+      target: { value: "忘れ物" },
+    });
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Vocabulary: 忘れ物 · N4",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("sends the selected settings, optional target, complete thread, and collapses setup on first send", async () => {
     send
       .mockResolvedValueOnce("駅で忘れ物をしたの？")
       .mockResolvedValueOnce("そうなんだ。");
     render(<Chat />);
-    fireEvent.change(screen.getByLabelText("JLPT Level"), {
-      target: { value: JLPTLevel.N4 },
-    });
-    fireEvent.change(screen.getByLabelText("Register"), {
-      target: { value: TutorRegister.PROFESSIONAL },
-    });
-    fireEvent.change(screen.getByLabelText("Mode"), {
-      target: { value: TutorMode.VOCABULARY },
-    });
+    selectOption("JLPT Level", JLPTLevel.N4);
+    selectOption("Register", "Professional");
+    selectOption("Mode", "Vocabulary");
     fireEvent.change(screen.getByLabelText("Target (optional)"), {
       target: { value: " 忘れ物 " },
     });
     submit("駅で練習したいです");
     await screen.findByText("駅で忘れ物をしたの？");
+    expect(
+      screen.queryByText("What do you want to practice?"),
+    ).not.toBeInTheDocument();
 
     submit("はい");
     await screen.findByText("そうなんだ。");
@@ -141,9 +240,7 @@ describe("Chat", () => {
       .mockRejectedValueOnce(new Error("Unavailable"))
       .mockResolvedValue("こんにちは");
     render(<Chat />);
-    fireEvent.change(screen.getByLabelText("Mode"), {
-      target: { value: TutorMode.GRAMMAR },
-    });
+    selectOption("Mode", "Grammar");
     expect(screen.getByLabelText("Target (optional)")).toHaveValue("");
     submit("はじめまして");
     await screen.findByRole("alert");
@@ -159,7 +256,9 @@ describe("Chat", () => {
     fireEvent.click(screen.getByRole("button", { name: "New Session" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText("元気ですか")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Mode")).toHaveValue(TutorMode.GRAMMAR);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Grammar Practice · N5" }),
+    ).toBeInTheDocument();
     submit("新しい話");
     await screen.findByText("こんにちは");
     expect(send.mock.calls[2][0].messages).toEqual([
@@ -215,6 +314,54 @@ describe("Chat", () => {
     );
   });
 
+  it("shows listening feedback and supports Alt+M, Space, and Escape shortcuts", async () => {
+    capabilities.mockResolvedValue({ chat: true, tts: true, stt: true });
+    transcribe.mockResolvedValue(transcription("こんにちは"));
+    send.mockResolvedValue("こんにちは！");
+    render(<Chat />);
+    await screen.findByRole("button", { name: "Start recording" });
+
+    // Alt+M starts recording even when focus is inside the message input
+    const input = screen.getByRole("textbox", { name: "Message" });
+    input.focus();
+    fireEvent.keyDown(input, { code: "KeyM", key: "m", altKey: true });
+    expect(screen.getByRole("status")).toHaveTextContent("Listening");
+    expect(screen.getByRole("status")).toHaveTextContent("0:00");
+
+    // Space while typing inside the message input should NOT toggle recording
+    fireEvent.keyDown(input, { code: "Space", key: " " });
+    expect(screen.getByRole("status")).toHaveTextContent("Listening");
+
+    // Escape cancels recording without transcribing or sending
+    fireEvent.keyDown(window, { code: "Escape", key: "Escape" });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(transcribe).not.toHaveBeenCalled();
+
+    // Space outside inputs toggles recording on and off to send
+    input.blur();
+    fireEvent.keyDown(document.body, { code: "Space", key: " " });
+    expect(screen.getByRole("status")).toHaveTextContent("Listening");
+    fireEvent.keyDown(document.body, { code: "Space", key: " " });
+
+    await screen.findByText("こんにちは！");
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores keyboard shortcuts while IME composition is active", async () => {
+    capabilities.mockResolvedValue({ chat: true, tts: true, stt: true });
+    render(<Chat />);
+    await screen.findByRole("button", { name: "Start recording" });
+
+    fireEvent.keyDown(window, {
+      code: "KeyM",
+      key: "m",
+      altKey: true,
+      isComposing: true,
+    });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("uses the settings chosen while recording", async () => {
     capabilities.mockResolvedValue({ chat: true, tts: true, stt: true });
     transcribe.mockResolvedValue(transcription("はい"));
@@ -224,9 +371,7 @@ describe("Chat", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Start recording" }),
     );
-    fireEvent.change(screen.getByLabelText("JLPT Level"), {
-      target: { value: JLPTLevel.N2 },
-    });
+    selectOption("JLPT Level", JLPTLevel.N2);
     fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
     await screen.findByText("うん。");
 
