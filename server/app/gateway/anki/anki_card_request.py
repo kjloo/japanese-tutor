@@ -11,4 +11,4 @@ class AnkiCardRequest:
     settings: dict[str, str]
     values: AnkiValues | None = None
     audio_filename: str | None = None
-    audio_field: str = "sentence_audio"
+    word_audio_filename: str | None = None

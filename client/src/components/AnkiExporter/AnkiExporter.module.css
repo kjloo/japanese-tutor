@@ -105,6 +105,40 @@
   color: #45634d;
 }
 
+.heading .help {
+  font-size: 0.8rem;
+}
+
+.gear {
+  display: grid;
+  width: 2.35rem;
+  height: 2.35rem;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  margin: 0;
+  background: #e1f0e5;
+  color: #225236;
+  border: 1px solid #c7dfcc;
+}
+
+.gear:hover:not(:disabled) {
+  background: #cfe8d5;
+}
+
+.mappingLabel {
+  font-size: 0.78rem;
+  color: #45634d;
+  overflow-wrap: anywhere;
+}
+
+.fieldTitle {
+  display: flex;
+  gap: 0.25rem 0.6rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
 .box {
   min-width: 0;
   padding: 0.9rem;

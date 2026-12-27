@@ -31,41 +31,51 @@ def create_card(req: AnkiCardRequest, values: AnkiValues) -> int:
         "tags": ["tinkerm0nk3y808"],
     }
 
-    stored_name = None
-    media_name = None
-    if audio_fields and req.audio_filename is not None:
-        path, media_name = _plan_audio(req.audio_filename)
+    stored_names = {}
+    planned = {
+        filename: _plan_audio(filename)
+        for filename in dict.fromkeys(audio_fields.values())
+    }
+    if planned:
         _preflight_note(
             {
                 **note,
                 "fields": {
                     **fields,
-                    **dict.fromkeys(audio_fields, f"[sound:{media_name}]"),
+                    **{
+                        field: f"[sound:{planned[filename][1]}]"
+                        for field, filename in audio_fields.items()
+                    },
                 },
             }
         )
-        stored_name = _store_audio(path, media_name)
-        fields.update(dict.fromkeys(audio_fields, f"[sound:{stored_name}]"))
+        stored_names = {
+            filename: _store_audio(*media) for filename, media in planned.items()
+        }
+        fields.update(_audio_references(audio_fields, stored_names))
 
     try:
         response = anki_gateway.post("addNote", {"note": note})
     except ServiceError as exc:
         if "duplicate" not in str(exc).casefold():
             raise
-        media_may_remain = stored_name is not None
+        media_may_remain = bool(stored_names)
         if (
-            stored_name is not None
-            and stored_name == media_name
-            and isinstance(exc, anki_gateway.AnkiConnectError)
+            isinstance(exc, anki_gateway.AnkiConnectError)
             and exc.detail.casefold() == "cannot create note because it is a duplicate"
         ):
-            try:
-                anki_gateway.post("deleteMediaFile", {"filename": stored_name})
-                media_may_remain = False
-            except ServiceError as cleanup_error:
-                logger.warning(
-                    "Could not remove unreferenced Anki audio: %s", cleanup_error
-                )
+            media_may_remain = False
+            for filename, stored_name in stored_names.items():
+                if stored_name != planned[filename][1]:
+                    media_may_remain = True
+                    continue
+                try:
+                    anki_gateway.post("deleteMediaFile", {"filename": stored_name})
+                except ServiceError as cleanup_error:
+                    media_may_remain = True
+                    logger.warning(
+                        "Could not remove unreferenced Anki audio: %s", cleanup_error
+                    )
         raise DuplicateAnkiNoteError(media_may_remain=media_may_remain) from exc
     if not response:
         raise ValueError("Failed to create card in Anki")
@@ -102,10 +112,14 @@ def update_card(req: AnkiCardRequest, note_id: int) -> dict[str, str]:
         raise ValueError("Provide at least one non-empty mapped field to update")
     if any(field not in target.get("fields", {}) for field in [*fields, *audio_fields]):
         raise ValueError("A mapped field does not exist on the selected Anki note")
-    if audio_fields and req.audio_filename is not None:
-        path, media_name = _plan_audio(req.audio_filename)
-        stored_name = _store_audio(path, media_name)
-        fields.update(dict.fromkeys(audio_fields, f"[sound:{stored_name}]"))
+    planned = {
+        filename: _plan_audio(filename)
+        for filename in dict.fromkeys(audio_fields.values())
+    }
+    stored_names = {
+        filename: _store_audio(*media) for filename, media in planned.items()
+    }
+    fields.update(_audio_references(audio_fields, stored_names))
 
     anki_gateway.post("updateNoteFields", {"note": {"id": note_id, "fields": fields}})
     return fields
@@ -124,9 +138,7 @@ def find_notes(deck_id: int, query: str = "") -> list[dict]:
         {
             "note_id": note["noteId"],
             "model_name": note["modelName"],
-            "fields": {
-                field: data["value"][:160] for field, data in note["fields"].items()
-            },
+            "fields": {field: data["value"] for field, data in note["fields"].items()},
         }
         for note in notes
     ]
@@ -167,7 +179,7 @@ def _notes_in_deck(notes: list[dict], deck_name: str) -> list[dict]:
 
 def _mapped_fields(
     req: AnkiCardRequest, values: AnkiValues, *, generate_furigana: bool = False
-) -> tuple[dict[str, str], list[str]]:
+) -> tuple[dict[str, str], dict[str, str]]:
     available = values.to_dict()
     if (
         generate_furigana
@@ -181,14 +193,25 @@ def _mapped_fields(
         for key, value in req.settings.items()
         if isinstance(available.get(value), str) and available[value].strip()
     }
-    audio_fields = [
-        key
+    recordings = {
+        "sentence_audio": req.audio_filename,
+        "audio": req.word_audio_filename,
+    }
+    audio_fields = {
+        key: filename
         for key, value in req.settings.items()
-        if req.audio_filename is not None
-        and value == req.audio_field
-        and key not in fields
-    ]
+        if (filename := recordings.get(value)) and key not in fields
+    }
     return fields, audio_fields
+
+
+def _audio_references(
+    audio_fields: dict[str, str], stored_names: dict[str, str]
+) -> dict[str, str]:
+    return {
+        field: f"[sound:{stored_names[filename]}]"
+        for field, filename in audio_fields.items()
+    }
 
 
 def _plan_audio(filename: str) -> tuple[Path, str]:

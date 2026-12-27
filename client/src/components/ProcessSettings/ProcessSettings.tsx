@@ -38,7 +38,8 @@ const ProcessSettings: FunctionComponent<ProcessSettingsProps> = ({
         const fetchedConfigs = await fetchAnkiConfigs(AnkiSource.MINING);
         setConfigs(fetchedConfigs);
         setSelectedConfig(
-          fetchedConfigs.length > 0 ? fetchedConfigs[0]._id : "",
+          (fetchedConfigs.find((item) => item.is_default) ?? fetchedConfigs[0])
+            ?._id ?? "",
         );
       } catch (error) {
         console.error("Error fetching configs:", error);

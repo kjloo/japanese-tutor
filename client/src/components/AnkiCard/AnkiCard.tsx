@@ -39,6 +39,7 @@ const AnkiCard: FunctionComponent<AnkiCardProps> = ({
   const [deck, setDeck] = useState<string>();
   const [model, setModel] = useState<string>();
   const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [isDefault, setIsDefault] = useState(false);
   const [editingFields, setEditingFields] = useState(false);
   const [modelFields, setModelFields] = useState<string[]>([]);
   const [sourceFields, setSourceFields] = useState<string[]>([]);
@@ -62,6 +63,7 @@ const AnkiCard: FunctionComponent<AnkiCardProps> = ({
     setDeck(config?.deck_name);
     setModel(config?.model_name);
     setMapping(config?.settings ?? {});
+    setIsDefault(config?.is_default ?? false);
   }
 
   useEffect(() => {
@@ -149,15 +151,23 @@ const AnkiCard: FunctionComponent<AnkiCardProps> = ({
         model_name: modelName,
         source,
         settings,
+        is_default: isDefault,
         ...(selectedConfig ? { id: selectedConfig._id } : {}),
       });
       const config = saved.config;
       if (config) {
-        setConfigs((items) =>
-          items.some((item) => item._id === config._id)
-            ? items.map((item) => (item._id === config._id ? config : item))
-            : [...items, config],
-        );
+        setConfigs((items) => {
+          const others = items.map((item) =>
+            item._id === config._id
+              ? config
+              : config.is_default
+                ? { ...item, is_default: false }
+                : item,
+          );
+          return others.some((item) => item._id === config._id)
+            ? others
+            : [...others, config];
+        });
         selectConfig(config);
       }
       setStatus(saved.message);
@@ -366,6 +376,17 @@ const AnkiCard: FunctionComponent<AnkiCardProps> = ({
                 </div>
               ))}
             </div>
+            <label className={commonStyles.configRow}>
+              <span className={commonStyles.configLabel}>
+                Set as default for {sourceLabels[source]}
+              </span>
+              <input
+                type="checkbox"
+                checked={isDefault}
+                disabled={saving}
+                onChange={(event) => setIsDefault(event.target.checked)}
+              />
+            </label>
           </div>
           <button
             type="button"

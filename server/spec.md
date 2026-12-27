@@ -118,9 +118,14 @@ generates furigana locally. Only `include_translation: true` sends the
 sentence to the configured LLM for an English translation. The flag defaults
 to false. When translation is not requested or the provider is unavailable,
 translation is null and dictionary values and furigana are still returned.
+Conjugation and pitch accent come from UniDic token features when available.
+When `include_word_audio: true` and `word_audio_voice` supplies TTS voice
+parameters, the selected word is synthesized as its own clip. The filename
+is null if audio is not requested or a word, voice or TTS provider is
+unavailable; the other prepared values still return.
 
-- **Body**: `{"sentence": string, "word"?: string, "include_translation"?: boolean}`
-- **Response**: `{"sentence_furigana": string, "translation": string | null, "words": [{"word": string, "values": {<key>: string}}], "selected_word": string | null, "values": {<key>: string}}`
+- **Body**: `{"sentence": string, "word"?: string, "include_translation"?: boolean, "include_word_audio"?: boolean, "word_audio_voice"?: {<TTS voice parameters>}}`
+- **Response**: `{"sentence_furigana": string, "translation": string | null, "words": [{"word": string, "values": {<key>: string}}], "selected_word": string | null, "word_audio_filename": string | null, "values": {<key>: string}}`
 
 ### POST /api/anki/decks/{deck_id}/cards
 Creates an Anki note in `deck_name` with note type `model_name`. Each key in
@@ -130,13 +135,13 @@ note values used by mining; an explicit empty object does not use those defaults
 Server callers can also supply typed values from a word entry and example.
 
 If a sentence is provided and `sentence_furigana` is mapped but missing,
-the server generates bracketed hiragana readings. An optional `audio_filename`
-must be a generated MP3 basename in the TTS output directory. The server
+the server generates bracketed hiragana readings. Optional `audio_filename`
+and `word_audio_filename` identify distinct generated MP3 basenames in the TTS
+output directory. The server
 checks whether Anki can add the note before uploading audio. It stores the
 audio under a distinct unused media name with replacement disabled, then
-creates the note. The resulting `[sound:…]` reference
-fills only the mapped `sentence_audio` source by default. Explicit
-`audio_field: "audio"` targets word audio instead. Unmapped destinations or
+creates the note. Each resulting `[sound:…]` reference fills only its own
+mapped source: `sentence_audio` or `audio`, respectively. Unmapped destinations or
 explicitly supplied audio values are not replaced. AnkiConnect errors fail the
 request even when returned in HTTP 200. After creation the server best-effort
 opens the note with `guiEditNote`. Duplicate notes return `409` with
@@ -147,13 +152,13 @@ only the newly uploaded file when Anki returned its exact unused name.
 Uncertain add outcomes and unexpected media names never trigger deletion.
 Other preflight rejections return `400`; AnkiConnect failures return `502`.
 
-- **Body**: `{"deck_name": string, "model_name": string, "settings": {<field>: <key>}, "values"?: {<key>: string}, "audio_filename"?: string, "audio_field"?: "sentence_audio" | "audio"}`
+- **Body**: `{"deck_name": string, "model_name": string, "settings": {<field>: <key>}, "values"?: {<key>: string}, "audio_filename"?: string, "word_audio_filename"?: string}`
 - **Response**: `{"note": <note_id>}`
 
 ### GET /api/anki/decks/{deck_id}/notes
 Lists up to 50 note previews from the selected deck for explicit updates.
 An optional `query` searches note text with Anki. Each result includes
-`note_id`, `model_name` and a `fields` map of names to preview strings.
+`note_id`, `model_name` and a `fields` map of names to full saved values.
 
 ### PUT /api/anki/decks/{deck_id}/cards/{note_id}
 Updates the specified Anki note using the same body as create. The server
@@ -193,6 +198,9 @@ Names are unique; responses serialize MongoDB IDs as string `_id` fields
 Creates or updates an Anki card configuration.
 
 - **Body**: `{"name": string, "deck_id": int, "deck_name": string, "model_id": int, "model_name": string, "settings": {...}, "id"?: string, "source"?: "tts" | "mining" | "chat"}`. The default source is `mining`.
+- **Default**: Optional boolean `is_default` (defaults to `false`). Setting it
+  to `true` clears the previous default for that source only. Configurations
+  store a field mapping, not a target note.
 - **Response**: `{"message": "Anki configuration saved successfully.", "config": AnkiSettings}`
 
 ### GET /api/video/stream/{source}

@@ -22,10 +22,10 @@ import {
   fetchProfiles,
   fetchLanguages,
   generateSpeech,
-  GenerateSpeechPayload,
   TTSMode,
   VoiceProfile,
 } from "../../api/speech";
+import type { AnkiWordAudioVoice } from "../../api/anki";
 import {
   CLONE_NAMES_REQUIRED,
   cloneProfileLabel,
@@ -131,7 +131,10 @@ const TTS: FunctionComponent = () => {
   const [error, setError] = useState("");
   const [mp3Url, setMp3Url] = useState("");
   const [mp3Filename, setMp3Filename] = useState("");
-  const [generatedText, setGeneratedText] = useState("");
+  const [generatedSpeech, setGeneratedSpeech] = useState<{
+    text: string;
+    voice: AnkiWordAudioVoice;
+  } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
 
   useEffect(() => {
@@ -261,11 +264,9 @@ const TTS: FunctionComponent = () => {
     setMp3Filename("");
     setExportOpen(false);
 
-    const payload: GenerateSpeechPayload = {
+    const voice: AnkiWordAudioVoice = {
       mode,
-      text,
       lang: selectedLang,
-      filename,
     };
 
     if (isVoiceClone) {
@@ -274,22 +275,22 @@ const TTS: FunctionComponent = () => {
         setError(CLONE_NAMES_REQUIRED);
         return;
       }
-      payload.name = selectedProfile.name;
-      payload.ref = selectedMood;
+      voice.name = selectedProfile.name;
+      voice.ref = selectedMood;
     } else {
-      payload.instruct = instruct;
-      payload.temperature = Number(temperature);
-      payload.top_k = Number(topK);
-      payload.top_p = Number(topP);
-      payload.repetition_penalty = Number(repetitionPenalty);
-      payload.max_tokens = Number(maxTokens);
+      voice.instruct = instruct;
+      voice.temperature = Number(temperature);
+      voice.top_k = Number(topK);
+      voice.top_p = Number(topP);
+      voice.repetition_penalty = Number(repetitionPenalty);
+      voice.max_tokens = Number(maxTokens);
     }
 
     try {
-      const result = await generateSpeech(payload);
+      const result = await generateSpeech({ ...voice, text, filename });
       setMp3Url(result.url);
       setMp3Filename(result.filename);
-      setGeneratedText(payload.text);
+      setGeneratedSpeech({ text, voice });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Generation failed");
     }
@@ -751,12 +752,13 @@ const TTS: FunctionComponent = () => {
           </div>
         </div>
       )}
-      {mp3Url && mp3Filename && exportOpen && (
+      {mp3Url && mp3Filename && exportOpen && generatedSpeech && (
         <AnkiExporter
           key={mp3Filename}
           source={AnkiSource.TTS}
           audioFilename={mp3Filename}
-          sentence={generatedText}
+          sentence={generatedSpeech.text}
+          wordAudioVoice={generatedSpeech.voice}
         />
       )}
     </div>

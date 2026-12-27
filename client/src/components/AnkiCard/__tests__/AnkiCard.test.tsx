@@ -31,6 +31,7 @@ it("creates a source-specific config from the actual note type fields", async ()
     deck_name: "Japanese",
     model_id: 20,
     model_name: "Custom",
+    is_default: true,
     settings: { "My Expression": "sentence", Clip: "audio" },
   };
   const config = { ...payload, _id: "config-1" };
@@ -58,6 +59,7 @@ it("creates a source-specific config from the actual note type fields", async ()
   fireEvent.change(screen.getByRole("combobox", { name: "Clip" }), {
     target: { value: "audio" },
   });
+  fireEvent.click(screen.getByLabelText("Set as default for TTS"));
   fireEvent.click(screen.getByRole("button", { name: "Save Configuration" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Saved");
   expect(fetchAnkiConfigs).toHaveBeenCalledWith(AnkiSource.TTS);

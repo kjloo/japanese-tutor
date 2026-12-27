@@ -144,32 +144,42 @@ Open **Export to Anki** next to the download link to see the audio filename
 and the sentence used to generate that clip. After loading the configuration
 list, export prepares bracketed furigana and local dictionary values for the
 first candidate word. It requests English translation from the configured LLM
-only if the selected configuration maps translation or you click **Translate**.
-**Word from sentence** changes the dictionary values to the
-chosen word. All text values remain editable, including when translation
-or lookup is unavailable. **Refresh suggestions** reprocesses the current
-sentence without replacing manual edits, and **Generate furigana** fills in
-the reading on demand. Choose a saved TTS
+only if the selected configuration maps translation. Editing the sentence
+automatically prepares fresh suggestions; **Word from sentence** changes
+untouched dictionary values to those of the chosen word. Preparation keeps
+manual edits and deliberate blanks. Mapped text values remain editable,
+including when translation or lookup is unavailable. Conjugation and pitch
+accent are filled from UniDic when present. Choose a saved TTS
 configuration or use **Manage Anki configurations** to choose an Anki deck
 and note type, then select one source value per destination field. Saving
-refreshes the export configuration list. The shared `AnkiExporter` accepts
-a TTS, Mining or Chat source. **Create new card** is the default and a
+refreshes the export configuration list. **Set as default** in the settings
+gear saves one default mapping per source. The shared `AnkiExporter` accepts
+a TTS, Mining or Chat source and starts with its default mapping (or the
+first saved mapping when none is marked default). The draft shows only
+mapped outputs and which Anki fields receive them. **Create new card** is the default and a
 duplicate shows a conflict without updating the existing note.
 **Find matching card to update** opens Update mode and searches the selected
 deck using the first non-blank mapped value from the draft. It keeps all
 draft edits and leaves the note selection empty, even for one match.
 You can also choose **Update existing card** directly and search the deck.
-Pick a note of the configured type and select which non-blank fields (or
-audio mapping) to update. The exporter shows the selected note's ID and
+Pick a specific note of the configured type; presets never remember a
+target. The exporter compares draft values against the note's full saved
+values and sends only filled fields whose values differ. With no changes,
+Update is disabled. The exporter shows the selected note's ID and
 current fields alongside a before-and-after review of the fields to be
-updated. Unselected and blank fields, untouched recordings, and review
-history are preserved. After a successful update, the preview shows the saved
-fields and audio reference without making another search request, and the
-field selection is cleared while the same note stays selected. Export reports
-the note ID or an error.
-The recording fills sentence audio only by default. A preset
-that maps only word audio requires explicit opt-in to use the sentence
-recording there. The mining form continues to list only mining configurations.
+updated. Blank and unchanged fields, untouched recordings, and review
+history are preserved. An attached recording replaces any existing reference
+in its mapped field; **Clear draft audio** leaves that field blank without
+deleting the source clip. After a successful update, the preview shows the
+saved values without another search, and an uploaded recording is cleared
+from the draft to prevent re-upload. The note stays selected. Export reports
+the note ID or an error. Sentence audio is the original clip. If word audio
+is mapped, TTS generates a separate clip for the selected word using the
+voice settings of the original clip. **Clear draft word audio** leaves
+the word recording unchanged on Update without affecting sentence audio.
+Word audio stays blank when a word, voice, or provider is unavailable;
+the sentence clip is never used as a substitute. The mining form
+continues to list only mining configurations.
 
 In **Generate Voice** only, **Suggest voice description** uses **Text to
 speak** and the selected **Language** to fill the editable **Voice description** field via

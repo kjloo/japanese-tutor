@@ -1,6 +1,6 @@
 from enum import StrEnum
 
-from mongoengine import DictField, Document, IntField, StringField
+from mongoengine import BooleanField, DictField, Document, IntField, StringField
 
 
 class AnkiSource(StrEnum):
@@ -19,5 +19,15 @@ class AnkiSettings(Document):
         choices=[source.value for source in AnkiSource], default=AnkiSource.MINING.value
     )
     settings = DictField()
+    is_default = BooleanField(default=False)
 
-    meta = {"collection": "anki_settings"}  # noqa: RUF012
+    meta = {  # noqa: RUF012
+        "collection": "anki_settings",
+        "indexes": [
+            {
+                "fields": ["source"],
+                "unique": True,
+                "partialFilterExpression": {"is_default": True},
+            }
+        ],
+    }

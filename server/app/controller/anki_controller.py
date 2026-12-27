@@ -23,7 +23,11 @@ anki_routes = APIRouter(prefix="/api/anki", tags=["anki"])
 def prepare_anki_values(payload: dict) -> dict:
     form = AnkiPrepareForm(payload)
     return anki_prepare_service.prepare(
-        form.sentence, form.word, include_translation=form.include_translation
+        form.sentence,
+        form.word,
+        include_translation=form.include_translation,
+        include_word_audio=form.include_word_audio,
+        word_audio_voice=form.word_audio_voice,
     )
 
 

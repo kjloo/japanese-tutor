@@ -24,6 +24,7 @@ export type AnkiConfig = {
   model_name: string;
   settings: Record<string, string>;
   source?: AnkiSource;
+  is_default?: boolean;
 };
 
 export type AnkiCardValues = Partial<Record<string, string>>;
@@ -36,6 +37,7 @@ export type PreparedAnkiValues = {
   selected_word: string | null;
   words: AnkiWordCandidate[];
   values: AnkiCardValues;
+  word_audio_filename?: string | null;
 };
 
 export type CreateAnkiCardPayload = Pick<
@@ -44,7 +46,7 @@ export type CreateAnkiCardPayload = Pick<
 > & {
   values?: AnkiCardValues;
   audio_filename?: string;
-  audio_field?: "audio" | "sentence_audio";
+  word_audio_filename?: string;
 };
 
 export const ankiFieldLabels: Record<string, string> = {

@@ -1,13 +1,15 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { faGear } from "@fortawesome/free-solid-svg-icons";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   createAnkiDeckCard,
   fetchAnkiConfigs,
   fetchAnkiDeckNotes,
   prepareAnkiValues,
   updateAnkiDeckCard,
+  type AnkiWordAudioVoice,
 } from "../../api/anki";
 import { toApiError } from "../../api/client";
-import { fetchFurigana } from "../../api/speech";
 import {
   AnkiCardValues,
   AnkiConfig,
@@ -20,7 +22,7 @@ import {
 import AnkiCard from "../AnkiCard/AnkiCard";
 import styles from "./AnkiExporter.module.css";
 
-const defaultFields = [
+const preferredFields = [
   "sentence",
   "sentence_furigana",
   "translation",
@@ -33,6 +35,8 @@ const wordFields = [
   "hiragana",
   "romaji",
   "part_of_speech",
+  "conjugation",
+  "pitch_accent",
 ];
 const preparedFields = ["sentence_furigana", "translation", ...wordFields];
 const shortFields = ["kanji", "hiragana", "romaji", "part_of_speech"];
@@ -43,14 +47,25 @@ function noteTitle(note: AnkiNotePreview) {
   );
 }
 
+function replacesRecording(source: string, current: string) {
+  return (
+    Boolean(current.trim()) &&
+    (source === "audio" ||
+      source === "sentence_audio" ||
+      /\[sound:/i.test(current))
+  );
+}
+
 export default function AnkiExporter({
   source,
   audioFilename,
+  wordAudioVoice,
   initialValues = {},
   sentence = initialValues.sentence ?? "",
 }: {
   source: AnkiSource;
   audioFilename?: string;
+  wordAudioVoice?: AnkiWordAudioVoice;
   initialValues?: AnkiCardValues;
   sentence?: string;
 }) {
@@ -63,7 +78,6 @@ export default function AnkiExporter({
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
-  const [generatingFurigana, setGeneratingFurigana] = useState(false);
   const [values, setValues] = useState<AnkiCardValues>({
     ...initialValues,
     sentence,
@@ -72,7 +86,8 @@ export default function AnkiExporter({
   const [prepareError, setPrepareError] = useState("");
   const [words, setWords] = useState<AnkiWordCandidate[]>([]);
   const [selectedWord, setSelectedWord] = useState("");
-  const [useWordAudio, setUseWordAudio] = useState(false);
+  const [wordAudioFilename, setWordAudioFilename] = useState<string>();
+  const [clearedAudio, setClearedAudio] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<
     string | { message: string; duplicateQuery: string }
   >("");
@@ -82,71 +97,97 @@ export default function AnkiExporter({
   const [searching, setSearching] = useState(false);
   const [notes, setNotes] = useState<AnkiNotePreview[] | null>(null);
   const [noteId, setNoteId] = useState<number | null>(null);
-  const [patchFields, setPatchFields] = useState<string[]>([]);
   const searchRevision = useRef(0);
-  const furiganaRevision = useRef(0);
   const preparationRevision = useRef(0);
-  const previousTranslationMapping = useRef<boolean | undefined>(undefined);
   const editedFields = useRef(new Set(Object.keys(initialValues)));
-  const draftSentence = useRef(sentence);
   const config = configs.find((item) => item._id === selectedId);
   const sources = Object.values(config?.settings ?? {});
   const hasSentenceAudio = sources.includes("sentence_audio");
   const hasWordAudio = sources.includes("audio");
   const hasTranslation = sources.includes("translation");
+  const hasWordFields =
+    hasWordAudio || wordFields.some((field) => sources.includes(field));
+  const hasSuggestions =
+    hasWordAudio || preparedFields.some((field) => sources.includes(field));
   const isUpdate = mode === AnkiExportMode.UPDATE;
   const target = notes?.find((note) => note.note_id === noteId);
-  const audioSource = hasSentenceAudio
-    ? "sentence_audio"
-    : hasWordAudio && useWordAudio
-      ? "audio"
-      : null;
-  const availablePatches = Object.entries(config?.settings ?? {}).filter(
-    ([destination, key]) =>
-      target &&
-      destination in target.fields &&
-      (Boolean(values[key]?.trim()) || (audioFilename && key === audioSource)),
+  const recordings: Record<string, string | undefined> = {
+    sentence_audio: audioFilename,
+    audio: wordAudioFilename,
+  };
+  const draftAudio = (key: string) =>
+    clearedAudio[key] ? undefined : recordings[key];
+  const mapping = Object.entries(config?.settings ?? {});
+  const mappedDestinations = (key: string) =>
+    mapping.filter(([, source]) => source === key).map(([field]) => field);
+  const changes = target ? patchesFor(target) : [];
+  const fields = [...new Set([...preferredFields, ...sources])].filter(
+    (key) =>
+      key &&
+      key !== "audio" &&
+      key !== "sentence_audio" &&
+      sources.includes(key),
   );
-  const updateSettings = Object.fromEntries(
-    availablePatches.filter(([destination]) =>
-      patchFields.includes(destination),
-    ),
-  );
-  const changes = Object.entries(updateSettings);
-  const fields = [
-    ...new Set([
-      ...defaultFields,
-      ...sources.filter(
-        (key) => key && key !== "audio" && key !== "sentence_audio",
-      ),
-    ]),
-  ];
 
-  async function prepareFields(includeTranslation: boolean, word?: string) {
-    const text = draftSentence.current;
-    if (!text.trim()) return;
-    const requested = ++preparationRevision.current;
-    setPreparing(true);
+  function patchesFor(note: AnkiNotePreview) {
+    return mapping.filter(([destination, key]) => {
+      if (!Object.prototype.hasOwnProperty.call(note.fields, destination))
+        return false;
+      const draft = values[key];
+      return draft?.trim()
+        ? draft !== note.fields[destination]
+        : Boolean(draftAudio(key));
+    });
+  }
+
+  function chooseNote(value: string) {
+    const note = notes?.find((item) => String(item.note_id) === value);
+    setNoteId(note?.note_id ?? null);
+    setStatus("");
+    setError("");
+  }
+
+  async function prepareFields(
+    text: string,
+    includeTranslation: boolean,
+    requested: number,
+    word?: string,
+  ) {
     setPrepareError("");
     try {
       const result = await prepareAnkiValues({
         sentence: text,
-        ...(word ? { word } : {}),
         include_translation: includeTranslation,
+        ...(word ? { word } : {}),
+        ...(hasWordAudio
+          ? {
+              include_word_audio: true,
+              ...(wordAudioVoice ? { word_audio_voice: wordAudioVoice } : {}),
+            }
+          : {}),
       });
       if (requested !== preparationRevision.current) return;
       setWords(result.words);
       setSelectedWord(result.selected_word ?? "");
-      const suggested = Object.fromEntries(
-        preparedFields
-          .filter(
-            (field) =>
-              !editedFields.current.has(field) &&
-              (field !== "translation" || includeTranslation),
-          )
-          .map((field) => [field, result.values[field]]),
+      setWordAudioFilename(
+        result.word_audio_filename &&
+          result.word_audio_filename !== audioFilename
+          ? result.word_audio_filename
+          : undefined,
       );
-      setValues((current) => ({ ...current, ...suggested }));
+      setValues((current) => {
+        if (requested !== preparationRevision.current) return current;
+        const suggested = Object.fromEntries(
+          preparedFields
+            .filter(
+              (field) =>
+                !editedFields.current.has(field) &&
+                (field !== "translation" || includeTranslation),
+            )
+            .map((field) => [field, result.values[field]]),
+        );
+        return { ...current, ...suggested };
+      });
     } catch (err) {
       if (requested === preparationRevision.current)
         setPrepareError(
@@ -156,28 +197,59 @@ export default function AnkiExporter({
       if (requested === preparationRevision.current) setPreparing(false);
     }
   }
+  const prepareDraft = useEffectEvent(
+    (text: string, includeTranslation: boolean, requested: number) =>
+      void prepareFields(
+        text,
+        includeTranslation,
+        requested,
+        selectedWord || undefined,
+      ),
+  );
 
-  const prepareForMapping = useEffectEvent((includeTranslation: boolean) => {
-    void prepareFields(includeTranslation, selectedWord);
-  });
-
+  const draftSentence = values.sentence ?? "";
   useEffect(() => {
-    if (loading) return;
-    const previous = previousTranslationMapping.current;
-    previousTranslationMapping.current = hasTranslation;
-    if (previous === undefined || (hasTranslation && !previous))
-      prepareForMapping(hasTranslation);
-  }, [loading, hasTranslation]);
+    if (loading || !hasSuggestions || !draftSentence.trim()) {
+      setPreparing(false);
+      return;
+    }
+    const requested = ++preparationRevision.current;
+    setPreparing(true);
+    const timer =
+      draftSentence === sentence
+        ? undefined
+        : window.setTimeout(() => {
+            prepareDraft(draftSentence, hasTranslation, requested);
+          }, 300);
+    if (timer === undefined)
+      prepareDraft(draftSentence, hasTranslation, requested);
+    return () => {
+      window.clearTimeout(timer);
+      preparationRevision.current += 1;
+    };
+  }, [
+    loading,
+    hasSuggestions,
+    hasTranslation,
+    hasWordAudio,
+    draftSentence,
+    sentence,
+  ]);
 
   function chooseWord(word: string) {
     const choice = words.find((item) => item.word === word);
     if (!choice) return;
     setSelectedWord(word);
-    const entries = wordFields.map((field) => {
-      editedFields.current.delete(field);
-      return [field, choice.values[field]];
-    });
+    const entries = wordFields
+      .filter((field) => !editedFields.current.has(field))
+      .map((field) => [field, choice.values[field]]);
     setValues((current) => ({ ...current, ...Object.fromEntries(entries) }));
+    if (hasWordAudio && wordAudioVoice && draftSentence.trim()) {
+      const requested = ++preparationRevision.current;
+      setWordAudioFilename(undefined);
+      setPreparing(true);
+      void prepareFields(draftSentence, false, requested, word);
+    }
     setStatus("");
   }
 
@@ -190,7 +262,7 @@ export default function AnkiExporter({
         setSelectedId((current) =>
           items.some((item) => item._id === current)
             ? current
-            : (items[0]?._id ?? ""),
+            : ((items.find((item) => item.is_default) ?? items[0])?._id ?? ""),
         );
       })
       .catch((err) => {
@@ -218,31 +290,9 @@ export default function AnkiExporter({
     if (saved?.source === source) setSelectedId(saved._id);
     setStatus("Anki configuration saved.");
     setError("");
-    setUseWordAudio(false);
     resetTarget();
     setLoading(true);
     setRevision((value) => value + 1);
-  }
-
-  async function generateFurigana() {
-    const text = values.sentence;
-    if (!text?.trim()) return;
-    const requested = ++furiganaRevision.current;
-    setGeneratingFurigana(true);
-    setError("");
-    try {
-      const reading = await fetchFurigana(text);
-      if (requested === furiganaRevision.current) {
-        editedFields.current.add("sentence_furigana");
-        setValues((current) => ({ ...current, sentence_furigana: reading }));
-      }
-    } catch (err) {
-      if (requested === furiganaRevision.current) {
-        setError("Could not generate furigana: " + toApiError(err).message);
-      }
-    } finally {
-      setGeneratingFurigana(false);
-    }
   }
 
   function resetTarget() {
@@ -250,7 +300,6 @@ export default function AnkiExporter({
     setSearching(false);
     setNotes(null);
     setNoteId(null);
-    setPatchFields([]);
   }
 
   async function findNotes(query = search) {
@@ -287,24 +336,30 @@ export default function AnkiExporter({
     setError("");
     setStatus("");
     try {
-      const settings = isUpdate ? updateSettings : config.settings;
-      const includeAudio =
-        audioFilename &&
-        audioSource &&
-        Object.values(settings).includes(audioSource);
+      const settings = isUpdate ? Object.fromEntries(changes) : config.settings;
+      const mappedSources = Object.values(settings);
+      const sentenceRecording =
+        mappedSources.includes("sentence_audio") &&
+        draftAudio("sentence_audio");
+      const wordRecording =
+        mappedSources.includes("audio") && draftAudio("audio");
       const payload = {
         deck_name: config.deck_name,
         model_name: config.model_name,
         settings,
         values: Object.fromEntries(
           (isUpdate ? [...new Set(Object.values(settings))] : fields)
-            .filter((key) => values[key]?.trim())
+            .filter(
+              (key) =>
+                values[key]?.trim() ||
+                (!isUpdate &&
+                  key === "sentence_furigana" &&
+                  editedFields.current.has(key)),
+            )
             .map((key) => [key, values[key]]),
         ),
-        ...(includeAudio ? { audio_filename: audioFilename } : {}),
-        ...(includeAudio && audioSource === "audio"
-          ? { audio_field: "audio" as const }
-          : {}),
+        ...(sentenceRecording ? { audio_filename: sentenceRecording } : {}),
+        ...(wordRecording ? { word_audio_filename: wordRecording } : {}),
       };
       if (isUpdate && target) {
         const result = await updateAnkiDeckCard(
@@ -320,7 +375,11 @@ export default function AnkiExporter({
                 : note,
             ) ?? null,
         );
-        setPatchFields([]);
+        setClearedAudio((current) => ({
+          ...current,
+          ...(sentenceRecording ? { sentence_audio: true } : {}),
+          ...(wordRecording ? { audio: true } : {}),
+        }));
         setStatus("Updated Anki note #" + result.note);
       } else {
         const result = await createAnkiDeckCard(config.deck_id, payload);
@@ -344,11 +403,11 @@ export default function AnkiExporter({
 
   return (
     <section className={styles.exportPanel} aria-labelledby={id + "-heading"}>
-      <header className={styles.heading}>
-        <h2 id={id + "-heading"}>Export to Anki</h2>
-        <p>Choose where to send your draft and what to save.</p>
-      </header>
-      <div className={`${styles.box} ${styles.toolbar}`}>
+      <header className={`${styles.heading} ${styles.toolbar}`}>
+        <div>
+          <h2 id={id + "-heading"}>Export to Anki</h2>
+          <p>Use a saved mapping to send your draft to Anki.</p>
+        </div>
         <div className={styles.field}>
           <label className={styles.label} htmlFor={id + "-config"}>
             Anki configuration
@@ -362,7 +421,6 @@ export default function AnkiExporter({
               onChange={(event) => {
                 setSelectedId(event.target.value);
                 resetTarget();
-                setUseWordAudio(false);
                 setStatus("");
                 setError("");
               }}
@@ -382,6 +440,8 @@ export default function AnkiExporter({
               ref={manageButton}
               type="button"
               aria-label="Manage Anki configurations"
+              title="Manage Anki configurations"
+              className={styles.gear}
               aria-haspopup="dialog"
               disabled={exporting}
               onClick={() => {
@@ -389,9 +449,12 @@ export default function AnkiExporter({
                 dialog.current?.showModal();
               }}
             >
-              Manage
+              <FontAwesomeIcon icon={faGear} />
             </button>
           </div>
+          {config?.is_default && (
+            <p className={styles.help}>Default configuration</p>
+          )}
           {!loading && !error && configs.length === 0 && (
             <p className={styles.help}>
               No saved {source === AnkiSource.TTS ? "TTS" : "Anki"}{" "}
@@ -399,6 +462,8 @@ export default function AnkiExporter({
             </p>
           )}
         </div>
+      </header>
+      <div className={styles.box}>
         <fieldset className={styles.mode} disabled={exporting}>
           <legend>Action</legend>
           <div className={styles.choices}>
@@ -471,14 +536,7 @@ export default function AnkiExporter({
                   className={styles.select}
                   value={noteId ?? ""}
                   disabled={exporting}
-                  onChange={(event) => {
-                    setNoteId(
-                      event.target.value ? Number(event.target.value) : null,
-                    );
-                    setPatchFields([]);
-                    setStatus("");
-                    setError("");
-                  }}
+                  onChange={(event) => chooseNote(event.target.value)}
                 >
                   <option value="">Choose a note</option>
                   {notes.map((note) => (
@@ -492,166 +550,162 @@ export default function AnkiExporter({
           </div>
         </section>
       )}
-      <section className={styles.box} aria-labelledby={id + "-draft"}>
-        <h3 id={id + "-draft"}>Card draft</h3>
-        <div className={styles.draftTools}>
-          {audioFilename && (
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor={id + "-audio"}>
-                Audio file
-              </label>
-              <input
-                id={id + "-audio"}
-                className={styles.input}
-                value={audioFilename}
-                readOnly
-              />
-              {config && !hasSentenceAudio && (
-                <p className={styles.help}>
-                  No sentence audio field is mapped.
-                </p>
-              )}
-              {hasSentenceAudio && hasWordAudio && (
-                <p className={styles.help}>
-                  The recording fills sentence audio only.
-                </p>
-              )}
-              {!hasSentenceAudio && hasWordAudio && (
-                <label>
+      {config && (
+        <section className={styles.box} aria-labelledby={id + "-draft"}>
+          <h3 id={id + "-draft"}>Card draft</h3>
+          <div className={styles.draftTools}>
+            {[
+              {
+                key: "sentence_audio",
+                mapped: hasSentenceAudio,
+                label: "Audio file",
+                clear: "Clear draft audio",
+                attach: "Attach recording",
+              },
+              {
+                key: "audio",
+                mapped: hasWordAudio,
+                label: "Word audio",
+                clear: "Clear draft word audio",
+                attach: "Attach word recording",
+              },
+            ]
+              .filter(({ mapped }) => mapped)
+              .map(({ key, label, clear, attach }) => (
+                <div className={styles.field} key={key}>
+                  <label className={styles.label} htmlFor={id + "-" + key}>
+                    {label}
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={useWordAudio}
-                    disabled={exporting}
-                    onChange={(event) => setUseWordAudio(event.target.checked)}
+                    id={id + "-" + key}
+                    className={styles.input}
+                    value={draftAudio(key) ?? ""}
+                    readOnly
                   />
-                  Use this sentence recording as word audio
-                </label>
-              )}
-            </div>
-          )}
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor={id + "-word"}>
-              Word from sentence
-            </label>
-            <div className={styles.profileRow}>
-              <select
-                className={styles.select}
-                id={id + "-word"}
-                value={selectedWord}
-                disabled={preparing || exporting || words.length === 0}
-                onChange={(event) => chooseWord(event.target.value)}
-              >
-                {words.length === 0 && (
-                  <option value="">No word suggestions</option>
+                  <p className={styles.help}>
+                    Maps to: {mappedDestinations(key).join(", ")}
+                  </p>
+                  {key === "audio" && !preparing && !recordings[key] && (
+                    <p className={styles.help}>
+                      No word recording is available. Sentence audio is never
+                      used here.
+                    </p>
+                  )}
+                  {recordings[key] && (isUpdate || !draftAudio(key)) && (
+                    <button
+                      type="button"
+                      disabled={exporting}
+                      onClick={() => {
+                        setClearedAudio((current) => ({
+                          ...current,
+                          [key]: Boolean(draftAudio(key)),
+                        }));
+                        setStatus("");
+                      }}
+                    >
+                      {draftAudio(key) ? clear : attach}
+                    </button>
+                  )}
+                </div>
+              ))}
+            {hasSuggestions && (
+              <div className={styles.field}>
+                {hasWordFields && (
+                  <label className={styles.label} htmlFor={id + "-word"}>
+                    Word from sentence
+                  </label>
                 )}
-                {words.map(({ word }) => (
-                  <option key={word} value={word}>
-                    {word}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={
-                  loading || preparing || exporting || !values.sentence?.trim()
-                }
-                onClick={() => void prepareFields(hasTranslation)}
-              >
-                {preparing ? "Preparing Anki fields…" : "Refresh suggestions"}
-              </button>
-            </div>
-            {prepareError && (
-              <p role="status">
-                {prepareError}. You can enter fields manually.
-              </p>
-            )}
-          </div>
-        </div>
-        <div className={styles.draftGrid}>
-          {fields.map((key) => (
-            <div
-              key={key}
-              className={
-                shortFields.includes(key) ? styles.field : styles.wideField
-              }
-            >
-              <div className={styles.fieldHeader}>
-                <label className={styles.label} htmlFor={id + "-" + key}>
-                  {ankiFieldLabels[key] ?? key}
-                </label>
-                {key === "translation" && (
-                  <button
-                    type="button"
-                    disabled={
-                      loading ||
-                      preparing ||
-                      exporting ||
-                      !values.sentence?.trim()
-                    }
-                    onClick={() => void prepareFields(true, selectedWord)}
-                  >
-                    Translate
-                  </button>
-                )}
-                {key === "sentence_furigana" && (
-                  <button
-                    type="button"
-                    disabled={
-                      !values.sentence?.trim() ||
-                      generatingFurigana ||
-                      exporting
-                    }
-                    onClick={generateFurigana}
-                  >
-                    {generatingFurigana
-                      ? "Generating furigana…"
-                      : "Generate furigana"}
-                  </button>
+                <div className={styles.profileRow}>
+                  {hasWordFields && (
+                    <select
+                      className={styles.select}
+                      id={id + "-word"}
+                      value={selectedWord}
+                      disabled={preparing || exporting || words.length === 0}
+                      onChange={(event) => chooseWord(event.target.value)}
+                    >
+                      {words.length === 0 && (
+                        <option value="">No word suggestions</option>
+                      )}
+                      {words.map(({ word }) => (
+                        <option key={word} value={word}>
+                          {word}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                {preparing && <p role="status">Preparing Anki fields…</p>}
+                {prepareError && (
+                  <p role="status">
+                    {prepareError}. You can enter fields manually.
+                  </p>
                 )}
               </div>
-              <textarea
-                id={id + "-" + key}
-                rows={shortFields.includes(key) ? 1 : 2}
-                className={styles.input}
-                value={values[key] ?? ""}
-                disabled={exporting}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  if (key === "sentence") {
-                    draftSentence.current = value;
-                    preparationRevision.current += 1;
-                    setPreparing(false);
-                    setWords([]);
-                    setSelectedWord("");
-                    setPrepareError("");
-                    const cleared = Object.fromEntries(
-                      preparedFields
-                        .filter((field) => !editedFields.current.has(field))
-                        .map((field) => [field, undefined]),
-                    );
-                    setValues((current) => ({
-                      ...current,
-                      ...cleared,
-                      sentence: value,
-                    }));
-                  } else {
-                    editedFields.current.add(key);
-                    setValues((current) => ({ ...current, [key]: value }));
-                  }
-                  if (key === "sentence" || key === "sentence_furigana")
-                    furiganaRevision.current += 1;
-                  setStatus("");
-                }}
-              />
-              {key === "translation" && !preparing && !values.translation && (
-                <p className={styles.help}>
-                  No automatic translation. You can enter one manually.
-                </p>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
+            )}
+          </div>
+          <div className={styles.draftGrid}>
+            {fields.map((key) => (
+              <div
+                key={key}
+                className={
+                  shortFields.includes(key) ? styles.field : styles.wideField
+                }
+              >
+                <div className={styles.fieldHeader}>
+                  <div className={styles.fieldTitle}>
+                    <label className={styles.label} htmlFor={id + "-" + key}>
+                      {ankiFieldLabels[key] ?? key}
+                    </label>
+                    {mappedDestinations(key).length > 0 && (
+                      <span className={styles.mappingLabel}>
+                        Maps to: {mappedDestinations(key).join(", ")}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <textarea
+                  id={id + "-" + key}
+                  rows={shortFields.includes(key) ? 1 : 2}
+                  className={styles.input}
+                  value={values[key] ?? ""}
+                  disabled={exporting}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (key === "sentence") {
+                      preparationRevision.current += 1;
+                      setPreparing(hasSuggestions && Boolean(value.trim()));
+                      setWords([]);
+                      setSelectedWord("");
+                      setWordAudioFilename(undefined);
+                      setPrepareError("");
+                      const cleared = Object.fromEntries(
+                        preparedFields
+                          .filter((field) => !editedFields.current.has(field))
+                          .map((field) => [field, undefined]),
+                      );
+                      setValues((current) => ({
+                        ...current,
+                        ...cleared,
+                        sentence: value,
+                      }));
+                    } else {
+                      editedFields.current.add(key);
+                      setValues((current) => ({ ...current, [key]: value }));
+                    }
+                    setStatus("");
+                  }}
+                />
+                {key === "translation" && !preparing && !values.translation && (
+                  <p className={styles.help}>
+                    No automatic translation. You can enter one manually.
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {isUpdate && target && (
         <div className={styles.reviewGrid}>
           <section className={styles.box} aria-labelledby={id + "-target"}>
@@ -676,40 +730,15 @@ export default function AnkiExporter({
           >
             <h3 id={id + "-review"}>Review changes</h3>
             <p className={styles.help}>
-              Only selected fields will change. Unselected fields, their
-              recordings, and review history stay unchanged.
+              Filled draft values replace the fields shown below. Blank and
+              unchanged fields, and review history, stay as they are.
             </p>
-            <fieldset className={styles.mode} disabled={exporting}>
-              <legend>Fields to update</legend>
-              <div className={styles.choices}>
-                {availablePatches.map(([destination]) => (
-                  <label key={destination}>
-                    <input
-                      type="checkbox"
-                      checked={patchFields.includes(destination)}
-                      onChange={(event) => {
-                        const checked = event.target.checked;
-                        setPatchFields((current) =>
-                          checked
-                            ? [...current, destination]
-                            : current.filter((field) => field !== destination),
-                        );
-                        setStatus("");
-                      }}
-                    />
-                    Update {destination}
-                  </label>
-                ))}
-              </div>
-              {availablePatches.length === 0 && (
-                <p className={styles.help}>
-                  Enter a non-blank mapped value to update.
-                </p>
-              )}
-            </fieldset>
-            {changes.length === 0 && availablePatches.length > 0 && (
+            {changes.some(([field, key]) =>
+              replacesRecording(key, target.fields[field]),
+            ) && (
               <p className={styles.help}>
-                Select fields to see what will change.
+                This replaces existing audio. Leave that draft field blank to
+                keep the existing recording.
               </p>
             )}
             <div className={styles.changeList}>
@@ -724,10 +753,8 @@ export default function AnkiExporter({
                     <div>
                       <span>After</span>
                       <p>
-                        {audioFilename &&
-                        key === audioSource &&
-                        !values[key]?.trim()
-                          ? `New recording: ${audioFilename}`
+                        {draftAudio(key) && !values[key]?.trim()
+                          ? `New recording: ${draftAudio(key)}`
                           : values[key]}
                       </p>
                     </div>
@@ -744,7 +771,7 @@ export default function AnkiExporter({
             ? target
               ? changes.length > 0
                 ? `Update ${changes.length} ${changes.length === 1 ? "field" : "fields"} on note #${target.note_id}.`
-                : `Note #${target.note_id} selected. Choose fields to update.`
+                : `No changes to save on note #${target.note_id}.`
               : "Choose a note before updating."
             : config &&
               `Create a new ${config.model_name} note in ${config.deck_name}.`}

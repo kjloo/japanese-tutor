@@ -1,4 +1,5 @@
 import { createDomainClient } from "../client";
+import type { GenerateSpeechPayload } from "../speech";
 import type {
   AnkiConfig,
   AnkiNotePreview,
@@ -9,6 +10,11 @@ import type {
 
 const ankiClient = createDomainClient("anki");
 
+export type AnkiWordAudioVoice = Omit<
+  GenerateSpeechPayload,
+  "text" | "filename"
+>;
+
 export interface SaveAnkiConfigPayload {
   id?: string;
   name: string | null;
@@ -18,12 +24,15 @@ export interface SaveAnkiConfigPayload {
   model_name: string;
   settings: Record<string, string>;
   source?: AnkiSource;
+  is_default?: boolean;
 }
 
 export function prepareAnkiValues(payload: {
   sentence: string;
   word?: string;
   include_translation?: boolean;
+  include_word_audio?: boolean;
+  word_audio_voice?: AnkiWordAudioVoice;
 }): Promise<PreparedAnkiValues> {
   return ankiClient.post("prepare", payload);
 }

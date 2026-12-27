@@ -19,6 +19,7 @@ class AnkiCardForm(BaseForm):
         self.settings = json_data.get("settings", "")
         self.values = json_data.get("values")
         self.audio_filename = json_data.get("audio_filename")
+        self.word_audio_filename = json_data.get("word_audio_filename")
         self.audio_field = json_data.get("audio_field", "sentence_audio")
         super().__init__()
 
@@ -29,7 +30,7 @@ class AnkiCardForm(BaseForm):
                 **{
                     key: value
                     for key in AnkiValues.attributes()
-                    if (value := self.values.get(key)) and value.strip()
+                    if (value := self.values.get(key)) is not None
                 }
             )
         return AnkiCardRequest(
@@ -39,7 +40,7 @@ class AnkiCardForm(BaseForm):
             self.settings,
             values=values,
             audio_filename=self.audio_filename,
-            audio_field=self.audio_field,
+            word_audio_filename=self.word_audio_filename,
         )
 
     @override
@@ -61,11 +62,16 @@ class AnkiCardForm(BaseForm):
             )
         ):
             raise ValueError("Anki values must be an object with text values")
-        if self.audio_filename is not None and (
-            not isinstance(self.audio_filename, str)
-            or not self.audio_filename.lower().endswith(".mp3")
-            or any(token in self.audio_filename for token in ("/", "\\", "..", "\0"))
-        ):
-            raise ValueError("Audio filename must be a generated MP3 basename")
-        if self.audio_field not in ("audio", "sentence_audio"):
-            raise ValueError("Audio field must be audio or sentence_audio")
+        for filename in (self.audio_filename, self.word_audio_filename):
+            if filename is not None and (
+                not isinstance(filename, str)
+                or not filename.lower().endswith(".mp3")
+                or any(token in filename for token in ("/", "\\", "..", "\0"))
+            ):
+                raise ValueError("Audio filename must be a generated MP3 basename")
+        if self.audio_field != "sentence_audio":
+            raise ValueError("Use word_audio_filename for word audio")
+        if self.audio_filename and self.audio_filename == self.word_audio_filename:
+            raise ValueError(
+                "Word audio and sentence audio must be distinct recordings"
+            )

@@ -7,6 +7,8 @@ class AnkiPrepareForm(BaseForm):
     sentence: str
     word: str | None
     include_translation: bool
+    include_word_audio: bool
+    word_audio_voice: dict | None
 
     def __init__(self, payload: dict):
         self._payload = payload
@@ -26,3 +28,11 @@ class AnkiPrepareForm(BaseForm):
         self.sentence = sentence.strip()
         self.word = word.strip() if word is not None else None
         self.include_translation = include_translation
+        self.include_word_audio = self._payload.get("include_word_audio", False)
+        if not isinstance(self.include_word_audio, bool):
+            raise TypeError("include_word_audio must be a boolean")
+        self.word_audio_voice = self._payload.get("word_audio_voice")
+        if self.word_audio_voice is not None and not isinstance(
+            self.word_audio_voice, dict
+        ):
+            raise TypeError("word_audio_voice must be an object")
