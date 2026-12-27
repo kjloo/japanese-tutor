@@ -83,11 +83,11 @@ export default function WaveformEditor({
   const [selectionPlayback, setSelectionPlayback] = useState(false);
   const plot = useRef<HTMLDivElement>(null);
   const player = useRef<HTMLAudioElement>(null);
-  const anchor = useRef<number>();
-  const pending = useRef<AbortController>();
-  const objectUrl = useRef<string>();
-  const selectionEnd = useRef<number>();
-  const gainBefore = useRef<AudioRecipe>();
+  const anchor = useRef<number>(undefined);
+  const pending = useRef<AbortController>(undefined);
+  const objectUrl = useRef<string>(undefined);
+  const selectionEnd = useRef<number>(undefined);
+  const gainBefore = useRef<AudioRecipe>(undefined);
   const hatch = useId();
   const duration = wave?.duration ?? 0;
   const rate = wave?.rate ?? 1;

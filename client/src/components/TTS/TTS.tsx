@@ -84,7 +84,7 @@ const TTS: FunctionComponent = () => {
   const dialog = useRef<HTMLDialogElement>(null);
   const dialogClose = useRef<HTMLButtonElement>(null);
   const closeEditorRequest = useRef<(() => void) | null>(null);
-  const editorTrigger = useRef<HTMLButtonElement>();
+  const editorTrigger = useRef<HTMLButtonElement>(undefined);
 
   useEffect(() => {
     if (!editorVoice) return;
