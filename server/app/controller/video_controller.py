@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+from contextlib import ExitStack
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -12,18 +14,27 @@ from app.service import video_service
 video_routes = APIRouter(prefix="/api/video", tags=["video"])
 
 
+def _video_stream_scope() -> Iterator[ExitStack]:
+    with ExitStack() as stack:
+        yield stack
+
+
 @video_routes.get("/stream/{source}")
 def serve_video(
     source: str,
     request: Request,
     storage: Annotated[MiningStorageGateway, Depends(get_mining_storage)],
+    stream_scope: Annotated[ExitStack, Depends(_video_stream_scope, scope="request")],
 ) -> Response:
     """
     Serve a video file using the generate method from video_service.
     """
     try:
         return video_service.generate(
-            source, request.headers.get("range"), storage=storage
+            source,
+            request.headers.get("range"),
+            stream_scope=stream_scope,
+            storage=storage,
         )
     except FileNotFoundError:
         raise HTTPException(404, "Video file not found")

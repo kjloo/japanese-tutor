@@ -1,11 +1,12 @@
 import re
 from collections.abc import Iterator
+from contextlib import ExitStack
+from typing import BinaryIO
 
 from starlette.responses import Response, StreamingResponse
 
 from app.form.frequency.process_settings import ProcessSettings
 from app.gateway.storage.mining_storage_gateway import MiningStorageGateway
-from app.model.content.media_asset import MediaAsset
 from app.model.content.subtitle_response import SubtitleResponse
 from app.module.file_module import get_mining_storage
 from app.service import frequency_service, subtitle_service
@@ -18,22 +19,20 @@ CONTENT_TYPE_MAP = {
 VIDEO_CHUNK_SIZE = 1024 * 1024
 
 
-def _read_video_chunks(video: MediaAsset, start: int, length: int) -> Iterator[bytes]:
-    with video.open() as stream:
-        if start:
-            stream.seek(start)
-        while length > 0:
-            chunk = stream.read(min(length, VIDEO_CHUNK_SIZE))
-            if not chunk:
-                break
-            length -= len(chunk)
-            yield chunk
+def _read_video_chunks(stream: BinaryIO, length: int) -> Iterator[bytes]:
+    while length > 0:
+        chunk = stream.read(min(length, VIDEO_CHUNK_SIZE))
+        if not chunk:
+            break
+        length -= len(chunk)
+        yield chunk
 
 
 def generate(
     source: str,
     range_header: str | None,
     *,
+    stream_scope: ExitStack,
     storage: MiningStorageGateway | None = None,
 ) -> Response:
     """
@@ -46,7 +45,10 @@ def generate(
     file_extension = video.name.rpartition(".")[2].lower()
     content_type = CONTENT_TYPE_MAP.get(file_extension, "application/octet-stream")
 
-    # Handle HTTP Range Requests
+    start = 0
+    length = file_size
+    status_code = 200
+    headers = {"Accept-Ranges": "bytes"}
     if range_header:
         range_match = re.match(r"bytes=(\d+)-(\d*)", range_header)
         if not range_match:
@@ -60,24 +62,19 @@ def generate(
             return Response("Requested Range Not Satisfiable", status_code=416)
 
         length = end - start + 1
-        return StreamingResponse(
-            _read_video_chunks(video, start, length),
-            status_code=206,
-            media_type=content_type,
-            headers={
-                "Content-Range": f"bytes {start}-{end}/{file_size}",
-                "Accept-Ranges": "bytes",
-                "Content-Length": str(length),
-            },
-        )
+        status_code = 206
+        headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
 
+    stream = stream_scope.enter_context(video.open())
+    if start:
+        stream.seek(start)
+
+    headers["Content-Length"] = str(length)
     return StreamingResponse(
-        _read_video_chunks(video, 0, file_size),
+        _read_video_chunks(stream, length),
+        status_code=status_code,
         media_type=content_type,
-        headers={
-            "Accept-Ranges": "bytes",
-            "Content-Length": str(file_size),
-        },
+        headers=headers,
     )
 
 
