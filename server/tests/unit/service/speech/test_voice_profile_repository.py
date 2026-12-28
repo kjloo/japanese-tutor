@@ -1,5 +1,4 @@
 import json
-import os
 from unittest.mock import patch, sentinel
 
 import pytest
@@ -8,38 +7,32 @@ from app.service.speech.voice_audio_editor import AudioRecipe, WavUpload
 from app.service.speech.voice_profile_repository import (
     ProfileNotFound,
     StoredMood,
+    StoredProfile,
     VoiceProfileRepository,
 )
+from tests.fakes.fake_voice_profile_gateway import FakeVoiceProfileGateway
 
 
 @pytest.fixture
 def repo(tmp_path):
-    return VoiceProfileRepository(tmp_path / "voices")
+    return VoiceProfileRepository(
+        tmp_path / "voices", profile_gateway=FakeVoiceProfileGateway()
+    )
 
 
-def test_manifest_is_atomic_and_failed_replace_leaves_previous_data(repo):
-    repo.initialize()
-    previous = repo.index.read_bytes()
-    real_replace = os.replace
-
-    def fail_replace(source, target):
-        if target != repo.index:
-            return real_replace(source, target)
-        assert source.parent == target.parent
-        assert json.loads(source.read_bytes())[0]["name"] == "Yui"
-        assert target.read_bytes() == previous
-        raise OSError("replace failed")
-
+def test_failed_profile_save_leaves_previous_metadata(repo):
+    previous = StoredProfile(id="existing", name="Aya")
+    repo.profile_gateway.save_profile(previous)
     with (
         patch(
             "app.service.speech.voice_profile_repository.VoiceAudioEditor.render",
             return_value=None,
         ),
         patch(
-            "app.service.speech.voice_profile_repository.os.replace",
-            side_effect=fail_replace,
+            "tests.fakes.fake_voice_profile_gateway.FakeVoiceProfileGateway.save_profile",
+            side_effect=OSError("save failed"),
         ),
-        pytest.raises(OSError, match="replace failed"),
+        pytest.raises(OSError, match="save failed"),
     ):
         repo.save_mood(
             None,
@@ -51,11 +44,11 @@ def test_manifest_is_atomic_and_failed_replace_leaves_previous_data(repo):
             upload=WavUpload(b"wav", sentinel.decoded),
         )
 
-    assert repo.index.read_bytes() == previous
+    assert repo.list() == [previous]
     assert not list(repo.root.glob(".*.tmp"))
 
 
-def test_initialize_ignores_legacy_dataset(repo, tmp_path, wav):
+def test_repository_ignores_legacy_dataset(repo, tmp_path, wav):
     legacy_root = tmp_path / "legacy"
     legacy_root.mkdir()
     source = legacy_root / "source.wav"
@@ -65,21 +58,19 @@ def test_initialize_ignores_legacy_dataset(repo, tmp_path, wav):
     manifest = json.dumps(entry) + "\n"
     dataset.write_text(manifest, encoding="utf-8")
 
-    repo.initialize()
-
     assert repo.list() == []
-    assert json.loads(repo.index.read_text(encoding="utf-8")) == []
+    assert not (repo.root / "voices.json").exists()
     assert dataset.read_text(encoding="utf-8") == manifest
     assert source.read_bytes() == wav()
 
 
-def test_initialize_preserves_existing_manifest(repo):
-    repo.initialize()
-    previous = repo.index.read_bytes()
-
-    VoiceProfileRepository(repo.root).initialize()
-
-    assert repo.index.read_bytes() == previous
+def test_repository_preserves_existing_manifest(repo):
+    repo.root.mkdir()
+    manifest = repo.root / "voices.json"
+    manifest.write_bytes(b'[{"id":"legacy"}]')
+    repo.profile_gateway.save_profile(StoredProfile(id="current", name="Yui"))
+    assert [profile.id for profile in repo.list()] == ["current"]
+    assert manifest.read_bytes() == b'[{"id":"legacy"}]'
 
 
 @pytest.mark.parametrize(
@@ -98,25 +89,22 @@ def test_incomplete_clone_is_editable_but_unusable_until_repaired(repo, wav, nam
     reference.write_bytes(wav())
     original = reference.with_name("original.wav")
     original.write_bytes(wav())
-    repo.index.write_text(
-        json.dumps(
-            [
-                {
-                    "id": "legacy",
-                    **names,
-                    "moods": [
-                        {
-                            "id": "mood",
-                            "mood": "Calm",
-                            "transcript": "こんにちは",
-                            "original": "legacy/mood/original.wav",
-                            "reference": "legacy/mood/reference.wav",
-                        }
-                    ],
-                }
-            ]
-        ),
-        encoding="utf-8",
+    repo.profile_gateway.save_profile(
+        StoredProfile.model_validate(
+            {
+                "id": "legacy",
+                **names,
+                "moods": [
+                    {
+                        "id": "mood",
+                        "mood": "Calm",
+                        "transcript": "こんにちは",
+                        "original": "legacy/mood/original.wav",
+                        "reference": "legacy/mood/reference.wav",
+                    }
+                ],
+            }
+        )
     )
     profile = repo.get("legacy")
     assert repo.list() == [profile]
@@ -132,10 +120,8 @@ def test_incomplete_clone_is_editable_but_unusable_until_repaired(repo, wav, nam
 
 @pytest.mark.parametrize("japanese_name", ["きょうこ", "京子", "キョウコ"])
 def test_rename_requires_both_names_and_japanese_characters(repo, japanese_name):
-    repo.initialize()
-    repo.index.write_text(
-        '[{"id":"profile","name":"Yui","japanese_name":"ゆい"}]',
-        encoding="utf-8",
+    repo.profile_gateway.save_profile(
+        StoredProfile(id="profile", name="Yui", japanese_name="ゆい")
     )
     for invalid in (None, " ", "Kyoko", "あ" * 101):
         with pytest.raises(ValueError, match="Japanese name"):
@@ -166,8 +152,7 @@ def test_rename_requires_both_names_and_japanese_characters(repo, japanese_name)
     ],
 )
 def test_rename_rejects_invalid_english_script(repo, english):
-    repo.initialize()
-    repo.index.write_text('[{"id":"profile"}]')
+    repo.profile_gateway.save_profile(StoredProfile(id="profile"))
     with pytest.raises(ValueError, match="English name"):
         repo.rename("profile", english, "京子")
 
@@ -191,8 +176,7 @@ def test_rename_rejects_invalid_english_script(repo, english):
     ],
 )
 def test_rename_rejects_mixed_or_invalid_japanese_script(repo, japanese):
-    repo.initialize()
-    repo.index.write_text('[{"id":"profile"}]')
+    repo.profile_gateway.save_profile(StoredProfile(id="profile"))
     with pytest.raises(ValueError, match="Japanese name"):
         repo.rename("profile", "Kyoko", japanese)
 
@@ -209,8 +193,7 @@ def test_rename_rejects_mixed_or_invalid_japanese_script(repo, japanese):
     ],
 )
 def test_rename_allows_normal_names_in_each_script(repo, english, japanese):
-    repo.initialize()
-    repo.index.write_text('[{"id":"profile"}]')
+    repo.profile_gateway.save_profile(StoredProfile(id="profile"))
     profile = repo.rename("profile", english, japanese)
     assert (profile.name, profile.japanese_name) == (english, japanese)
 
