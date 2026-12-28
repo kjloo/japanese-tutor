@@ -159,11 +159,13 @@ def test_stored_mood_edit_rejects_clipping_without_rewriting_original(
     )
     assert created.status_code == 201, created.text
     repo = VoiceProfileRepository.configured()
-    manifest = voice_store / "voices.json"
-    initial = manifest.read_bytes()
-    repo.initialize()
-    assert manifest.read_bytes() == initial
+    assert not (voice_store / "voices.json").exists()
     profile = created.json()
+    stored = repo.profile_gateway.get_profile(profile["id"])
+    assert stored.moods[0].original == f"{stored.id}/{stored.moods[0].id}/original.wav"
+    assert (
+        stored.moods[0].reference == f"{stored.id}/{stored.moods[0].id}/reference.wav"
+    )
     path = f"{url}/{profile['id']}/moods/{profile['moods'][0]['id']}"
     assert client.get(f"{path}/audio").content == wav()
     invalid = client.post(f"{path}/preview", data={"recipe": '{"gain_db": 20}'})
@@ -174,12 +176,13 @@ def test_stored_mood_edit_rejects_clipping_without_rewriting_original(
         == 200
     )
     assert client.get(url).json()[0]["moods"][0]["mood"] == "Soft"
+    assert repo.profile_gateway.get_profile(stored.id).moods[0].mood == "Soft"
     assert client.get(f"{path}/audio?original=true").content == wav()
 
 
 def test_new_profiles_require_real_wav(client, voice_store):
-    VoiceProfileRepository.configured().initialize()
-    assert json.loads((voice_store / "voices.json").read_text()) == []
+    assert VoiceProfileRepository.configured().profile_gateway.list_profiles() == []
+    assert not (voice_store / "voices.json").exists()
     data = {
         "name": "Yui",
         "japanese_name": "ゆい",
@@ -295,10 +298,10 @@ def test_incomplete_profile_can_be_repaired_without_replacing_recordings(
     )
     assert created.status_code == 201
     profile = created.json()
-    manifest_path = voice_store / "voices.json"
-    manifest = json.loads(manifest_path.read_text())
-    del manifest[0][missing]
-    manifest_path.write_text(json.dumps(manifest))
+    gateway = VoiceProfileRepository.configured().profile_gateway
+    stored = gateway.get_profile(profile["id"])
+    setattr(stored, missing, "")
+    gateway.save_profile(stored)
     profile_url = f"{endpoint}/{profile['id']}"
     mood_url = f"{profile_url}/moods/{profile['moods'][0]['id']}/audio"
     assert client.get(profile_url).json()[missing] == ""

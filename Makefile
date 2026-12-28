@@ -26,6 +26,7 @@ MLX_STAMP := $(MLX_VENV)/.setup-stamp
 .PHONY: help setup doctor _check-python _check-node _check-tools _data/setup dev run stop processes processes/stop infra/up docker/build docker/run docker/stop docker/logs
 .PHONY: server/setup _server/ready _server/ensure _server/prepare _server/serve server/run server/test server/test/unit server/test/functional server/test/integration server/lint server/format server/clean
 .PHONY: client/setup _client/ready _client/ensure client/run client/test client/lint client/format client/clean
+.PHONY: voices/migrate
 .PHONY: sidecar/setup _sidecar/ready _sidecar/ensure sidecar/run sidecars/run tts-sidecar/run hooks/install quality format clean
 
 help: ## 📖 Show developer commands
@@ -140,6 +141,11 @@ server/run: _server/prepare _check-tools ## ⚡ Run the local API with MongoDB a
 
 _server/serve:
 	cd server && $(UVICORN)
+
+voices/migrate: _server/ensure ## 📥 Import legacy voice profiles; optional DRY_RUN=1 and SOURCE_DIR=...
+	cd server && "$(VENV)/bin/python" -m app.cli.migrate_voice_profiles \
+		$(if $(filter 1,$(DRY_RUN)),--dry-run) \
+		$(if $(SOURCE_DIR),--source-dir '$(subst ','"'"',$(if $(filter /%,$(SOURCE_DIR)),$(SOURCE_DIR),$(CURDIR)/$(SOURCE_DIR)))')
 
 server/test: _server/prepare ## 🧪 Run all server tests (integration needs Docker); ARGS=... passes pytest args
 	cd server && "$(VENV)/bin/pytest" -vv $(ARGS)

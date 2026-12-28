@@ -6,7 +6,9 @@ import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
+from app.module import gateway_module
 from app.module.app_module import app, config, register_all_blueprints
+from tests.fakes.fake_voice_profile_gateway import FakeVoiceProfileGateway
 
 register_all_blueprints(app)
 
@@ -54,6 +56,9 @@ def wav():
 def voice_store(tmp_path, monkeypatch):
     monkeypatch.setattr(config.TTS_CONFIG, "voices_dir", tmp_path / "voices")
     monkeypatch.setattr(config.TTS_CONFIG, "reference_root", None)
+    monkeypatch.setattr(
+        gateway_module, "voice_profile_gateway", FakeVoiceProfileGateway()
+    )
     return tmp_path / "voices"
 
 
@@ -62,5 +67,8 @@ def client(tmp_path_factory):
     root = tmp_path_factory.mktemp("voice-profiles")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(config.TTS_CONFIG, "voices_dir", root / "voices")
+        patch.setattr(
+            gateway_module, "voice_profile_gateway", FakeVoiceProfileGateway()
+        )
         with TestClient(app) as client:
             yield client

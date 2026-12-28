@@ -353,10 +353,12 @@ In **Audio output**, play or download the result, or open the
 
 #### Voice storage
 
-Voice profiles live in the gitignored `data/voices/` directory; back it up
-to keep them. Each `VoiceMood` stores `original.wav` (the upload) and
-`reference.wav` (the edited reference audio sent to the sidecar), listed in
-`voices.json`.
+MongoDB stores clone profile metadata and media keys. The gitignored
+`data/voices/` directory stores the local S3 media: avatars, each mood's
+`original.wav` (the upload) and `reference.wav` (the edited WAV sent to the
+sidecar). Back up both MongoDB and the media directory to keep your
+profiles. To bring over profiles from an existing `voices.json`, see the
+[voice profile import steps](server/spec.md#voice-profiles-apispeechprofiles).
 
 | Setting | Applies to | Default | Set it when |
 | --- | --- | --- | --- |

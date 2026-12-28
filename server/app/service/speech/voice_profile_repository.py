@@ -1,5 +1,3 @@
-import json
-import os
 import re
 from io import BytesIO
 from pathlib import Path
@@ -7,11 +5,14 @@ from threading import RLock
 from typing import BinaryIO
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
-
 from app.gateway.s3.local_s3_gateway import LocalS3Gateway
 from app.gateway.s3.s3_gateway import S3Gateway
 from app.gateway.s3.s3_object_not_found_error import S3ObjectNotFoundError
+from app.gateway.speech.voice_profile_gateway import VoiceProfileGateway
+from app.model.speech.stored_mood import StoredMood
+from app.model.speech.stored_profile import StoredProfile
+from app.model.speech.voice_mood import VoiceMood
+from app.model.speech.voice_profile import VoiceProfile
 from app.module import gateway_module
 from app.module.tts_module import tts_config
 from app.service.speech.avatar import prepare_avatar
@@ -20,6 +21,16 @@ from app.service.speech.voice_audio_editor import (
     VoiceAudioEditor,
     WavUpload,
 )
+
+__all__ = [
+    "CLONE_NAMES_REQUIRED",
+    "ProfileNotFound",
+    "StoredMood",
+    "StoredProfile",
+    "VoiceMood",
+    "VoiceProfile",
+    "VoiceProfileRepository",
+]
 
 ENGLISH_NAME = re.compile(r"[A-Za-z]{1,100}")
 JAPANESE_LETTERS = (
@@ -34,31 +45,6 @@ CLONE_NAMES_REQUIRED = (
 LEARNER_AVATAR_KEY = "_learner/avatar.png"
 
 
-class VoiceMood(BaseModel):
-    id: str
-    mood: str
-    transcript: str
-    recipe: AudioRecipe = Field(default_factory=AudioRecipe)
-
-
-class VoiceProfile(BaseModel):
-    id: str
-    name: str = ""
-    japanese_name: str = ""
-    has_avatar: bool = False
-    moods: list[VoiceMood] = Field(default_factory=list)
-
-
-class StoredMood(VoiceMood):
-    original: str
-    reference: str
-
-
-class StoredProfile(VoiceProfile):
-    moods: list[StoredMood] = Field(default_factory=list)
-    avatar: str | None = None
-
-
 class ProfileNotFound(LookupError):
     pass
 
@@ -66,9 +52,18 @@ class ProfileNotFound(LookupError):
 class VoiceProfileRepository:
     _lock = RLock()
 
-    def __init__(self, root: Path, media_gateway: S3Gateway | None = None):
+    def __init__(
+        self,
+        root: Path,
+        media_gateway: S3Gateway | None = None,
+        profile_gateway: VoiceProfileGateway | None = None,
+    ):
         self.root = root.resolve()
-        self.index = self.root / "voices.json"
+        self.profile_gateway = (
+            gateway_module.voice_profile_gateway
+            if profile_gateway is None
+            else profile_gateway
+        )
         self.media_gateway = (
             gateway_module.voice_media_gateway(self.root)
             if media_gateway is None
@@ -78,16 +73,6 @@ class VoiceProfileRepository:
     @classmethod
     def configured(cls) -> "VoiceProfileRepository":
         return cls(tts_config.voices_dir)
-
-    @staticmethod
-    def _atomic_write(path: Path, data: bytes) -> None:
-        temp = path.with_name(f".{uuid4().hex}.tmp")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            temp.write_bytes(data)
-            os.replace(temp, path)
-        finally:
-            temp.unlink(missing_ok=True)
 
     @staticmethod
     def _mood(
@@ -116,42 +101,14 @@ class VoiceProfileRepository:
             voice_mood.reference, reference, content_type="audio/wav"
         )
 
-    def initialize(self) -> None:
-        with self._lock:
-            if not self.index.exists():
-                self._write_manifest({})
-
-    def _read_manifest(self) -> dict[str, StoredProfile]:
-        self.initialize()
-        profiles = {
-            record["id"]: StoredProfile.model_validate(record)
-            for record in json.loads(self.index.read_text(encoding="utf-8"))
-        }
-        for profile in profiles.values():
-            profile.has_avatar = profile.avatar is not None
-        return profiles
-
-    def _write_manifest(self, profiles: dict[str, StoredProfile]) -> None:
-        records = [
-            profile.model_dump(exclude={"has_avatar"}) for profile in profiles.values()
-        ]
-        self._atomic_write(
-            self.index,
-            (json.dumps(records, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
-        )
-
     def list(self) -> list[StoredProfile]:
-        return sorted(self._read_manifest().values(), key=lambda p: p.name)
+        return sorted(self.profile_gateway.list_profiles(), key=lambda p: p.name)
 
-    @staticmethod
-    def _profile(profiles: dict[str, StoredProfile], profile_id: str) -> StoredProfile:
-        profile = profiles.get(profile_id)
+    def get(self, profile_id: str) -> StoredProfile:
+        profile = self.profile_gateway.get_profile(profile_id)
         if profile is None:
             raise ProfileNotFound("Voice profile not found.")
         return profile
-
-    def get(self, profile_id: str) -> StoredProfile:
-        return self._profile(self._read_manifest(), profile_id)
 
     def learner_has_avatar(self) -> bool:
         return self.media_gateway.object_exists(LEARNER_AVATAR_KEY)
@@ -174,14 +131,12 @@ class VoiceProfileRepository:
         self.get(profile_id)
         data = prepare_avatar(source)
         with self._lock:
-            profiles = self._read_manifest()
-            profile = self._profile(profiles, profile_id)
-            relative = f"{profile.id}/avatar.png"
+            profile = self.get(profile_id)
+            relative = profile.avatar or f"{profile.id}/avatar.png"
             self.media_gateway.put_object(relative, data, content_type="image/png")
-            if profile.avatar != relative:
+            if not profile.avatar:
                 profile.avatar = relative
-                self._write_manifest(profiles)
-            profile.has_avatar = True
+                return self.profile_gateway.save_profile(profile)
             return profile
 
     def save_learner_avatar(self, source: BinaryIO) -> None:
@@ -196,12 +151,11 @@ class VoiceProfileRepository:
             if profile_id is None:
                 self.media_gateway.delete_object(LEARNER_AVATAR_KEY)
                 return
-            profiles = self._read_manifest()
-            profile = self._profile(profiles, profile_id)
+            profile = self.get(profile_id)
             if profile.avatar is not None:
                 key = profile.avatar
                 profile.avatar = None
-                self._write_manifest(profiles)
+                self.profile_gateway.save_profile(profile)
                 self.media_gateway.delete_object(key)
 
     @staticmethod
@@ -273,11 +227,12 @@ class VoiceProfileRepository:
             raise ValueError(f"{field} must have between 1 and {limit} characters.")
         return value
 
-    def _unique_name(
-        self, name: str | None, profile_id: str, profiles: dict[str, StoredProfile]
-    ) -> str:
+    def _unique_name(self, name: str | None, profile_id: str) -> str:
         name = self._english_name(name)
-        if any(p.id != profile_id and p.name == name for p in profiles.values()):
+        if any(
+            p.id != profile_id and p.name == name
+            for p in self.profile_gateway.list_profiles()
+        ):
             raise ValueError("That profile name is already in use.")
         return name
 
@@ -306,12 +261,10 @@ class VoiceProfileRepository:
         self, profile_id: str, name: str | None, japanese_name: str | None = None
     ) -> VoiceProfile:
         with self._lock:
-            profiles = self._read_manifest()
-            profile = self._profile(profiles, profile_id)
-            profile.name = self._unique_name(name, profile.id, profiles)
+            profile = self.get(profile_id)
+            profile.name = self._unique_name(name, profile.id)
             profile.japanese_name = self._japanese_name(japanese_name)
-            self._write_manifest(profiles)
-            return profile
+            return self.profile_gateway.save_profile(profile)
 
     def save_mood(
         self,
@@ -326,16 +279,15 @@ class VoiceProfileRepository:
         recipe: AudioRecipe | None = None,
     ) -> VoiceProfile:
         with self._lock:
-            profiles = self._read_manifest()
             if profile_id is None:
                 identifier = uuid4().hex
                 profile = StoredProfile(
                     id=identifier,
-                    name=self._unique_name(name, identifier, profiles),
+                    name=self._unique_name(name, identifier),
                     japanese_name=self._japanese_name(japanese_name),
                 )
             else:
-                profile = self._profile(profiles, profile_id)
+                profile = self.get(profile_id)
             current = self._find_mood(profile, mood_id) if mood_id is not None else None
             mood = self._required(mood, "Mood", 100)
             transcript = self._required(transcript, "Reference transcript", 10000)
@@ -348,8 +300,12 @@ class VoiceProfileRepository:
                 raise ValueError("A reference WAV is required.")
             if recipe is None:
                 recipe = current.recipe if current and upload is None else AudioRecipe()
-            voice_mood = self._mood(
-                profile.id, mood_id or uuid4().hex, mood, transcript, recipe
+            voice_mood = (
+                self._mood(profile.id, uuid4().hex, mood, transcript, recipe)
+                if current is None
+                else current.model_copy(
+                    update={"mood": mood, "transcript": transcript, "recipe": recipe}
+                )
             )
             if upload is not None or (current is not None and recipe != current.recipe):
                 reference = self.prepare_audio(current, recipe, upload)
@@ -358,6 +314,4 @@ class VoiceProfileRepository:
                 profile.moods.append(voice_mood)
             else:
                 profile.moods[profile.moods.index(current)] = voice_mood
-            profiles[profile.id] = profile
-            self._write_manifest(profiles)
-            return profile
+            return self.profile_gateway.save_profile(profile)

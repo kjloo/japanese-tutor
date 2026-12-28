@@ -59,6 +59,7 @@ def test_help_lists_only_public_commands(checkout):
         "sidecar/run",
         "sidecars/run",
         "tts-sidecar/run",
+        "voices/migrate",
         "hooks/install",
         "quality",
         "format",

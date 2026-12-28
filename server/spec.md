@@ -36,8 +36,8 @@ otherwise uses `config.yaml`; `ENV` defaults to `local`. See the
 [README](../README.md#choosing-an-llm-mode) for LLM and TTS overrides.
 Use `ANKI_SERVER_URL` for AnkiConnect and `MONGO_HOST`, `MONGO_PORT`,
 `MONGO_USER`, and `MONGO_PASSWORD` for MongoDB connection overrides.
-MongoEngine stores known words in `word_list` and card configs in
-`anki_settings`; voice profiles are file-backed.
+MongoEngine stores known words in `word_list`, card configs in
+`anki_settings`, and saved voice clone profiles in `voice_profiles`.
 
 ### Gateway and service pattern
 
@@ -567,18 +567,30 @@ Renders keep the sample rate and channel count, are written as float WAV,
 and reject gain that would clip; an empty recipe stores the source WAV
 unchanged as `reference.wav`. The clone endpoint uses the mood's
 `reference.wav` and transcript.
-The local API stores `voices.json` and per-mood `original.wav` and
-`reference.wav` under `TTS_VOICES_DIR` (YAML `tts.voices_dir`; default
-`data/voices/`). Profile WAVs and both clone and learner avatars use an
-S3-style object gateway backed by local files in that directory. The
-manifest remains a local JSON file and existing media keys are unchanged.
-The local adapter also supplies file paths for the MLX speech sidecar.
-With model features enabled, startup creates an empty
-manifest if one is missing and otherwise leaves the store unchanged. The API
-never reads `my_dataset/`; archived legacy datasets require the pinned
-importer documented in the README. Docker uses the writable
-`./data/voices:/data/voices` bind mount, and ordinary Compose runs do not
-mount `my_dataset/`.
+`VoiceProfileGateway` stores profile IDs, names, moods, recipes and media
+object keys in MongoDB. The named English clone lookup key is unique;
+legacy profiles with missing names can still be repaired. Profile WAVs and
+both clone and learner avatars remain in the S3-style object gateway
+backed by local files under `TTS_VOICES_DIR` (YAML `tts.voices_dir`;
+default `data/voices/`). The learner avatar retains its own fixed key and
+does not have a clone profile document. The local adapter provides file
+paths for the MLX speech sidecar. Docker bind-mounts `./data/voices` at
+`/data/voices`.
+
+The API does not read or create `voices.json`. To import it, start MongoDB
+(`make infra/up` for the default local deployment), stop writes to voice
+profiles, and back up both the legacy directory and the destination stores.
+Run `make voices/migrate DRY_RUN=1` to check the import, then
+`make voices/migrate` to apply it. Use `SOURCE_DIR=/path/to/legacy/voices`
+to override only the source directory; the destination uses the app's
+MongoDB and voice-storage configuration. The importer preserves IDs and
+media keys, uploads missing destination objects when present at the source,
+and leaves the manifest untouched. It skips existing profile IDs without
+checking or writing their media, so reruns neither overwrite newer edits
+nor repair missing media for existing profiles. Invalid records, missing
+media for new profiles, and conflicting names cause a nonzero exit code.
+Neither the API nor this importer reads `my_dataset/`; see the README for
+the separate legacy dataset importer.
 
 ### Learner picture (`/api/speech/learner/avatar`)
 

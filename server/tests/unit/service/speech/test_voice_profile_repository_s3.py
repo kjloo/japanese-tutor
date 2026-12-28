@@ -8,11 +8,12 @@ from app.service.speech.voice_profile_repository import (
     VoiceProfileRepository,
 )
 from tests.fakes.fake_s3_gateway import FakeS3Gateway
+from tests.fakes.fake_voice_profile_gateway import FakeVoiceProfileGateway
 
 
 def test_avatars_use_injected_media_storage(tmp_path, wav, png):
     gateway = FakeS3Gateway()
-    repo = VoiceProfileRepository(tmp_path, gateway)
+    repo = VoiceProfileRepository(tmp_path, gateway, FakeVoiceProfileGateway())
     profile = repo.save_mood(
         None,
         None,
@@ -41,12 +42,12 @@ def test_avatars_use_injected_media_storage(tmp_path, wav, png):
     assert not repo.learner_has_avatar()
     with pytest.raises(ProfileNotFound, match="Profile picture not found"):
         repo.read_avatar()
-    assert set(tmp_path.iterdir()) == {repo.index}
+    assert not list(tmp_path.iterdir())
 
 
 def test_original_and_reference_wavs_use_injected_media_storage(tmp_path, wav):
     gateway = FakeS3Gateway()
-    repo = VoiceProfileRepository(tmp_path, gateway)
+    repo = VoiceProfileRepository(tmp_path, gateway, FakeVoiceProfileGateway())
     source = wav()
     profile = repo.save_mood(
         None,
@@ -74,4 +75,4 @@ def test_original_and_reference_wavs_use_injected_media_storage(tmp_path, wav):
     gateway.delete_object(mood.reference)
     with pytest.raises(ProfileNotFound, match="Reference WAV not found"):
         repo.read_audio(mood)
-    assert set(tmp_path.iterdir()) == {repo.index}
+    assert not list(tmp_path.iterdir())

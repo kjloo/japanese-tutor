@@ -1,0 +1,2 @@
+class VoiceProfileNameConflict(ValueError):
+    pass

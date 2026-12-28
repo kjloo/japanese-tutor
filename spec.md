@@ -107,9 +107,10 @@ See the [client feature spec](client/spec.md#components) for interaction details
 - **Voice profiles**: each `VoiceProfile` has one or more `VoiceMood`s,
   and each mood has a required reference audio WAV and transcript.
   `data/voices/` at repo root (gitignored; `TTS_VOICES_DIR` or YAML
-  `tts.voices_dir` overrides it) holds the `voices.json` manifest and each
-  mood's original and edited reference WAVs. In Docker, Make defaults
-  `DOCKER_TTS_REFERENCE_ROOT` to the host checkout's `data/voices/` so the
+  `tts.voices_dir` overrides it) holds the local S3 objects: clone avatars
+  and each mood's original and edited reference WAVs. MongoDB stores
+  profile metadata and the keys that reference those objects. In Docker,
+  Make defaults `DOCKER_TTS_REFERENCE_ROOT` to the host checkout's `data/voices/` so the
   sidecar can open the reference WAVs. Generated TTS MP3s land in
   `server/output/tts/` and are served at `/api/speech/output/`. Mining outputs
   use separate source directories under `server/output/mine/`.
@@ -125,7 +126,7 @@ Paths are relative to `server/app/` and `client/src/`.
 | Anki | `controller/anki_controller.py`, `service/anki/`, `gateway/anki/`, `repository/anki/` | `components/AnkiCard/`, shared `components/AnkiExporter/` mounted in `components/TTS/` | AnkiConnect; MongoDB for source-specific card configs |
 | Conversation Partner chat, Tutor lessons, and voice descriptions | `controller/llm_controller.py`, `service/llm/`, `gateway/llm/` | `components/Chat/`, `components/TTS/` | The selected LLM provider |
 | Speech recognition | `controller/transcription_controller.py`, `service/speech/stt_service.py`, `gateway/speech/stt_*`, `gateway/speech/faster_whisper_provider.py` | `components/AudioRecorder/`, `api/speech/` | faster-whisper model (downloaded on first use) |
-| Speech and voice profiles | `controller/{speech,voice_profile}_controller.py`, `service/speech/`, `gateway/speech/` | `components/TTS/` | `mlx_audio.server`; files under `data/voices/` |
+| Speech and voice profiles | `controller/{speech,voice_profile}_controller.py`, `service/speech/`, `gateway/speech/` | `components/TTS/` | `mlx_audio.server`; MongoDB and local S3 media under `data/voices/` |
 
 One directory under `server/input/` represents one source. A `.txt` file takes
 precedence; otherwise discovery requires `.srt` or `.vtt` subtitles
