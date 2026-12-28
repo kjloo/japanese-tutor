@@ -163,6 +163,9 @@ the app image.
 
 ### Word Check and known words
 
+Upgrading an existing checkout? Use the [migration guide](docs/migration-guide.md)
+to back up and move your saved voices and legacy ignore list before starting the app.
+
 Enable **Word Check** before processing to review the candidate words. Mark
 words you know to exclude them from the results and add them to the MongoDB
 ignore list. To seed MongoDB from a file on an uninitialized database,
@@ -358,7 +361,7 @@ MongoDB stores clone profile metadata and media keys. The gitignored
 `original.wav` (the upload) and `reference.wav` (the edited WAV sent to the
 sidecar). Back up both MongoDB and the media directory to keep your
 profiles. To bring over profiles from an existing `voices.json`, see the
-[voice profile import steps](server/spec.md#voice-profiles-apispeechprofiles).
+[migration guide](docs/migration-guide.md).
 
 | Setting | Applies to | Default | Set it when |
 | --- | --- | --- | --- |
