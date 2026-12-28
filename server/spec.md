@@ -41,13 +41,17 @@ MongoEngine stores known words in `word_list` and card configs in
 
 ### Gateway and service pattern
 
-Define a gateway around the operations the service needs, rather than a
-vendor's transport API. The adapter translates requests, responses and
-errors; the service owns application policy. Wire the default adapter at
-the module boundary and accept the gateway in service constructors so tests
-can substitute an in-memory fake without patching the transport.
+Define a gateway ABC around the operations the service needs, rather than a
+vendor's transport API. Exchange provider-neutral dataclasses for structured
+data and use domain errors at the boundary. The adapter owns wire payloads,
+query syntax, encoding, and transport exceptions; the service owns
+application policy. Give each class its own matching snake_case file.
+Wire the default adapter in `app/module/` and accept the gateway in service
+constructors so tests can substitute an in-memory fake from
+`tests/fakes/` without patching the transport.
 
-For Anki, `AnkiGateway` is the contract, `AnkiConnectGateway` implements it,
+In [the Anki gateway](app/gateway/anki/), `AnkiGateway` is the contract,
+`AnkiConnectGateway` implements it,
 and `gateway_module` selects the adapter. `AnkiService` looks up collection
 data and `AnkiExporter` owns field mapping, audio and safe duplicate cleanup.
 The gateway exchanges provider-neutral `AnkiNoteDraft`, `AnkiNote`,
@@ -55,6 +59,19 @@ The gateway exchanges provider-neutral `AnkiNoteDraft`, `AnkiNote`,
 AnkiConnect payloads.
 The gateway signals whether a duplicate rejection was confirmed; the
 exporter only attempts cleanup of media known to belong to that export.
+
+- [S3 media](app/gateway/s3/): `VoiceProfileRepository` uses `S3Gateway`
+  for WAVs and avatars, with `LocalS3Gateway` storing objects under the
+  configured voices directory.
+- [TTS](app/gateway/speech/tts_gateway.py): `TTSService` builds
+  `TTSSynthesisRequest` records; `ConfiguredTTSGateway` translates them
+  for the configured speech synthesis provider.
+- [LLM](app/gateway/llm/llm_gateway.py): `LLMService` uses `LLMGateway`
+  for prompting and status. `ConfiguredLLMGateway` translates typed
+  `LLMMessage` chat records and applies provider-specific options.
+- [STT](app/gateway/speech/stt_gateway.py): `STTService` uses
+  `ConfiguredSTTGateway` by default; the contract returns a
+  `Transcription` and raises domain `TranscriptionError` failures.
 
 ## Endpoints
 
@@ -541,7 +558,11 @@ unchanged as `reference.wav`. The clone endpoint uses the mood's
 `reference.wav` and transcript.
 The local API stores `voices.json` and per-mood `original.wav` and
 `reference.wav` under `TTS_VOICES_DIR` (YAML `tts.voices_dir`; default
-`data/voices/`). With model features enabled, startup creates an empty
+`data/voices/`). Profile WAVs and both clone and learner avatars use an
+S3-style object gateway backed by local files in that directory. The
+manifest remains a local JSON file and existing media keys are unchanged.
+The local adapter also supplies file paths for the MLX speech sidecar.
+With model features enabled, startup creates an empty
 manifest if one is missing and otherwise leaves the store unchanged. The API
 never reads `my_dataset/`; archived legacy datasets require the pinned
 importer documented in the README. Docker uses the writable

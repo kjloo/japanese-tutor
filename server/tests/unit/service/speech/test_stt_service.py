@@ -8,6 +8,7 @@ from app.model.speech.transcription import (
     TranscriptionErrorCode,
 )
 from app.service.speech import stt_service
+from tests.fakes.fake_stt_gateway import FakeSTTGateway
 
 
 def run(text):
@@ -17,6 +18,20 @@ def run(text):
         patch.object(stt_service.stt_gateway, "get_provider_name", return_value="fake"),
     ):
         return stt_service.transcribe(b"audio", "audio/webm")
+
+
+def test_injected_gateway_success_and_provider_error():
+    gateway = FakeSTTGateway(Transcription("猫", 2.0))
+    service = stt_service.STTService(gateway)
+    assert service.transcribe(b"audio", "audio/webm")["text"] == "猫"
+    assert gateway.calls == [(b"audio", "audio/webm")]
+
+    gateway.outcome = TranscriptionError(
+        TranscriptionErrorCode.INVALID_AUDIO, "Unusable recording"
+    )
+    with pytest.raises(TranscriptionError) as error:
+        service.transcribe(b"audio", "audio/webm")
+    assert error.value is gateway.outcome
 
 
 def test_returns_transcript_with_provider_and_latency():

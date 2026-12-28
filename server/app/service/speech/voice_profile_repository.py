@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from io import BytesIO
 from pathlib import Path
 from threading import RLock
 from typing import BinaryIO
@@ -8,6 +9,10 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
+from app.gateway.s3.local_s3_gateway import LocalS3Gateway
+from app.gateway.s3.s3_gateway import S3Gateway
+from app.gateway.s3.s3_object_not_found_error import S3ObjectNotFoundError
+from app.module import gateway_module
 from app.module.tts_module import tts_config
 from app.service.speech.avatar import prepare_avatar
 from app.service.speech.voice_audio_editor import (
@@ -26,6 +31,7 @@ CLONE_NAMES_REQUIRED = (
     "Add both an English and a Japanese name using only letters in the correct "
     "script in Voice Profiles before using this clone."
 )
+LEARNER_AVATAR_KEY = "_learner/avatar.png"
 
 
 class VoiceMood(BaseModel):
@@ -60,9 +66,14 @@ class ProfileNotFound(LookupError):
 class VoiceProfileRepository:
     _lock = RLock()
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, media_gateway: S3Gateway | None = None):
         self.root = root.resolve()
         self.index = self.root / "voices.json"
+        self.media_gateway = (
+            gateway_module.voice_media_gateway(self.root)
+            if media_gateway is None
+            else media_gateway
+        )
 
     @classmethod
     def configured(cls) -> "VoiceProfileRepository":
@@ -92,21 +103,18 @@ class VoiceProfileRepository:
             reference=f"{prefix}/reference.wav",
         )
 
-    @staticmethod
-    def _resolve_path(root: Path, relative: str) -> Path:
-        path = (root / relative).resolve()
-        if not path.is_relative_to(root):
-            raise ValueError("Reference path is outside its configured directory.")
-        return path
-
     def _persist_audio(
         self, voice_mood: StoredMood, reference: bytes | Path, upload: WavUpload | None
     ) -> None:
         if isinstance(reference, Path):
             reference = reference.read_bytes()
         if upload is not None:
-            self._atomic_write(self.root / voice_mood.original, upload.data)
-        self._atomic_write(self.root / voice_mood.reference, reference)
+            self.media_gateway.put_object(
+                voice_mood.original, upload.data, content_type="audio/wav"
+            )
+        self.media_gateway.put_object(
+            voice_mood.reference, reference, content_type="audio/wav"
+        )
 
     def initialize(self) -> None:
         with self._lock:
@@ -145,24 +153,21 @@ class VoiceProfileRepository:
     def get(self, profile_id: str) -> StoredProfile:
         return self._profile(self._read_manifest(), profile_id)
 
-    def _learner_avatar_path(self) -> Path:
-        return self._resolve_path(self.root, "_learner/avatar.png")
-
     def learner_has_avatar(self) -> bool:
-        return self._learner_avatar_path().is_file()
+        return self.media_gateway.object_exists(LEARNER_AVATAR_KEY)
 
     def read_avatar(self, profile_id: str | None = None) -> bytes:
         with self._lock:
             if profile_id is None:
-                path = self._learner_avatar_path()
+                key = LEARNER_AVATAR_KEY
             else:
                 profile = self.get(profile_id)
                 if not profile.avatar:
                     raise ProfileNotFound("Profile picture not found.")
-                path = self._resolve_path(self.root, profile.avatar)
+                key = profile.avatar
             try:
-                return path.read_bytes()
-            except FileNotFoundError as exc:
+                return self.media_gateway.get_object(key)
+            except S3ObjectNotFoundError as exc:
                 raise ProfileNotFound("Profile picture not found.") from exc
 
     def save_profile_avatar(self, profile_id: str, source: BinaryIO) -> VoiceProfile:
@@ -172,7 +177,7 @@ class VoiceProfileRepository:
             profiles = self._read_manifest()
             profile = self._profile(profiles, profile_id)
             relative = f"{profile.id}/avatar.png"
-            self._atomic_write(self._resolve_path(self.root, relative), data)
+            self.media_gateway.put_object(relative, data, content_type="image/png")
             if profile.avatar != relative:
                 profile.avatar = relative
                 self._write_manifest(profiles)
@@ -182,20 +187,22 @@ class VoiceProfileRepository:
     def save_learner_avatar(self, source: BinaryIO) -> None:
         data = prepare_avatar(source)
         with self._lock:
-            self._atomic_write(self._learner_avatar_path(), data)
+            self.media_gateway.put_object(
+                LEARNER_AVATAR_KEY, data, content_type="image/png"
+            )
 
     def delete_avatar(self, profile_id: str | None = None) -> None:
         with self._lock:
             if profile_id is None:
-                self._learner_avatar_path().unlink(missing_ok=True)
+                self.media_gateway.delete_object(LEARNER_AVATAR_KEY)
                 return
             profiles = self._read_manifest()
             profile = self._profile(profiles, profile_id)
             if profile.avatar is not None:
-                path = self._resolve_path(self.root, profile.avatar)
+                key = profile.avatar
                 profile.avatar = None
                 self._write_manifest(profiles)
-                path.unlink(missing_ok=True)
+                self.media_gateway.delete_object(key)
 
     @staticmethod
     def _find_mood(profile: StoredProfile, mood_id: str) -> StoredMood:
@@ -208,15 +215,29 @@ class VoiceProfileRepository:
         return self._find_mood(self.get(profile_id), mood_id)
 
     def audio_path(self, voice_mood: StoredMood, original: bool = False) -> Path:
-        try:
-            path = self._resolve_path(
-                self.root, voice_mood.original if original else voice_mood.reference
+        if not isinstance(self.media_gateway, LocalS3Gateway):
+            raise TypeError(
+                "The speech sidecar requires locally stored reference audio."
             )
-        except ValueError as exc:
+        key = voice_mood.original if original else voice_mood.reference
+        try:
+            return self.media_gateway.object_path(key)
+        except (S3ObjectNotFoundError, ValueError) as exc:
             raise ProfileNotFound("Reference WAV not found.") from exc
-        if not path.is_file():
-            raise ProfileNotFound("Reference WAV not found.")
-        return path
+
+    def read_audio(self, voice_mood: StoredMood, original: bool = False) -> bytes:
+        key = voice_mood.original if original else voice_mood.reference
+        try:
+            return self.media_gateway.get_object(key)
+        except (S3ObjectNotFoundError, ValueError) as exc:
+            raise ProfileNotFound("Reference WAV not found.") from exc
+
+    def audio_source(
+        self, voice_mood: StoredMood, original: bool = False
+    ) -> bytes | Path:
+        if isinstance(self.media_gateway, LocalS3Gateway):
+            return self.audio_path(voice_mood, original)
+        return self.read_audio(voice_mood, original)
 
     def prepare_audio(
         self, current: StoredMood | None, recipe: AudioRecipe, upload: WavUpload | None
@@ -226,8 +247,10 @@ class VoiceProfileRepository:
             return upload.data if edited is None else edited
         if current is None:
             raise ValueError("A reference WAV is required.")
-        source = self.audio_path(current, original=True)
-        edited = VoiceAudioEditor.render(source, recipe)
+        source = self.audio_source(current, original=True)
+        edited = VoiceAudioEditor.render(
+            BytesIO(source) if isinstance(source, bytes) else source, recipe
+        )
         return source if edited is None else edited
 
     def reference(self, name: str, mood: str) -> tuple[Path, str]:
