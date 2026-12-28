@@ -115,6 +115,9 @@ See the [client feature spec](client/spec.md#components) for interaction details
   `server/output/tts/` and are served at `/api/speech/output/`. Mining outputs
   use separate source directories under `server/output/mine/`.
 
+For an existing checkout, see the [migration guide](docs/migration-guide.md)
+for backup, cutover, verification, and rollback of legacy files.
+
 ## Domains
 Paths are relative to `server/app/` and `client/src/`.
 
