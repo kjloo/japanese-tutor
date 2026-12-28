@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
 from app.form.llm.llm_prompt_form import LLMPromptForm
@@ -91,7 +92,7 @@ def explain(payload: dict) -> TutorLessonResponse | JSONResponse:
 
 @llm_routes.get("/status")
 def get_status() -> dict:
-    return llm_service.get_llm_status()
+    return jsonable_encoder(llm_service.get_llm_status())
 
 
 @llm_routes.post("/describe", response_model=VoiceDescriptionResponse)

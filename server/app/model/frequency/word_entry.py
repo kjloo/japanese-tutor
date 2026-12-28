@@ -1,5 +1,7 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from app.model.content.audio_clip import AudioClip
 from app.model.japanese_content import JapaneseContent
 from app.model.short_def import ShortDef
 
@@ -26,14 +28,16 @@ class WordEntry:
     def to_word_check_dict(self) -> dict:
         return {"word": self.word, **self._summary()}
 
-    def to_dict(self) -> dict:
+    def to_dict(self, audio_label: Callable[[AudioClip], str] | None = None) -> dict:
         return {
             **self._summary(),
-            "content": [entry.to_dict() for entry in self.content],
+            "content": [entry.to_dict(audio_label) for entry in self.content],
         }
 
-    def to_export_dict(self) -> dict:
+    def to_export_dict(
+        self, audio_label: Callable[[AudioClip], str] | None = None
+    ) -> dict:
         return {
             **self._summary(),
-            "sentences": [entry.to_dict() for entry in self.content],
+            "sentences": [entry.to_dict(audio_label) for entry in self.content],
         }

@@ -1,12 +1,14 @@
-import os
 import re
+from collections.abc import Iterator
+from contextlib import ExitStack
+from typing import BinaryIO
 
 from starlette.responses import Response, StreamingResponse
 
 from app.form.frequency.process_settings import ProcessSettings
+from app.gateway.storage.mining_storage_gateway import MiningStorageGateway
 from app.model.content.subtitle_response import SubtitleResponse
-from app.model.content.video_content import VideoContent
-from app.module.file_module import file_manager
+from app.module.file_module import get_mining_storage
 from app.service import frequency_service, subtitle_service
 
 # Map of file extensions to Content-Type
@@ -14,22 +16,39 @@ CONTENT_TYPE_MAP = {
     "mp4": "video/mp4",
     "mkv": "video/x-matroska",
 }
+VIDEO_CHUNK_SIZE = 1024 * 1024
 
 
-def generate(source: str, range_header: str | None) -> Response:
+def _read_video_chunks(stream: BinaryIO, length: int) -> Iterator[bytes]:
+    while length > 0:
+        chunk = stream.read(min(length, VIDEO_CHUNK_SIZE))
+        if not chunk:
+            break
+        length -= len(chunk)
+        yield chunk
+
+
+def generate(
+    source: str,
+    range_header: str | None,
+    *,
+    stream_scope: ExitStack,
+    storage: MiningStorageGateway | None = None,
+) -> Response:
     """
     Generate video file chunks for streaming with support for seeking.
     """
-    video_content: VideoContent = file_manager.get_video_by_name(source)
-    video_path = video_content.get_video()
-    if not os.path.exists(video_path):
-        raise FileNotFoundError(f"Video file {source} not found")
-
-    # Determine the file extension and content type
-    file_extension = os.path.splitext(video_path)[1][1:].lower()
+    if storage is None:
+        storage = get_mining_storage()
+    video = storage.get_video_by_name(source).video
+    file_size = video.size()
+    file_extension = video.name.rpartition(".")[2].lower()
     content_type = CONTENT_TYPE_MAP.get(file_extension, "application/octet-stream")
 
-    # Handle HTTP Range Requests
+    start = 0
+    length = file_size
+    status_code = 200
+    headers = {"Accept-Ranges": "bytes"}
     if range_header:
         range_match = re.match(r"bytes=(\d+)-(\d*)", range_header)
         if not range_match:
@@ -37,67 +56,43 @@ def generate(source: str, range_header: str | None) -> Response:
 
         start = int(range_match.group(1))
         end = range_match.group(2)
-        file_size = os.path.getsize(video_path)
-
         end = int(end) if end else file_size - 1
 
-        if start >= file_size or end >= file_size:
+        if start >= file_size or end >= file_size or end < start:
             return Response("Requested Range Not Satisfiable", status_code=416)
 
-        chunk_size = end - start + 1
-        with open(video_path, "rb") as f:
-            f.seek(start)
-            chunk = f.read(chunk_size)
+        length = end - start + 1
+        status_code = 206
+        headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
 
-        return Response(
-            chunk,
-            status_code=206,
-            media_type=content_type,
-            headers={
-                "Content-Range": f"bytes {start}-{end}/{file_size}",
-                "Accept-Ranges": "bytes",
-                "Content-Length": str(chunk_size),
-            },
-        )
+    stream = stream_scope.enter_context(video.open())
+    if start:
+        stream.seek(start)
 
-    # If no Range header, serve the entire file
-    def read_video_chunks(video_path):
-        with open(video_path, "rb") as f:
-            while chunk := f.read(1024 * 1024):  # Read in 1MB chunks
-                yield chunk
-
+    headers["Content-Length"] = str(length)
     return StreamingResponse(
-        read_video_chunks(video_path),
+        _read_video_chunks(stream, length),
+        status_code=status_code,
         media_type=content_type,
-        headers={
-            "Accept-Ranges": "bytes",
-            "Content-Length": str(os.path.getsize(video_path)),
-        },
+        headers=headers,
     )
 
 
 def generate_subtitles(
-    source: str, process_settings: ProcessSettings
+    source: str,
+    process_settings: ProcessSettings,
+    *,
+    storage: MiningStorageGateway | None = None,
 ) -> SubtitleResponse:
     """
     Serve subtitles for a video file along with the list of ignored words.
     """
-    video_content: VideoContent = file_manager.get_video_by_name(source)
-    subtitles_path = video_content.get_subtitles()
-
-    if not os.path.exists(subtitles_path):
-        raise FileNotFoundError(f"Subtitles file {source} not found")
-
-    # Read the subtitle file content
-    def read_subtitle_file(subtitles_path) -> list[str]:
-        with open(subtitles_path, "r", encoding="utf-8") as f:
-            return f.readlines()
-
-    subtitle_content: list[str] = read_subtitle_file(subtitles_path)
-
-    styled_content = subtitle_service.style_subtitles(subtitle_content)
+    if storage is None:
+        storage = get_mining_storage()
+    subtitles = storage.get_video_by_name(source).read_subtitles()
+    styled_content = subtitle_service.style_subtitles(subtitles)
 
     return {
-        "content": frequency_service.process_video(process_settings),
+        "content": frequency_service.process_video(process_settings, storage=storage),
         "subtitles": styled_content,
     }

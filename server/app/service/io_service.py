@@ -1,13 +1,15 @@
-import json
-
-from app.module.file_module import file_manager
-from app.serde.encoder import CustomJSONEncoder
-
-
-def get_inputs() -> list[str]:
-    return [f.get_name() for f in file_manager.source_content]
+from app.gateway.storage.mining_storage_gateway import MiningStorageGateway
+from app.model.frequency.word_entry import WordEntry
+from app.module.file_module import get_mining_storage
 
 
-def write_to_json(data: dict, output_file: str):
-    with open(output_file, "w") as f:
-        json.dump(data, f, ensure_ascii=False, indent=4, cls=CustomJSONEncoder)
+def get_inputs(*, storage: MiningStorageGateway | None = None) -> list[str]:
+    if storage is None:
+        storage = get_mining_storage()
+    return [f.get_name() for f in storage.source_content]
+
+
+def write_to_json(
+    source: str, entries: dict[str, WordEntry], *, storage: MiningStorageGateway
+) -> None:
+    storage.write_output(source, entries)

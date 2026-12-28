@@ -1,6 +1,8 @@
 from app.gateway.llm.llm_gateway import LLMGateway
 from app.gateway.llm.llm_message import LLMMessage
 from app.gateway.llm.llm_provider import LLMProvider
+from app.gateway.llm.llm_provider_info import LLMProviderInfo
+from app.gateway.llm.llm_provider_settings import LLMProviderSettings
 from app.module.config.llm_config import LLMConfig, LLMProviderType
 from app.module.logging_module import logger
 
@@ -36,13 +38,13 @@ class ConfiguredLLMGateway(LLMGateway):
     def is_available(self) -> bool:
         return self._provider is not None and self._provider.is_loaded()
 
-    def get_provider_info(self) -> dict:
-        return {
-            "provider": self._config.provider,
-            "available": self.is_available(),
-            "config": {
-                "temperature": self._config.temperature,
-                "max_tokens": self._config.max_tokens,
-                "timeout": self._config.timeout,
-            },
-        }
+    def get_provider_info(self) -> LLMProviderInfo:
+        return LLMProviderInfo(
+            provider=self._config.provider,
+            available=self.is_available(),
+            config=LLMProviderSettings(
+                temperature=self._config.temperature,
+                max_tokens=self._config.max_tokens,
+                timeout=self._config.timeout,
+            ),
+        )

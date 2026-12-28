@@ -5,6 +5,8 @@ import pytest
 from app.gateway.llm import llm_gateway
 from app.gateway.llm.configured_llm_gateway import ConfiguredLLMGateway
 from app.gateway.llm.llm_message import LLMMessage
+from app.gateway.llm.llm_provider_info import LLMProviderInfo
+from app.gateway.llm.llm_provider_settings import LLMProviderSettings
 from app.module.config.llm_config import LLMProviderType
 
 
@@ -112,10 +114,9 @@ def test_get_provider_info(mock_provider, mock_config):
     info = llm_gateway.get_provider_info()
 
     # Assert
-    assert info["provider"] is LLMProviderType.MLX
-    assert info["available"] is True
-    assert info["config"]["temperature"] == 0.7
-    assert info["config"]["timeout"] == 30
+    assert info == LLMProviderInfo(
+        LLMProviderType.MLX, True, LLMProviderSettings(0.7, 2048, 30)
+    )
 
 
 @patch("app.gateway.llm.llm_gateway.llm_config")
@@ -123,5 +124,5 @@ def test_get_provider_info(mock_provider, mock_config):
 def test_provider_info_for_none_mode(mock_config):
     mock_config.provider = LLMProviderType.NONE
     info = llm_gateway.get_provider_info()
-    assert info["provider"] is LLMProviderType.NONE
-    assert info["available"] is False
+    assert info.provider is LLMProviderType.NONE
+    assert info.available is False

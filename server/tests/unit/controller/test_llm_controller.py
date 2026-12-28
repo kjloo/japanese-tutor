@@ -2,6 +2,9 @@ from unittest.mock import patch
 
 import pytest
 
+from app.gateway.llm.llm_provider_info import LLMProviderInfo
+from app.gateway.llm.llm_provider_settings import LLMProviderSettings
+
 
 @patch("app.controller.llm_controller.tutor_lesson_service.explain")
 def test_explain_returns_a_lesson(mock_explain, client):
@@ -101,14 +104,18 @@ def test_generate_response_service_failure(mock_prompt, client):
 @pytest.mark.usefixtures("client")
 @patch("app.controller.llm_controller.llm_service.get_llm_status")
 def test_get_status_route(mock_status, client):
-    mock_status.return_value = {"loaded": True, "model_path": "/models/mlx-test"}
+    mock_status.return_value = LLMProviderInfo(
+        "mlx", True, LLMProviderSettings(0.7, 2048, 30)
+    )
 
     response = client.get("/api/llm/status")
 
     assert response.status_code == 200
-    data = response.json()
-    assert data["loaded"] is True
-    assert data["model_path"] == "/models/mlx-test"
+    assert response.json() == {
+        "provider": "mlx",
+        "available": True,
+        "config": {"temperature": 0.7, "max_tokens": 2048, "timeout": 30},
+    }
 
 
 @patch("app.service.llm.llm_service.llm_gateway.generate")

@@ -1,5 +1,7 @@
 from app.gateway.llm.llm_gateway import LLMGateway
 from app.gateway.llm.llm_message import LLMMessage
+from app.gateway.llm.llm_provider_info import LLMProviderInfo
+from app.gateway.llm.llm_provider_settings import LLMProviderSettings
 
 
 class FakeLLMGateway(LLMGateway):
@@ -19,5 +21,7 @@ class FakeLLMGateway(LLMGateway):
     def is_available(self) -> bool:
         return True
 
-    def get_provider_info(self) -> dict:
-        return {"provider": "fake", "available": self.is_available()}
+    def get_provider_info(self) -> LLMProviderInfo:
+        return LLMProviderInfo(
+            "fake", self.is_available(), LLMProviderSettings(0.7, 2048, 30)
+        )
