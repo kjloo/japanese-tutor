@@ -17,6 +17,11 @@ class WordRepository:
         word_list: WordList = WordList.objects.first()
         return word_list.words if word_list else []
 
+    def get_words_if_initialized(self) -> list[str] | None:
+        # Return None when no WordList document exists yet; [] when deliberately cleared.
+        word_list: WordList | None = WordList.objects.first()
+        return word_list.words if word_list is not None else None
+
     def remove_word(self, word: str) -> WordList:
         # Remove a word from the WordList document in MongoDB
         word_list: WordList = WordList.objects.first()

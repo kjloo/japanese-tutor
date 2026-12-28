@@ -49,8 +49,8 @@ services:
         source: ./dictionaries
         target: /server/dictionaries
       - <<: *local-data
-        source: ./.ignorelist.json
-        target: /server/.ignorelist.json
+        source: ./server/.ignorelist.json
+        target: /server/server/.ignorelist.json
       - <<: *local-data
         source: ./data/voices
         target: /data/voices

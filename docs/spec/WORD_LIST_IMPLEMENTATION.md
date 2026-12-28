@@ -96,7 +96,7 @@ class WordRepository:
 - Returns all words currently in the database
 
 #### `export_to_file() -> list[str]`
-- Writes the ignore list to a JSON file (`.ignorelist.json`)
+- Writes the ignore list to a JSON file (`server/.ignorelist.json`)
 - Enables offline backup; the exported file is ignored by Git.
 
 #### `ask_user(entries: dict[str, WordEntry], sid: str) -> dict[str, WordEntry]`
@@ -109,9 +109,12 @@ class WordRepository:
 - Unknown words remain in the content dictionary
 
 ### Initialization Process:
-1. Use the list from MongoDB if it is nonempty.
-2. If MongoDB returns no words or raises an error, read `.ignorelist.json`
-   if present; otherwise start with an empty list.
+1. Use the `word_list` document from MongoDB whenever one exists (including an
+   intentionally cleared `[]`).
+2. If MongoDB has no `word_list` document yet (or is unavailable), read
+   `server/.ignorelist.json` (falling back to legacy root `.ignorelist.json`
+   only if `server/.ignorelist.json` is missing); if MongoDB is reachable and
+   uninitialized, persist any loaded words into MongoDB.
 3. Store result in global `ignore_list` set for fast lookups
 
 ---
@@ -123,7 +126,7 @@ class WordRepository:
 ```python
 wakati = _get_tagger()          # MeCab tagger for word segmentation
 dictionary = Dictionary(...)    # JMDict loader
-ignore_list_file = ".ignorelist.json"
+ignore_list_file = str(IGNORE_LIST_FILE)  # server/.ignorelist.json
 ignore_list: set[str] = _load_ignore_list()
 
 IGNORE_POS = ["助動詞", "補助記号", "助詞"]  # Parts of speech to exclude
@@ -239,7 +242,7 @@ Coordinates the word extraction pipeline:
 }
 ```
 
-**Side Effect**: Creates/overwrites `.ignorelist.json`
+**Side Effect**: Creates/overwrites `server/.ignorelist.json`
 
 ---
 
@@ -415,7 +418,7 @@ MongoDB: word_list collection
 - **Contains**: `{word: {frequency, definition, sentences}}`
 
 ### Ignore List File
-- **Location**: `.ignorelist.json` (root directory)
+- **Location**: `server/.ignorelist.json` (with legacy fallback to root `.ignorelist.json`)
 - **Format**: JSON array of word strings
 - **Purpose**: Local backup of the ignore list
 
@@ -451,7 +454,7 @@ MongoDB: word_list collection
 - The gateway logs and re-raises network `RequestException`s.
 
 ### File Operations
-- Reads `.ignorelist.json` if MongoDB is unavailable or has no words.
+- Reads `server/.ignorelist.json` (or legacy root `.ignorelist.json` when `server/.ignorelist.json` is missing) only when MongoDB is unavailable or has no `word_list` document yet, and persists loaded words into an uninitialized MongoDB.
 - An absent fallback file gives an empty list; invalid JSON is not caught.
 
 ---

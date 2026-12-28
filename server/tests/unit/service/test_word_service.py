@@ -1,4 +1,5 @@
 import asyncio
+import json
 from queue import Queue
 from unittest.mock import Mock
 
@@ -54,3 +55,14 @@ def test_ask_user_keeps_unknown_words_and_ignores_known_words(monkeypatch):
     ]
     send_response("client-sid", "unprompted", True)
     update_ignore_list.assert_called_once_with(["猫"])
+
+
+def test_export_to_file_writes_canonical_ignore_list_file(monkeypatch, tmp_path):
+    target = tmp_path / "server" / ".ignorelist.json"
+    monkeypatch.setattr(word_service, "ignore_list", {"猫", "犬"})
+    monkeypatch.setattr(word_service, "ignore_list_file", str(target))
+
+    exported = word_service.export_to_file()
+
+    assert set(exported) == {"猫", "犬"}
+    assert set(json.loads(target.read_text(encoding="utf-8"))) == {"猫", "犬"}

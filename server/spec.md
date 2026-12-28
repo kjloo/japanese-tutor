@@ -117,13 +117,17 @@ request still returns `started`, but no files or events are produced.
 - **Response**: `{"status": "started"}`
 
 ### POST /api/word/ignore-list/export
-Exports the in-memory ignore list to `.ignorelist.json`.
+Exports the in-memory ignore list to `server/.ignorelist.json`.
 
 - **Response**: `{"ignore_list": string[]}`
 
 ### POST /api/word/ignore-list/sync
 Merges words pulled from an Anki deck field and the in-memory list into MongoDB.
-Existing words are retained.
+Existing words are retained. On startup, if MongoDB has no `word_list` document
+yet, the server loads `server/.ignorelist.json` (falling back to a legacy root
+`.ignorelist.json` only when `server/.ignorelist.json` is missing) and persists
+those words into MongoDB; an existing `word_list` document (even `[]`) is never
+overwritten from disk.
 
 - **Body**: `{"deck_id": int, "field_name": string}`
 - **Response**: `{"ignore_list": string[]}`
