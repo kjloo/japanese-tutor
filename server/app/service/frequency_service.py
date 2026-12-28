@@ -1,23 +1,29 @@
 from app.form.frequency.process_settings import ProcessSettings
+from app.gateway.storage.mining_storage_gateway import MiningStorageGateway
 from app.model.content.source_content import SourceContent
 from app.model.frequency.word_entry import WordEntry
 from app.model.japanese_content import JapaneseContent
 from app.model.progress import Progress
 from app.module.dictionary_module import dictionary
-from app.module.file_module import file_manager
+from app.module.file_module import get_mining_storage
 from app.module.logging_module import logger
 from app.module.socket_module import socketio
 from app.service import io_service, subtitle_service, word_service
 
 
-def process_words(process_settings: ProcessSettings, word_check_sid: str | None):
+def process_words(
+    process_settings: ProcessSettings,
+    word_check_sid: str | None,
+    *,
+    storage: MiningStorageGateway | None = None,
+):
+    if storage is None:
+        storage = get_mining_storage()
     logger.debug(f"Processing Words: {process_settings}")
     progress: Progress = Progress()
 
     pending_process: list[SourceContent] = [
-        f
-        for f in file_manager.source_content
-        if f.get_name() in process_settings.inputs
+        f for f in storage.source_content if f.get_name() in process_settings.inputs
     ]
 
     for processed, sc in enumerate(pending_process, start=1):
@@ -28,15 +34,18 @@ def process_words(process_settings: ProcessSettings, word_check_sid: str | None)
         if processed == len(pending_process):
             socketio.emit("word_check_complete", {})
         sc.download_media(entries.values())
-        data = {word: entry.to_export_dict() for word, entry in entries.items()}
-        io_service.write_to_json(data, sc.get_output_file())
+        io_service.write_to_json(sc.get_name(), entries, storage=storage)
         progress.update_progress(processed / len(pending_process))
         socketio.emit("progress", progress.to_json())
 
 
-def process_video(process_settings: ProcessSettings) -> dict[str, WordEntry]:
+def process_video(
+    process_settings: ProcessSettings, *, storage: MiningStorageGateway | None = None
+) -> dict[str, WordEntry]:
+    if storage is None:
+        storage = get_mining_storage()
     logger.debug(f"Processing Video: {process_settings}")
-    source = file_manager.get_video_by_name(process_settings.inputs[0])
+    source = storage.get_video_by_name(process_settings.inputs[0])
     return _process_input(source, process_settings)
 
 

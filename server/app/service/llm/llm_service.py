@@ -1,5 +1,6 @@
 from app.gateway.llm import llm_gateway
 from app.gateway.llm.llm_gateway import LLMGateway
+from app.gateway.llm.llm_provider_info import LLMProviderInfo
 from app.module.logging_module import logger
 from app.util.exceptions import ServiceError
 
@@ -29,7 +30,7 @@ class LLMService:
         logger.debug(f"LLM Response: {response[:50]}...")
         return response
 
-    def get_llm_status(self) -> dict:
+    def get_llm_status(self) -> LLMProviderInfo:
         """
         Get the status of the LLM provider.
         """
@@ -43,5 +44,5 @@ def prompt_llm(user_prompt: str, system_prompt: str, max_tokens: int) -> str:
     return _default_service.prompt_llm(user_prompt, system_prompt, max_tokens)
 
 
-def get_llm_status() -> dict:
+def get_llm_status() -> LLMProviderInfo:
     return _default_service.get_llm_status()

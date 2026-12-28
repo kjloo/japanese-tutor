@@ -68,10 +68,17 @@ exporter only attempts cleanup of media known to belong to that export.
   for the configured speech synthesis provider.
 - [LLM](app/gateway/llm/llm_gateway.py): `LLMService` uses `LLMGateway`
   for prompting and status. `ConfiguredLLMGateway` translates typed
-  `LLMMessage` chat records and applies provider-specific options.
+  `LLMMessage` chat records and applies provider-specific options. The
+  status contract returns an `LLMProviderInfo` record.
 - [STT](app/gateway/speech/stt_gateway.py): `STTService` uses
   `ConfiguredSTTGateway` by default; the contract returns a
   `Transcription` and raises domain `TranscriptionError` failures.
+- [Mining storage](app/gateway/storage/mining_storage_gateway.py) supplies
+  source IDs and seekable media streams, and saves mining output. Video
+  responses read bounded chunks for both full and range requests.
+  [FFmpeg](app/gateway/media/ffmpeg_media_gateway.py) reuses local files
+  or stages provider streams to temporary disk files for processing. The
+  local storage adapter preserves existing export names and audio labels.
 
 ## Endpoints
 

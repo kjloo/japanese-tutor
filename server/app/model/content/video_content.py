@@ -1,36 +1,49 @@
-import os
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from contextlib import AbstractContextManager
+from functools import partial
+from io import TextIOWrapper
+from typing import BinaryIO
 
-import ffmpeg
-
+from app.gateway.media.media_gateway import MediaGateway
+from app.model.content.audio_clip import AudioClip
+from app.model.content.media_asset import MediaAsset
 from app.model.content.source_content import SourceContent
-from app.model.content.video_data import VideoData
-from app.model.content.video_downloader import VideoDownloader
 from app.model.frequency.freq_enum import FileType
 from app.model.frequency.word_entry import WordEntry
 from app.model.japanese_content import JapaneseContent, Timestamp
-from app.module.logging_module import logger
 
 
 class VideoContent(SourceContent):
     def __init__(
         self,
-        input_dir: str,
-        output_dir: str,
-        subtitles: str,
-        video: str,
-        offset: str | None = None,
+        name: str,
+        subtitles: MediaAsset,
+        video: MediaAsset,
+        offset: str = "00:00:00.000",
+        *,
+        media: MediaGateway,
+        save_clip: Callable[
+            [AudioClip, Callable[[], AbstractContextManager[BinaryIO | None]]], None
+        ],
     ):
-        super().__init__(input_dir, output_dir)
-        subtitles = self._convert_subtitles_to_vtt(subtitles)
-        self.video_data = VideoData(subtitles, video, offset)
-        self.video_downloader = VideoDownloader(self.get_video(), self._get_offset())
+        super().__init__(name)
+        if subtitles.name.endswith(FileType.SRT):
+            subtitles = media.convert_subtitles(subtitles)
+        elif not subtitles.name.endswith(FileType.VTT):
+            raise ValueError(f"Unsupported subtitle format: {subtitles.name}")
+        self.subtitles = subtitles
+        self.video = video
+        self.offset = offset
+        self.media = media
+        self.save_clip = save_clip
+
+    def read_subtitles(self) -> list[str]:
+        with self.subtitles.open() as stream:
+            return TextIOWrapper(stream, encoding="utf-8").readlines()
 
     def parse_file(self) -> list[JapaneseContent]:
-        input_file = self.get_subtitles()
-        with open(input_file) as f:
-            data = f.readlines()
+        data = self.read_subtitles()
         # Treat EOF as a cue separator.
         data.append("")
 
@@ -51,7 +64,7 @@ class VideoContent(SourceContent):
                 jc = JapaneseContent(
                     "".join(build_sentence),
                     timestamp,
-                    os.path.join(self.output_dir, f"{self.get_name()}_{counter}"),
+                    AudioClip(self.name, counter),
                 )
                 counter += 1
                 content.append(jc)
@@ -75,25 +88,18 @@ class VideoContent(SourceContent):
         return content
 
     def download_media(self, entries: Iterable[WordEntry]) -> None:
-        for entry in entries:
-            for occurrence in entry.content:
-                self._extract(
-                    occurrence.timestamp.start_time,
-                    occurrence.timestamp.end_time,
-                    occurrence.audio,
-                )
-
-    def get_subtitles(self) -> str:
-        return os.path.join(self.input_dir, self.video_data.subtitles)
-
-    def get_video(self) -> str:
-        return os.path.join(self.input_dir, self.video_data.video)
-
-    def _get_offset(self) -> str | None:
-        offset_file = self.video_data.offset
-        if offset_file is None:
-            return None
-        return os.path.join(self.input_dir, offset_file)
+        seen: set[AudioClip] = set()
+        with self.media.open_audio(self.video, self.offset) as extract:
+            for entry in entries:
+                for occurrence in entry.content:
+                    clip = occurrence.audio
+                    timestamp = occurrence.timestamp
+                    if clip is not None and timestamp is not None and clip not in seen:
+                        seen.add(clip)
+                        self.save_clip(
+                            clip,
+                            partial(extract, timestamp.start_time, timestamp.end_time),
+                        )
 
     def _remove_parentheses(self, text: str) -> str:
         stack = []
@@ -109,38 +115,3 @@ class VideoContent(SourceContent):
                 result.append(char)
 
         return "".join(result)
-
-    def _extract(self, start_time: str, end_time: str, audio: str):
-        self.video_downloader.extract(start_time, end_time, audio)
-
-    def _convert_subtitles_to_vtt(self, subtitles: str):
-        """
-        Convert the subtitles file from .srt to .vtt using ffmpeg.
-        If the subtitles file is already .vtt, no conversion is performed.
-        """
-        subtitles_path = os.path.join(self.input_dir, subtitles)
-        # Check if the file is already a .vtt file
-        if subtitles_path.endswith(FileType.VTT):
-            logger.debug(f"Subtitles are already in .vtt format: {subtitles_path}")
-            return subtitles
-
-        # Ensure the file is an .srt file
-        if not subtitles_path.endswith(FileType.SRT):
-            raise ValueError(f"Unsupported subtitle format: {subtitles_path}")
-
-        # Define the output .vtt file path
-        vtt_path = subtitles_path.replace(FileType.SRT, FileType.VTT)
-
-        # Use ffmpeg to convert .srt to .vtt
-        try:
-            logger.debug(f"Converting {subtitles_path} to {vtt_path}...")
-            ffmpeg.input(subtitles_path).output(vtt_path, format="webvtt").run(
-                overwrite_output=True
-            )
-            logger.debug(f"Conversion successful: {vtt_path}")
-            # os.remove(subtitles_path)
-            # Update the subtitles attribute to point to the new .vtt file
-            return os.path.basename(vtt_path)
-        except ffmpeg.Error as e:
-            logger.debug(f"Error occurred during subtitle conversion: {e.stderr}")
-            raise RuntimeError(f"Failed to convert {subtitles_path} to .vtt")

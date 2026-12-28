@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 
 from app.gateway.llm.llm_message import LLMMessage
+from app.gateway.llm.llm_provider_info import LLMProviderInfo
 from app.module import llm_module
 
 llm_provider = llm_module.llm_provider
@@ -21,7 +22,7 @@ class LLMGateway(ABC):
         pass
 
     @abstractmethod
-    def get_provider_info(self) -> dict:
+    def get_provider_info(self) -> LLMProviderInfo:
         pass
 
 
@@ -54,5 +55,5 @@ def is_available() -> bool:
     return _default_gateway().is_available()
 
 
-def get_provider_info() -> dict:
+def get_provider_info() -> LLMProviderInfo:
     return _default_gateway().get_provider_info()

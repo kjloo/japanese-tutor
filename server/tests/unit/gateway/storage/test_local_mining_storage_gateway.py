@@ -3,7 +3,8 @@ from unittest.mock import patch
 import ffmpeg
 import pytest
 
-from app.model.file_manager import FileManager
+from app.gateway.media.ffmpeg_media_gateway import FFmpegMediaGateway
+from app.gateway.storage.local_mining_storage_gateway import LocalMiningStorageGateway
 
 
 @pytest.mark.parametrize(
@@ -27,11 +28,14 @@ def test_file_manager_loads_mp4_and_srt_with_or_without_offset(
         (media_dir / "sample.offset").write_text(offset + "\n", encoding="utf-8")
 
     with patch(
-        "app.model.content.video_content.ffmpeg.input", wraps=ffmpeg.input
+        "app.gateway.media.ffmpeg_media_gateway.ffmpeg.input", wraps=ffmpeg.input
     ) as ffmpeg_input:
-        manager = FileManager(str(input_dir), str(output_dir))
-        ffmpeg_input.assert_called_with(str(video), ss=expected_offset)
+        manager = LocalMiningStorageGateway(
+            str(input_dir), str(output_dir), FFmpegMediaGateway()
+        )
+        source = manager.get_video_by_name("sample")
+        assert source.offset == expected_offset
+        ffmpeg_input.assert_called_with(str(media_dir / "sample.srt"))
 
-    assert manager.get_video_by_name("sample").get_subtitles() == str(
-        media_dir / "sample.vtt"
-    )
+    assert source.subtitles.name == "sample.vtt"
+    assert (media_dir / "sample.vtt").is_file()
