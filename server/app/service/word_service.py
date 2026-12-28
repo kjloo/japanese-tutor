@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from queue import Queue
 from threading import Lock
 
@@ -102,5 +103,6 @@ def _write_to_file(word_list: list[str]) -> None:
     Write the ignore list to a file.
     :param word_list: The list of words to be added to the ignore list.
     """
+    Path(ignore_list_file).parent.mkdir(parents=True, exist_ok=True)
     with open(ignore_list_file, "w", encoding="utf-8") as f:
         json.dump(word_list, f, ensure_ascii=False, indent=4)

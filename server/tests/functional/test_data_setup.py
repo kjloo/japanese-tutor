@@ -40,10 +40,23 @@ def test_fresh_setup_creates_only_the_shared_data_paths(tmp_path):
         "server": None,
         "server/input": None,
         "server/output": None,
+        "server/.ignorelist.json": b"[]\n",
         "data": None,
         "data/voices": None,
-        ".ignorelist.json": b"[]\n",
     }
+
+
+def test_setup_copies_legacy_root_ignorelist_when_server_ignorelist_missing(tmp_path):
+    legacy = tmp_path / ".ignorelist.json"
+    legacy.write_bytes(b'["\xe7\x8c\xab"]\n')
+
+    result = _run_setup(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert (
+        tmp_path / "server" / ".ignorelist.json"
+    ).read_bytes() == b'["\xe7\x8c\xab"]\n'
+    assert legacy.read_bytes() == b'["\xe7\x8c\xab"]\n'
 
 
 def test_repeated_setup_leaves_existing_files_where_they_are(tmp_path):
@@ -80,6 +93,10 @@ def test_compose_mounts_the_app_data_directories():
     data_root = Path(app["environment"]["APP_DATA_ROOT"])
     mounts = {mount["target"]: mount["source"] for mount in app["volumes"]}
 
-    for directory in (paths_module.INPUT_DIR, paths_module.OUTPUT_DIR):
-        relative = directory.relative_to(paths_module.DATA_ROOT)
+    for path in (
+        paths_module.INPUT_DIR,
+        paths_module.OUTPUT_DIR,
+        paths_module.IGNORE_LIST_FILE,
+    ):
+        relative = path.relative_to(paths_module.DATA_ROOT)
         assert mounts[str(data_root / relative)] == f"./{relative}"

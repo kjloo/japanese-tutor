@@ -66,7 +66,7 @@ def test_doctor_status_and_exit(
     if ready:
         for directory in ("server/input", "server/output", "data/voices"):
             (tmp_path / directory).mkdir(parents=True)
-        (tmp_path / ".ignorelist.json").write_text("[]")
+        (tmp_path / "server/.ignorelist.json").write_text("[]")
         venv = tmp_path / ".direnv/python-3.13"
         modules = tmp_path / "client/node_modules"
         for directory, filenames in (
@@ -135,7 +135,7 @@ def test_doctor_status_and_exit(
             "server/input/",
             "server/output/",
             "data/voices/",
-            ".ignorelist.json",
+            "server/.ignorelist.json",
         ):
             assert f"missing canonical path: {missing_path}" in result.stdout
     feature_setup = result.stdout[result.stdout.index("Feature setup") :]

@@ -114,7 +114,7 @@ the app image.
   credentials, set both `MONGO_USER` and `MONGO_PASSWORD` before creating
   its data volume; changing those settings doesn't update an existing user.
   Don't expose this development stack directly to the internet.
-- `server/input/`, `server/output/`, `dictionaries/`, and `.ignorelist.json`
+- `server/input/`, `server/output/`, `dictionaries/`, and `server/.ignorelist.json`
   are the canonical paths shared by local runs and Compose. All generated
   files go under `server/output/`: mining results in
   `server/output/mine/<source>/` and TTS MP3s in `server/output/tts/`. The app
@@ -165,9 +165,11 @@ the app image.
 
 Enable **Word Check** before processing to review the candidate words. Mark
 words you know to exclude them from the results and add them to the MongoDB
-ignore list. To seed the file fallback, initialize `.ignorelist.json` from
-[`.ignorelist.example`](.ignorelist.example) before starting the API (the API
-prefers a nonempty list in MongoDB). The ignore-list sync and export
+ignore list. To seed MongoDB from a file on an uninitialized database,
+initialize `server/.ignorelist.json` from
+[`server/.ignorelist.example`](server/.ignorelist.example) before starting the
+API (once a `word_list` document exists in MongoDB, startup always uses MongoDB
+and never re-imports from disk). The ignore-list sync and export
 operations are also available in the API docs.
 
 ### Anki flashcards

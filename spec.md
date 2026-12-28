@@ -69,7 +69,7 @@ See the [client feature spec](client/spec.md#components) for interaction details
   Compose publishes the app on `127.0.0.1:8000` by default and MongoDB
   8.0.8 on `127.0.0.1:27017` by default. MongoDB uses a named volume;
   the app bind-mounts `server/input/`, `server/output/`, `dictionaries/`,
-  `.ignorelist.json`, and `data/voices/`. Downloaded speech models are
+  `server/.ignorelist.json`, and `data/voices/`. Downloaded speech models are
   cached in a named volume.
   Neither mode starts or waits for the optional sidecars.
   The browser uses the app origin for API and Socket.IO connections.
@@ -94,10 +94,16 @@ See the [client feature spec](client/spec.md#components) for interaction details
   `make help` lists developer-facing commands and omits internal targets
   (prefixed with `_`).
 - **Data paths**: `server/input/`, `server/output/`, `dictionaries/`, and
-  `.ignorelist.json` under the checkout root are canonical in both local and
+  `server/.ignorelist.json` under the checkout root are canonical in both local and
   Docker modes. Compose mounts them at the same relative paths under
-  `/server/`. `make setup` creates missing data paths and never moves or
-  overwrites existing files.
+  `/server/`. `make setup` creates missing data paths (initializing
+  `server/.ignorelist.json` from a legacy root `.ignorelist.json` when present)
+  and never moves or overwrites existing files. On startup, when MongoDB has no
+  `word_list` document yet, the server reads `server/.ignorelist.json` (falling
+  back to a legacy root `.ignorelist.json` only if `server/.ignorelist.json` is
+  missing) and persists any loaded words into MongoDB. Once a `word_list`
+  document exists in MongoDB — including an intentionally cleared `[]` — startup
+  reads MongoDB and does not re-import from disk.
 - **Voice profiles**: each `VoiceProfile` has one or more `VoiceMood`s,
   and each mood has a required reference audio WAV and transcript.
   `data/voices/` at repo root (gitignored; `TTS_VOICES_DIR` or YAML

@@ -12,7 +12,8 @@ def test_data_paths_use_one_checkout_root():
     assert paths_module.MINING_OUTPUT_DIR == repo_root / "server" / "output" / "mine"
     assert paths_module.TTS_OUTPUT_DIR == repo_root / "server" / "output" / "tts"
     assert paths_module.DICTIONARIES_DIR == repo_root / "dictionaries"
-    assert paths_module.IGNORE_LIST_FILE == repo_root / ".ignorelist.json"
+    assert paths_module.IGNORE_LIST_FILE == repo_root / "server" / ".ignorelist.json"
+    assert paths_module.LEGACY_IGNORE_LIST_FILE == repo_root / ".ignorelist.json"
 
 
 def test_mining_output_is_the_mine_subdirectory():
