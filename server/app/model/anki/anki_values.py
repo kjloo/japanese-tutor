@@ -13,6 +13,7 @@ class AnkiValues:
     audio: str | None = None
     conjugation: str | None = None
     definition: str | None = None
+    explanation: str | None = None
     hiragana: str | None = None
     kanji: str | None = None
     part_of_speech: str | None = None

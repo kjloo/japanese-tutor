@@ -16,9 +16,9 @@ class AnkiSettingsService:
     def get_anki_config_fields(source: AnkiSource | None = None) -> list[str]:
         fields = AnkiValues.attributes()
         if source == AnkiSource.CHAT:
-            return [
-                field for field in fields if field not in {"audio", "sentence_audio"}
-            ]
+            return [field for field in fields if field != "audio"]
+        if source is not None:
+            return [field for field in fields if field != "explanation"]
         return fields
 
     def save_anki_config(self, data: AnkiSettings) -> AnkiSettings:

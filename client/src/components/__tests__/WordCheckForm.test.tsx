@@ -7,6 +7,12 @@ import {
 } from "@testing-library/react";
 import { vi } from "vitest";
 import { io } from "socket.io-client";
+import { AnkiSource } from "../../types/AnkiTypes";
+import AnkiExporter from "../AnkiExporter/AnkiExporter";
+
+vi.mock("../AnkiExporter/AnkiExporter", () => ({
+  default: vi.fn(() => <button>Export to Anki</button>),
+}));
 
 // Create mock functions at module scope (hoisted with vi.mock)
 const mockOn = vi.fn();
@@ -47,6 +53,9 @@ describe("WordCheckForm", () => {
     render(<WordCheckForm />);
     expect(io).toHaveBeenCalledWith();
     expect(screen.getByText(/waiting for a word/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Export to Anki" }),
+    ).not.toBeInTheDocument();
   });
 
   test("signals readiness only after subscribing and connecting", () => {
@@ -90,6 +99,36 @@ describe("WordCheckForm", () => {
       expect(screen.getByText("test")).toBeInTheDocument();
       expect(screen.getByText("42")).toBeInTheDocument();
     });
+    expect(
+      screen.getByRole("button", { name: "Export to Anki" }),
+    ).toBeVisible();
+    expect(vi.mocked(AnkiExporter).mock.lastCall?.[0]).toMatchObject({
+      trigger: true,
+      source: AnkiSource.MINING,
+      initialWord: "test",
+      initialValues: { kanji: "試", definition: "a trial" },
+    });
+    expect(vi.mocked(AnkiExporter).mock.lastCall?.[0]).not.toHaveProperty(
+      "sentence",
+    );
+  });
+
+  test("exports a word when the processing result has no dictionary definition", async () => {
+    render(<WordCheckForm />);
+    await act(async () => {
+      getCallbackForEvent("word_check")?.({
+        word: "走る",
+        frequency: 1,
+        definition: false,
+      });
+    });
+    expect(vi.mocked(AnkiExporter).mock.lastCall?.[0]).toMatchObject({
+      initialWord: "走る",
+      initialValues: { kanji: "走る" },
+    });
+    expect(
+      vi.mocked(AnkiExporter).mock.lastCall?.[0].initialValues,
+    ).not.toHaveProperty("definition");
   });
 
   test("clicking Yes/No emits response", async () => {

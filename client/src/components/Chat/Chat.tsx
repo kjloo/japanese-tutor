@@ -46,6 +46,8 @@ import AudioRecorder, {
   MAX_RECORDING_MS,
 } from "../AudioRecorder/AudioRecorder";
 import { Avatar, AvatarUpload } from "../Avatar/Avatar";
+import { AnkiSource } from "../../types/AnkiTypes";
+import AnkiExporter from "../AnkiExporter/AnkiExporter";
 import TutorReplyPlayer from "../TTS/TutorReplyPlayer";
 import TutorPanel, { type TutorLessonState } from "./TutorPanel";
 import {
@@ -733,6 +735,7 @@ const Chat: FunctionComponent = () => {
         {entries.map((entry, index) => {
           const isError = "error" in entry;
           const isUser = !isError && entry.role === ChatRole.USER;
+          const lesson = lessons[index];
           const voice =
             !isError && entry.role === ChatRole.ASSISTANT
               ? entry.voice
@@ -773,17 +776,35 @@ const Chat: FunctionComponent = () => {
                         autoPlay={index === entries.length - 1}
                         disabled={isRecording}
                       >
-                        <button
-                          type="button"
-                          className={styles.studyButton}
-                          aria-pressed={selectedReplyIndex === index}
-                          onClick={() => studyReply(index)}
-                        >
-                          <FontAwesomeIcon icon={faBookOpen} />
-                          {selectedReplyIndex === index
-                            ? "Studying"
-                            : "Study with Tutor"}
-                        </button>
+                        {(audioFilename?: string) => (
+                          <>
+                            <button
+                              type="button"
+                              className={styles.studyButton}
+                              aria-pressed={selectedReplyIndex === index}
+                              onClick={() => studyReply(index)}
+                            >
+                              <FontAwesomeIcon icon={faBookOpen} />
+                              {selectedReplyIndex === index
+                                ? "Studying"
+                                : "Study with Tutor"}
+                            </button>
+                            {entry.content.trim() && (
+                              <AnkiExporter
+                                trigger
+                                source={AnkiSource.CHAT}
+                                sentence={entry.content}
+                                audioFilename={audioFilename}
+                                initialValues={{
+                                  ...(lesson?.status === "ready" &&
+                                  lesson.lesson.context
+                                    ? { explanation: lesson.lesson.context }
+                                    : {}),
+                                }}
+                              />
+                            )}
+                          </>
+                        )}
                       </TutorReplyPlayer>
                     )}
                   </>

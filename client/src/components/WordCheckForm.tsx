@@ -6,6 +6,8 @@ import {
   useRef,
 } from "react";
 import { io, Socket } from "socket.io-client";
+import { AnkiSource } from "../types/AnkiTypes";
+import AnkiExporter from "./AnkiExporter/AnkiExporter";
 
 interface WordDefinition {
   definition: string;
@@ -17,7 +19,7 @@ interface WordDefinition {
 interface WordData {
   word: string;
   frequency: number;
-  definition: WordDefinition;
+  definition: WordDefinition | false;
 }
 
 const WordCheckForm: FunctionComponent<{ onReady?: (sid: string) => void }> = ({
@@ -71,6 +73,8 @@ const WordCheckForm: FunctionComponent<{ onReady?: (sid: string) => void }> = ({
 
   useEffect(() => {
     const handleKeyPress = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest("dialog"))
+        return;
       if (event.key === "y") {
         handleResponse(true);
       } else if (event.key === "n") {
@@ -81,6 +85,8 @@ const WordCheckForm: FunctionComponent<{ onReady?: (sid: string) => void }> = ({
     window.addEventListener("keydown", handleKeyPress);
     return () => window.removeEventListener("keydown", handleKeyPress);
   }, [handleResponse]);
+
+  const definition = wordData?.definition || undefined;
 
   return (
     <div>
@@ -94,19 +100,29 @@ const WordCheckForm: FunctionComponent<{ onReady?: (sid: string) => void }> = ({
             <strong>Word:</strong> {wordData.word}
           </p>
           <p>
-            <strong>Definition:</strong> {wordData.definition.definition}
+            <strong>Definition:</strong> {definition?.definition}
           </p>
           <p>
-            <strong>Kanji:</strong> {wordData.definition.kanji}
+            <strong>Kanji:</strong> {definition?.kanji}
           </p>
           <p>
-            <strong>Hiragana:</strong> {wordData.definition.hiragana}
+            <strong>Hiragana:</strong> {definition?.hiragana}
           </p>
           <p>
-            <strong>Romaji:</strong> {wordData.definition.romaji}
+            <strong>Romaji:</strong> {definition?.romaji}
           </p>
           <button onClick={() => handleResponse(true)}>Yes</button>
           <button onClick={() => handleResponse(false)}>No</button>
+          <AnkiExporter
+            key={wordData.word}
+            trigger
+            source={AnkiSource.MINING}
+            initialWord={wordData.word}
+            initialValues={{
+              ...definition,
+              kanji: definition?.kanji || wordData.word,
+            }}
+          />
         </div>
       ) : (
         <p>Waiting for a word...</p>

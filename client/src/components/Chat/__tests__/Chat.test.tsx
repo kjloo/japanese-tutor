@@ -23,6 +23,8 @@ import {
   TTSMode,
 } from "../../../api/speech";
 import { fetchCapabilities } from "../../../api/system";
+import { AnkiSource } from "../../../types/AnkiTypes";
+import AnkiExporter from "../../AnkiExporter/AnkiExporter";
 import type { AudioRecorderHandle } from "../../AudioRecorder/AudioRecorder";
 import Chat from "../Chat";
 
@@ -44,6 +46,9 @@ vi.mock("../../../api/speech", async (importOriginal) => ({
 }));
 
 vi.mock("../../../api/system", () => ({ fetchCapabilities: vi.fn() }));
+vi.mock("../../AnkiExporter/AnkiExporter", () => ({
+  default: vi.fn(() => <button>Export to Anki</button>),
+}));
 
 vi.mock("../../AudioRecorder/AudioRecorder", () => ({
   MAX_RECORDING_MS: 60_000,
@@ -182,6 +187,31 @@ describe("Chat", () => {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
     URL.revokeObjectURL = vi.fn();
+  });
+
+  it("exports a partner reply with its available recording and Tutor context", async () => {
+    send.mockResolvedValueOnce("雨が降る。");
+    explain.mockResolvedValueOnce(lesson("Talking about rain"));
+    render(<Chat />);
+    expect(
+      screen.queryByRole("button", { name: "Export to Anki" }),
+    ).not.toBeInTheDocument();
+    submit("How is the weather?");
+    await screen.findByRole("button", { name: "Export to Anki" });
+    expect(vi.mocked(AnkiExporter).mock.lastCall?.[0]).toMatchObject({
+      source: AnkiSource.CHAT,
+      sentence: "雨が降る。",
+    });
+    await screen.findByRole("link", { name: "Download audio" });
+    fireEvent.click(screen.getByRole("button", { name: "Study with Tutor" }));
+    await screen.findByText("Talking about rain");
+    expect(vi.mocked(AnkiExporter).mock.lastCall?.[0]).toMatchObject({
+      trigger: true,
+      source: AnkiSource.CHAT,
+      sentence: "雨が降る。",
+      audioFilename: "reply.mp3",
+      initialValues: { explanation: "Talking about rain" },
+    });
   });
 
   it("studies an earlier reply while Chat continues and reuses cached lessons", async () => {

@@ -56,27 +56,89 @@ function replacesRecording(source: string, current: string) {
   );
 }
 
-export default function AnkiExporter({
-  source,
-  initialWord = "",
-  audioFilename,
-  wordAudioVoice,
-  initialValues = {},
-  sentence = initialValues.sentence ?? "",
-}: {
-  source: AnkiSource;
+interface AnkiExportDraft {
   initialWord?: string;
   audioFilename?: string;
   wordAudioVoice?: AnkiWordAudioVoice;
   initialValues?: AnkiCardValues;
   sentence?: string;
-}) {
+}
+
+interface AnkiExporterProps extends AnkiExportDraft {
+  source: AnkiSource;
+  initialConfigId?: string;
+  trigger?: boolean;
+  onOpen?: () => void;
+}
+
+export default function AnkiExporter({
+  trigger,
+  onOpen,
+  ...draft
+}: AnkiExporterProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [opened, setOpened] = useState(false);
+
+  if (!trigger) return <AnkiExportPanel {...draft} />;
+
+  function close() {
+    dialog.current?.close();
+    setOpened(false);
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => {
+          onOpen?.();
+          dialog.current?.showModal();
+          setOpened(true);
+        }}
+      >
+        Export to Anki
+      </button>
+      <dialog
+        ref={dialog}
+        className={styles.ankiDialog}
+        aria-label="Anki exporter"
+        onClose={() => setOpened(false)}
+        onCancel={(event) => {
+          event.preventDefault();
+          close();
+        }}
+      >
+        {opened && (
+          <>
+            <div className={styles.dialogHeader}>
+              <button type="button" onClick={close}>
+                Close Anki exporter
+              </button>
+            </div>
+            <AnkiExportPanel {...draft} />
+          </>
+        )}
+      </dialog>
+    </>
+  );
+}
+
+function AnkiExportPanel({
+  source,
+  initialConfigId,
+  initialWord = "",
+  audioFilename,
+  wordAudioVoice,
+  initialValues = {},
+  sentence = initialValues.sentence ?? "",
+}: Omit<AnkiExporterProps, "trigger" | "onOpen">) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const manageButton = useRef<HTMLButtonElement>(null);
   const [managing, setManaging] = useState(false);
   const [configs, setConfigs] = useState<AnkiConfig[]>([]);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(initialConfigId ?? "");
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -125,6 +187,15 @@ export default function AnkiExporter({
   const mappedDestinations = (key: string) =>
     mapping.filter(([, source]) => source === key).map(([field]) => field);
   const changes = target ? patchesFor(target) : [];
+  const missingFields = target
+    ? mapping
+        .filter(
+          ([destination, key]) =>
+            !Object.prototype.hasOwnProperty.call(target.fields, destination) &&
+            Boolean(values[key]?.trim() || draftAudio(key)),
+        )
+        .map(([destination]) => destination)
+    : [];
   const fields = [...new Set([...preferredFields, ...sources])].filter(
     (key) =>
       key &&
@@ -219,7 +290,11 @@ export default function AnkiExporter({
 
   const draftSentence = values.sentence ?? "";
   useEffect(() => {
-    if (loading || !hasSuggestions || !draftSentence.trim()) {
+    if (
+      loading ||
+      !hasSuggestions ||
+      (!draftSentence.trim() && !initialWord.trim())
+    ) {
       setPreparing(false);
       return;
     }
@@ -243,6 +318,7 @@ export default function AnkiExporter({
     hasTranslation,
     hasWordAudio,
     draftSentence,
+    initialWord,
     sentence,
   ]);
 
@@ -254,7 +330,7 @@ export default function AnkiExporter({
       .filter((field) => !editedFields.current.has(field))
       .map((field) => [field, choice.values[field]]);
     setValues((current) => ({ ...current, ...Object.fromEntries(entries) }));
-    if (hasWordAudio && wordAudioVoice && draftSentence.trim()) {
+    if (hasWordAudio && wordAudioVoice) {
       const requested = ++preparationRevision.current;
       setWordAudioFilename(undefined);
       setPreparing(true);
@@ -320,7 +396,11 @@ export default function AnkiExporter({
     setError("");
     setStatus("");
     try {
-      const matches = await fetchAnkiDeckNotes(config.deck_id, query.trim());
+      const matches = await fetchAnkiDeckNotes(
+        config.deck_id,
+        query.trim(),
+        config.model_id,
+      );
       if (requested === searchRevision.current)
         setNotes(
           matches.filter((note) => note.model_name === config.model_name),
@@ -350,7 +430,11 @@ export default function AnkiExporter({
 
   async function exportNote() {
     if (!config) return;
-    if (isUpdate && (!target || changes.length === 0)) return;
+    if (
+      isUpdate &&
+      (!target || changes.length === 0 || missingFields.length > 0)
+    )
+      return;
     setExporting(true);
     setError("");
     setStatus("");
@@ -364,8 +448,9 @@ export default function AnkiExporter({
         mappedSources.includes("audio") && draftAudio("audio");
       const payload = {
         deck_name: config.deck_name,
+        model_id: config.model_id,
         model_name: config.model_name,
-        settings,
+        settings: config.settings,
         values: Object.fromEntries(
           (isUpdate ? [...new Set(Object.values(settings))] : fields)
             .filter(
@@ -815,13 +900,20 @@ export default function AnkiExporter({
             preparing ||
             exporting ||
             !config ||
-            (isUpdate && (!target || changes.length === 0))
+            (isUpdate &&
+              (!target || changes.length === 0 || missingFields.length > 0))
           }
           onClick={exportNote}
         >
           {exporting ? "Exporting…" : isUpdate ? "Update card" : "Create card"}
         </button>
       </div>
+      {missingFields.length > 0 && (
+        <p role="alert" className={styles.helpError}>
+          Mapped fields not found on the selected Anki note:{" "}
+          {missingFields.join(", ")}
+        </p>
+      )}
       {error && (
         <div>
           <p role="alert" className={styles.helpError}>

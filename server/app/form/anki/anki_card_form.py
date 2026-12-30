@@ -15,6 +15,7 @@ class AnkiCardForm(BaseForm):
     def __init__(self, deck_id: int, json_data: dict[str]):
         self.deck_id = deck_id
         self.deck_name = json_data.get("deck_name", "")
+        self.model_id = json_data.get("model_id")
         self.model_name = json_data.get("model_name", "")
         self.settings = json_data.get("settings", "")
         self.values = json_data.get("values")
@@ -41,6 +42,7 @@ class AnkiCardForm(BaseForm):
             values=values,
             audio_filename=self.audio_filename,
             word_audio_filename=self.word_audio_filename,
+            model_id=self.model_id,
         )
 
     @override
@@ -49,10 +51,16 @@ class AnkiCardForm(BaseForm):
             raise ValueError("Deck ID cannot be empty")
         if not self.deck_name:
             raise ValueError("Deck name cannot be empty")
+        if type(self.model_id) is not int or self.model_id <= 0:
+            raise ValueError("Model ID must be a positive integer")
         if not self.model_name:
             raise ValueError("Model name cannot be empty")
-        if not self.settings:
-            raise ValueError("Settings cannot be empty")
+        if (
+            not isinstance(self.settings, dict)
+            or not self.settings
+            or any(not isinstance(value, str) for value in self.settings.values())
+        ):
+            raise ValueError("Settings must contain at least one field mapping")
         if self.values is not None and (
             not isinstance(self.values, dict)
             or any(

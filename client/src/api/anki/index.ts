@@ -28,7 +28,7 @@ export interface SaveAnkiConfigPayload {
 }
 
 export function prepareAnkiValues(payload: {
-  sentence: string;
+  sentence?: string;
   word?: string;
   include_translation?: boolean;
   include_word_audio?: boolean;
@@ -114,10 +114,16 @@ export async function createAnkiDeckCard(
 export async function fetchAnkiDeckNotes(
   deckId: number,
   query: string,
+  modelId?: number,
 ): Promise<AnkiNotePreview[]> {
   const data = await ankiClient.get<{ notes: AnkiNotePreview[] }>(
     `decks/${deckId}/notes`,
-    { params: { query } },
+    {
+      params: {
+        query,
+        ...(modelId !== undefined ? { model_id: modelId } : {}),
+      },
+    },
   );
   return data.notes;
 }

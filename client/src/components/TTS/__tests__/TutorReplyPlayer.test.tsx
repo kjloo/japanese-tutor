@@ -68,6 +68,20 @@ it("offers the same generated audio for playback and download until the reply ch
   ).not.toBeInTheDocument();
 });
 
+it("exposes the generated filename to reply actions only after audio is ready", async () => {
+  const actions = (filename?: string) => (
+    <output>{filename ?? "No recording"}</output>
+  );
+  const { rerender } = render(
+    <TutorReplyPlayer text={text}>{actions}</TutorReplyPlayer>,
+  );
+  expect(screen.getByText("No recording")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Play reply" }));
+  expect(await screen.findByText(audio.filename)).toBeVisible();
+  rerender(<TutorReplyPlayer text="こんにちは。">{actions}</TutorReplyPlayer>);
+  expect(screen.getByText("No recording")).toBeVisible();
+});
+
 it("pauses the other reply before playing or resuming a reply", async () => {
   const events: string[] = [];
   vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(function (

@@ -13,6 +13,69 @@ import AnkiExporter from "../AnkiExporter";
 
 vi.mock("../../../api/anki");
 
+it("opens with the requested preset and prepares a word without a sentence", async () => {
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    },
+  });
+  const preferred = {
+    ...config,
+    _id: "video",
+    name: "Video preset",
+    is_default: false,
+  };
+  vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([config, preferred]);
+  vi.mocked(prepareAnkiValues).mockResolvedValueOnce({
+    sentence_furigana: "",
+    translation: null,
+    selected_word: "走る",
+    words: [],
+    values: { kanji: "走る", definition: "to run" },
+  });
+  const onOpen = vi.fn();
+  render(
+    <AnkiExporter
+      trigger
+      source={AnkiSource.MINING}
+      initialConfigId="video"
+      initialWord="走る"
+      onOpen={onOpen}
+    />,
+  );
+
+  expect(fetchAnkiConfigs).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
+  expect(onOpen).toHaveBeenCalledOnce();
+  expect(await screen.findByDisplayValue("to run")).toBeInTheDocument();
+  expect(screen.getByLabelText("Anki configuration")).toHaveValue("video");
+  expect(prepareAnkiValues).toHaveBeenCalledWith({
+    sentence: "",
+    word: "走る",
+    include_translation: false,
+  });
+});
+
+it("asks the learner to choose when neither the requested preset nor a default exists", async () => {
+  vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([
+    { ...config, is_default: false },
+  ]);
+  render(
+    <AnkiExporter
+      source={AnkiSource.MINING}
+      initialConfigId="deleted"
+      initialWord="走る"
+    />,
+  );
+  await screen.findByRole("option", { name: config.name });
+  expect(screen.getByLabelText("Anki configuration")).toHaveValue("");
+  expect(
+    screen.getByRole("option", { name: "Choose an Anki preset" }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Create card" })).toBeDisabled();
+});
+
 it.each([false, true])(
   "prepares morphology and drafts independent recordings (updating: %s)",
   async (updating) => {
@@ -105,11 +168,9 @@ it.each([false, true])(
       expect(await screen.findByText("Updated Anki note #123")).toBeVisible();
       expect(updateAnkiDeckCard).toHaveBeenCalledExactlyOnceWith(1, 123, {
         deck_name: "Japanese",
+        model_id: 2,
         model_name: "Custom",
-        settings: {
-          Inflection: "conjugation",
-          SentenceAudio: "sentence_audio",
-        },
+        settings,
         values: { conjugation: "五段-ラ行 (連用形-促音便)" },
         audio_filename: "sentence.mp3",
       });
@@ -119,6 +180,7 @@ it.each([false, true])(
     expect(await screen.findByText(/Note ID: 123/)).toBeVisible();
     expect(createAnkiDeckCard).toHaveBeenCalledExactlyOnceWith(1, {
       deck_name: "Japanese",
+      model_id: 2,
       model_name: "Custom",
       settings,
       values: {
@@ -170,6 +232,7 @@ it("creates from the source-specific mapping without looking up an existing note
   expect(fetchAnkiConfigs).toHaveBeenCalledExactlyOnceWith(AnkiSource.MINING);
   expect(createAnkiDeckCard).toHaveBeenCalledWith(1, {
     deck_name: "Japanese",
+    model_id: 2,
     model_name: "Custom",
     settings: config.settings,
     values: { kanji: "猫", definition: "cat" },
@@ -251,6 +314,28 @@ it.each([
   },
 );
 
+it("names a missing mapped field instead of attempting an update", async () => {
+  vi.mocked(fetchAnkiDeckNotes).mockResolvedValueOnce([
+    { note_id: 123, model_name: "Custom", fields: { Front: "猫", Audio: "" } },
+  ]);
+  render(
+    <AnkiExporter
+      source={AnkiSource.MINING}
+      initialValues={{ kanji: "猫", definition: "cat" }}
+    />,
+  );
+  await screen.findByRole("option", { name: config.name });
+  fireEvent.click(screen.getByLabelText("Update existing card"));
+  fireEvent.change(await screen.findByLabelText("Existing note"), {
+    target: { value: "123" },
+  });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Mapped fields not found on the selected Anki note: Back",
+  );
+  expect(screen.getByRole("button", { name: "Update card" })).toBeDisabled();
+  expect(updateAnkiDeckCard).not.toHaveBeenCalled();
+});
+
 it("requires an explicit note and updates only filled drafts, preserving blank fields and audio", async () => {
   vi.mocked(fetchAnkiDeckNotes).mockResolvedValueOnce([
     {
@@ -300,11 +385,12 @@ it("requires an explicit note and updates only filled drafts, preserving blank f
   ).toHaveTextContent("子猫");
   fireEvent.click(submit);
   expect(await screen.findByText(/Updated Anki note #123/)).toBeInTheDocument();
-  expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(1, "猫");
+  expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(1, "猫", 2);
   expect(updateAnkiDeckCard).toHaveBeenCalledExactlyOnceWith(1, 123, {
     deck_name: "Japanese",
+    model_id: 2,
     model_name: "Custom",
-    settings: { Back: "definition" },
+    settings: config.settings,
     values: { definition: "cat" },
   });
   expect(createAnkiDeckCard).not.toHaveBeenCalled();
@@ -351,8 +437,9 @@ it.each([false, true])(
       expect(await screen.findByText("Updated Anki note #123")).toBeVisible();
       expect(updateAnkiDeckCard).toHaveBeenCalledExactlyOnceWith(1, 123, {
         deck_name: "Japanese",
+        model_id: 2,
         model_name: "Custom",
-        settings: { Back: "definition" },
+        settings: config.settings,
         values: { definition: draft },
       });
     } else {
@@ -424,12 +511,9 @@ it("shows acknowledged definition, example, and stored audio without relying on 
   expect(await screen.findByText("Updated Anki note #123")).toBeInTheDocument();
   expect(updateAnkiDeckCard).toHaveBeenLastCalledWith(1, 123, {
     deck_name: "Japanese",
+    model_id: 2,
     model_name: "Custom",
-    settings: {
-      Definition: "definition",
-      Example: "sentence",
-      Audio: "sentence_audio",
-    },
+    settings,
     values: { definition: "A cat", sentence: "猫がいる" },
     audio_filename: "demo.mp3",
   });
@@ -488,6 +572,7 @@ it("automatically searches the selected deck whenever the Update configuration c
     _id: "alternate",
     name: "Review mapping",
     deck_id: 2,
+    model_id: 25,
     deck_name: "Japanese::Reading::Review",
   };
   vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([config, alternate]);
@@ -532,8 +617,8 @@ it("automatically searches the selected deck whenever the Update configuration c
   expect(screen.getByLabelText("Existing note")).toHaveValue("");
   expect(screen.getByRole("button", { name: "Update card" })).toBeDisabled();
   expect(fetchAnkiDeckNotes).toHaveBeenCalledTimes(2);
-  expect(fetchAnkiDeckNotes).toHaveBeenNthCalledWith(1, 1, "猫");
-  expect(fetchAnkiDeckNotes).toHaveBeenNthCalledWith(2, 2, "猫");
+  expect(fetchAnkiDeckNotes).toHaveBeenNthCalledWith(1, 1, "猫", 2);
+  expect(fetchAnkiDeckNotes).toHaveBeenNthCalledWith(2, 2, "猫", 25);
   expect(updateAnkiDeckCard).not.toHaveBeenCalled();
 });
 
@@ -618,7 +703,7 @@ it.each([0, 1, 2])(
     } else {
       expect(await screen.findByText("No matching notes.")).toBeInTheDocument();
     }
-    expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(1, "犬");
+    expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(1, "犬", 2);
     expect(screen.getByRole("button", { name: "Update card" })).toBeDisabled();
     expect(updateAnkiDeckCard).not.toHaveBeenCalled();
   },

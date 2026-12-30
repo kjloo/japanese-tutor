@@ -5,6 +5,23 @@ import pytest
 from app.service.anki import anki_prepare_service
 
 
+def test_prepare_supplies_word_fields_without_a_sentence(client, monkeypatch):
+    translate = Mock()
+    monkeypatch.setattr(anki_prepare_service.llm_gateway, "chat", translate)
+
+    response = client.post(
+        "/api/anki/prepare", json={"word": "走る", "include_translation": True}
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["selected_word"] == "走る"
+    assert data["values"]["kanji"] == "走る"
+    assert data["values"]["hiragana"] == "はしる"
+    assert not data["values"].get("sentence")
+    translate.assert_not_called()
+
+
 def test_prepare_uses_configured_translation_and_local_dictionary(client, monkeypatch):
     translate = Mock(return_value=" The cat and dog ran. ")
     monkeypatch.setattr(anki_prepare_service.llm_gateway, "chat", translate)

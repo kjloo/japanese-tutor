@@ -68,6 +68,16 @@
   background: #14332270;
 }
 
+.dialogHeader {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.65rem;
+}
+
+.dialogHeader + .exportPanel {
+  margin: 0;
+}
+
 .ankiDialog > :global(.card) {
   box-sizing: border-box;
   max-width: none;

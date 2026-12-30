@@ -3,20 +3,53 @@ from unittest.mock import Mock
 import pytest
 from requests import Timeout
 
+from app.gateway.anki.anki_model import AnkiModel
 from app.model.anki.anki_settings import AnkiSettings
 from app.model.anki.anki_values import AnkiValues
 from app.module import gateway_module
 from app.service.anki import anki_exporter, anki_settings_service
+from app.service.anki.directory_anki_media_resolver import DirectoryAnkiMediaResolver
 from app.util.exceptions import ServiceError
 from tests.fakes.fake_anki_gateway import FakeAnkiGateway
 from tests.fakes.fake_anki_repository import FakeAnkiRepository
 
 CAN_ADD = [{"canAdd": True, "error": None}]
+MODEL_FIELDS = [
+    "Expression",
+    "Reading",
+    "Natural Sentence Audio",
+    "Natural Audio",
+    "Gloss",
+    "Front",
+]
+
+
+@pytest.fixture(autouse=True)
+def export_destination(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        anki_exporter, "default_media_resolver", DirectoryAnkiMediaResolver(tmp_path)
+    )
+    monkeypatch.setattr(
+        gateway_module.anki_gateway,
+        "find_models_by_ids",
+        lambda ids: [AnkiModel(7, "Custom")] if 7 in ids else [],
+    )
+    monkeypatch.setattr(
+        gateway_module.anki_gateway, "get_model_fields", lambda _: MODEL_FIELDS
+    )
+
+
+@pytest.fixture
+def create_transport(monkeypatch):
+    monkeypatch.setattr(
+        gateway_module.anki_gateway, "get_decks", lambda: {"Japanese": 1}
+    )
 
 
 def card_payload(**kwargs):
     return {
         "deck_name": "Japanese",
+        "model_id": 7,
         "model_name": "Custom",
         "settings": {
             "Expression": "sentence",
@@ -29,8 +62,8 @@ def card_payload(**kwargs):
     }
 
 
+@pytest.mark.usefixtures("create_transport")
 def test_exports_explicit_values_and_generated_audio(client, monkeypatch, tmp_path):
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(side_effect=[CAN_ADD, False, "stored.mp3", 123, None])
     monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
@@ -71,10 +104,10 @@ def test_exports_explicit_values_and_generated_audio(client, monkeypatch, tmp_pa
     }
 
 
+@pytest.mark.usefixtures("create_transport")
 def test_each_export_stores_and_references_its_own_filename(
     client, monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     uploads, notes = [], []
 
@@ -101,18 +134,19 @@ def test_each_export_stores_and_references_its_own_filename(
     assert notes == [f"[sound:{name}]" for name in uploads]
 
 
+@pytest.mark.usefixtures("create_transport")
 def test_word_audio_never_uses_the_sentence_recording(client, monkeypatch, tmp_path):
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     (tmp_path / "word.mp3").write_bytes(b"word")
     post = Mock(side_effect=[123, None, CAN_ADD, False, "stored.mp3", 124, None])
     monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
     payload = card_payload(
         settings={"Front": "sentence", "Natural Audio": "audio"},
+        values={"sentence": "雨が降る。"},
         audio_filename="demo.mp3",
     )
     assert client.post("/api/anki/decks/1/cards", json=payload).json() == {"note": 123}
-    assert post.call_args_list[0].args[1]["note"]["fields"] == {"Front": "水を飲む。"}
+    assert post.call_args_list[0].args[1]["note"]["fields"] == {"Front": "雨が降る。"}
     response = client.post(
         "/api/anki/decks/1/cards", json={**payload, "word_audio_filename": "word.mp3"}
     )
@@ -130,8 +164,8 @@ def test_word_audio_never_uses_the_sentence_recording(client, monkeypatch, tmp_p
     )
 
 
+@pytest.mark.usefixtures("create_transport")
 def test_create_uploads_two_distinct_recordings(client, monkeypatch, tmp_path):
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "sentence.mp3").write_bytes(b"sentence")
     (tmp_path / "word.mp3").write_bytes(b"word")
     post = Mock(
@@ -177,6 +211,7 @@ def test_create_uploads_two_distinct_recordings(client, monkeypatch, tmp_path):
         ),
     ],
 )
+@pytest.mark.usefixtures("create_transport")
 def test_explicit_values_do_not_use_sample_or_replace_reading(
     client, monkeypatch, values, expected
 ):
@@ -185,8 +220,12 @@ def test_explicit_values_do_not_use_sample_or_replace_reading(
     furigana = Mock()
     monkeypatch.setattr(anki_exporter, "add_furigana", furigana)
     response = client.post("/api/anki/decks/1/cards", json=card_payload(values=values))
-    assert response.json() == {"note": 123}
-    assert post.call_args_list[0].args[1]["note"]["fields"] == expected
+    if values:
+        assert response.json() == {"note": 123}
+        assert post.call_args_list[0].args[1]["note"]["fields"] == expected
+    else:
+        assert response.status_code == 400
+        post.assert_not_called()
     furigana.assert_not_called()
 
 
@@ -194,10 +233,10 @@ def test_explicit_values_do_not_use_sample_or_replace_reading(
     ("filename", "status"),
     [("../demo.mp3", 400), ("sub\\demo.mp3", 400), ("missing.mp3", 404)],
 )
+@pytest.mark.usefixtures("create_transport")
 def test_rejects_unsafe_or_missing_audio(
     client, monkeypatch, tmp_path, filename, status
 ):
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     post = Mock()
     monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
     response = client.post(
@@ -207,8 +246,8 @@ def test_rejects_unsafe_or_missing_audio(
     post.assert_not_called()
 
 
+@pytest.mark.usefixtures("create_transport")
 def test_media_failure_does_not_create_note(client, monkeypatch, tmp_path):
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(side_effect=[CAN_ADD, False, None])
     monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
@@ -235,10 +274,10 @@ def test_media_failure_does_not_create_note(client, monkeypatch, tmp_path):
         ("First field is empty", 400, "First field is empty"),
     ],
 )
+@pytest.mark.usefixtures("create_transport")
 def test_rejected_anki_preflight_never_uploads_media(
     client, monkeypatch, tmp_path, detail, status, message
 ):
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(return_value=[{"canAdd": False, "error": detail}])
     monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
@@ -254,8 +293,8 @@ def test_rejected_anki_preflight_never_uploads_media(
     ]
 
 
+@pytest.mark.usefixtures("create_transport")
 def test_malformed_anki_preflight_never_uploads_media(client, monkeypatch, tmp_path):
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(return_value=[])
     monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
@@ -277,10 +316,10 @@ def test_malformed_anki_preflight_never_uploads_media(client, monkeypatch, tmp_p
         ("timeout", True, 502, False),
     ],
 )
+@pytest.mark.usefixtures("create_transport")
 def test_anki_add_failure_only_cleans_up_confirmed_owned_media(
     client, monkeypatch, tmp_path, add_error, same_name, status, deletes
 ):
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
 
     def anki(url, *, json):
@@ -324,10 +363,10 @@ def test_anki_add_failure_only_cleans_up_confirmed_owned_media(
         }
 
 
+@pytest.mark.usefixtures("create_transport")
 def test_anki_never_overwrites_or_deletes_a_preexisting_media_name(
     client, monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(side_effect=[CAN_ADD, "ZXhpc3Rpbmc="])
     monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
@@ -358,9 +397,12 @@ NOTE = {
 
 
 def test_fake_gateway_round_trip_through_export_api(client, monkeypatch, tmp_path):
-    gateway = FakeAnkiGateway(decks={"Japanese": 1, "Japanese::Extra": 2})
+    gateway = FakeAnkiGateway(
+        decks={"Japanese": 1, "Japanese::Extra": 2},
+        models={"Custom": 7},
+        model_fields={"Custom": MODEL_FIELDS},
+    )
     monkeypatch.setattr(gateway_module, "anki_gateway", gateway)
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "clip.mp3").write_bytes(b"clip")
     values = {
         "sentence": "猫がいる",
@@ -379,12 +421,15 @@ def test_fake_gateway_round_trip_through_export_api(client, monkeypatch, tmp_pat
     ).json() == {"note": 124}
     [filename] = gateway.media
     assert gateway.media[filename] == b"clip"
-    lookup = client.get("/api/anki/decks/1/notes", params={"query": "猫"})
+    lookup = client.get(
+        "/api/anki/decks/1/notes", params={"query": "猫", "model_id": 7}
+    )
     assert [note["note_id"] for note in lookup.json()["notes"]] == [123]
     assert (
         lookup.json()["notes"][0]["fields"]["Natural Sentence Audio"]
         == f"[sound:{filename}]"
     )
+    gateway.notes[123].fields["Natural Audio"] = ""
     update = client.put(
         "/api/anki/decks/1/cards/123",
         json=card_payload(values={"translation": "There is a cat"}),
@@ -437,7 +482,6 @@ def test_find_update_targets_in_the_exact_deck(client, monkeypatch):
 def test_update_validates_target_before_upload(
     client, monkeypatch, tmp_path, notes, decks, status
 ):
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(side_effect=[{"Japanese": 1}, notes, decks])
     monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
@@ -458,7 +502,6 @@ def test_update_validates_target_before_upload(
 def test_update_patches_selected_fields_and_keeps_unrelated_fields_and_media(
     client, monkeypatch, tmp_path, replace_word
 ):
-    monkeypatch.setattr(anki_exporter, "TTS_OUTPUT_DIR", tmp_path)
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     (tmp_path / "word.mp3").write_bytes(b"word")
     post = Mock(
