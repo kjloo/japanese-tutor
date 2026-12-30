@@ -320,6 +320,10 @@ it("uses the explicitly chosen preset after a settings save and reopening", asyn
   );
   fireEvent.click(screen.getByRole("button", { name: "Close Anki exporter" }));
   fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
+  fireEvent(
+    screen.getByRole("dialog", { name: "Anki exporter" }),
+    new Event("close"),
+  );
   await screen.findByRole("option", { name: alternate.name });
   expect(screen.getByLabelText("Anki configuration")).toHaveValue(
     alternate._id,

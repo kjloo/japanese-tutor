@@ -112,7 +112,9 @@ export default function AnkiExporter({
         ref={dialog}
         className={styles.ankiDialog}
         aria-label="Anki exporter"
-        onClose={() => setOpened(false)}
+        onClose={(event) => {
+          if (!event.currentTarget.open) setOpened(false);
+        }}
         onCancel={(event) => {
           event.preventDefault();
           close();
