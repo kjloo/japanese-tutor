@@ -272,7 +272,7 @@ export default function AnkiExporter({
         setSelectedId((current) =>
           items.some((item) => item._id === current)
             ? current
-            : ((items.find((item) => item.is_default) ?? items[0])?._id ?? ""),
+            : (items.find((item) => item.is_default === true)?._id ?? ""),
         );
       })
       .catch((err) => {
@@ -444,11 +444,13 @@ export default function AnkiExporter({
                 setError("");
               }}
             >
-              {configs.length === 0 && (
-                <option value="">
-                  {loading ? "Loading configurations…" : "No configurations"}
-                </option>
-              )}
+              <option value="" disabled>
+                {configs.length > 0
+                  ? "Choose an Anki preset"
+                  : loading
+                    ? "Loading configurations…"
+                    : "No configurations"}
+              </option>
               {configs.map((item) => (
                 <option key={item._id} value={item._id}>
                   {item.name}

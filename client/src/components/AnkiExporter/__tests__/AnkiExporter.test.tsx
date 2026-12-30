@@ -140,6 +140,7 @@ const config = {
   model_name: "Custom",
   model_id: 2,
   source: AnkiSource.MINING,
+  is_default: true,
   settings: { Front: "kanji", Back: "definition", Audio: "sentence_audio" },
 };
 
@@ -185,7 +186,10 @@ it("starts on the default preset, but lets the learner choose another without sa
     deck_id: 42,
     is_default: true,
   };
-  vi.mocked(fetchAnkiConfigs).mockResolvedValue([config, primary]);
+  vi.mocked(fetchAnkiConfigs).mockResolvedValue([
+    { ...config, is_default: false },
+    primary,
+  ]);
   vi.mocked(createAnkiDeckCard).mockResolvedValue({ note: 22 });
   const { unmount } = render(
     <AnkiExporter source={AnkiSource.MINING} initialValues={{ kanji: "猫" }} />,
@@ -207,6 +211,45 @@ it("starts on the default preset, but lets the learner choose another without sa
   await screen.findByRole("option", { name: /Everyday Japanese/ });
   expect(screen.getByLabelText("Anki configuration")).toHaveValue("primary");
 });
+
+it("requires choosing a preset before creating or updating without a default", async () => {
+  vi.mocked(fetchAnkiConfigs).mockResolvedValue([
+    { ...config, is_default: false },
+  ]);
+  render(
+    <AnkiExporter source={AnkiSource.MINING} initialValues={{ kanji: "猫" }} />,
+  );
+  await screen.findByRole("option", { name: config.name });
+  const picker = screen.getByLabelText("Anki configuration");
+  expect(picker).toHaveValue("");
+  expect(
+    screen.getByRole("option", { name: "Choose an Anki preset" }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Create card" })).toBeDisabled();
+
+  fireEvent.click(screen.getByLabelText("Update existing card"));
+  expect(screen.getByRole("button", { name: "Update card" })).toBeDisabled();
+  expect(fetchAnkiDeckNotes).not.toHaveBeenCalled();
+
+  fireEvent.change(picker, { target: { value: config._id } });
+  expect(picker).toHaveValue(config._id);
+  expect(screen.getByLabelText("Search notes")).toBeVisible();
+});
+
+it.each([
+  ["empty", "No configurations"],
+  ["error", "Could not load Anki configurations: offline"],
+])(
+  "does not select a preset when the settings request is %s",
+  async (result, message) => {
+    if (result === "empty") vi.mocked(fetchAnkiConfigs).mockResolvedValue([]);
+    else vi.mocked(fetchAnkiConfigs).mockRejectedValue(new Error("offline"));
+    render(<AnkiExporter source={AnkiSource.MINING} />);
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByLabelText("Anki configuration")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Create card" })).toBeDisabled();
+  },
+);
 
 it("requires an explicit note and updates only filled drafts, preserving blank fields and audio", async () => {
   vi.mocked(fetchAnkiDeckNotes).mockResolvedValueOnce([
