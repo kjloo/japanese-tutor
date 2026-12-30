@@ -12,6 +12,11 @@ import { AnkiSource } from "../../../types/AnkiTypes";
 import AnkiExporter from "../AnkiExporter";
 
 vi.mock("../../../api/anki");
+vi.mock("../../AnkiCard/AnkiCard", () => ({
+  default: ({ onSaved }: { onSaved: (saved: typeof config) => void }) => (
+    <button onClick={() => onSaved(config)}>Save another preset</button>
+  ),
+}));
 
 it("opens with the requested preset and prepares a word without a sentence", async () => {
   Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
@@ -273,6 +278,58 @@ it("starts on the default preset, but lets the learner choose another without sa
   render(<AnkiExporter source={AnkiSource.MINING} />);
   await screen.findByRole("option", { name: /Everyday Japanese/ });
   expect(screen.getByLabelText("Anki configuration")).toHaveValue("primary");
+});
+
+it("uses the explicitly chosen preset after a settings save and reopening", async () => {
+  Object.defineProperty(HTMLDialogElement.prototype, "close", {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.removeAttribute("open");
+    },
+  });
+  const alternate = {
+    ...config,
+    _id: "two",
+    name: "Alternate deck",
+    deck_id: 42,
+    is_default: false,
+  };
+  vi.mocked(fetchAnkiConfigs).mockResolvedValue([config, alternate]);
+  vi.mocked(createAnkiDeckCard).mockResolvedValue({ note: 22 });
+  render(
+    <AnkiExporter
+      trigger
+      source={AnkiSource.MINING}
+      initialWord="図書"
+      initialValues={{ kanji: "図書", definition: "books" }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
+  await screen.findByRole("option", { name: alternate.name });
+  fireEvent.change(screen.getByLabelText("Anki configuration"), {
+    target: { value: alternate._id },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Manage Anki configurations" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save another preset" }));
+  const create = screen.getByRole("button", { name: "Create card" });
+  await vi.waitFor(() => expect(create).toBeEnabled());
+  expect(screen.getByLabelText("Anki configuration")).toHaveValue(
+    alternate._id,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Close Anki exporter" }));
+  fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
+  await screen.findByRole("option", { name: alternate.name });
+  expect(screen.getByLabelText("Anki configuration")).toHaveValue(
+    alternate._id,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create card" }));
+  expect(createAnkiDeckCard).toHaveBeenCalledWith(
+    42,
+    expect.objectContaining({ values: { kanji: "図書", definition: "books" } }),
+  );
+  expect(await screen.findByText(/Note ID: 22/)).toBeInTheDocument();
 });
 
 it("requires choosing a preset before creating or updating without a default", async () => {

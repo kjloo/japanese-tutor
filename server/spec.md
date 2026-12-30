@@ -659,6 +659,9 @@ Debug endpoint that raises `ValueError` → `400`.
 | `word_response` | client → server | `{"word": string, "answer": bool}` | Answer from the prompted socket for its current word; `true` adds the word to the ignore list |
 | `word_check_complete` | server → client | `{}` | Broadcast after analyzing the final matched input and any prompts, before its media/JSON export, even if Word Check was off; not emitted by video playback |
 
+Word Check lists each distinct dictionary spelling, gloss group and reading
+once, in dictionary order; only fields with multiple values are numbered.
+
 ## Error mapping
 | Exception | Status | Body |
 |-----------|--------|------|

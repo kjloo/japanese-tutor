@@ -6,7 +6,9 @@ from requests import Timeout
 from app.gateway.anki.anki_model import AnkiModel
 from app.model.anki.anki_settings import AnkiSettings
 from app.model.anki.anki_values import AnkiValues
+from app.model.frequency.word_entry import WordEntry
 from app.module import gateway_module
+from app.module.dictionary_module import dictionary
 from app.service.anki import anki_exporter, anki_settings_service
 from app.service.anki.directory_anki_media_resolver import DirectoryAnkiMediaResolver
 from app.util.exceptions import ServiceError
@@ -59,6 +61,30 @@ def card_payload(**kwargs):
             "Gloss": "translation",
         },
         **kwargs,
+    }
+
+
+@pytest.mark.usefixtures("create_transport")
+def test_word_check_exports_unique_fields_and_preserves_distinct_readings(
+    client, monkeypatch
+):
+    post = Mock(side_effect=[123, None])
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
+    prompt = WordEntry("図書", dictionary.short_lookup("図書")).to_word_check_dict()
+
+    response = client.post(
+        "/api/anki/decks/1/cards",
+        json=card_payload(
+            values=prompt["definition"],
+            settings={"Front": "kanji", "Gloss": "definition", "Reading": "hiragana"},
+        ),
+    )
+
+    assert response.json() == {"note": 123}
+    assert post.call_args_list[0].args[1]["note"]["fields"] == {
+        "Front": "図書",
+        "Gloss": "books",
+        "Reading": "(1): としょ\n(2): ずしょ",
     }
 
 

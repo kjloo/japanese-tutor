@@ -78,8 +78,17 @@ export default function AnkiExporter({
 }: AnkiExporterProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [opened, setOpened] = useState(false);
+  const [choice, setChoice] = useState<{ source: AnkiSource; id: string }>();
+  const chosenId = choice?.source === draft.source ? choice.id : undefined;
+  const panel = (
+    <AnkiExportPanel
+      {...draft}
+      chosenId={chosenId}
+      onChoose={(id) => setChoice({ source: draft.source, id })}
+    />
+  );
 
-  if (!trigger) return <AnkiExportPanel {...draft} />;
+  if (!trigger) return panel;
 
   function close() {
     dialog.current?.close();
@@ -116,7 +125,7 @@ export default function AnkiExporter({
                 Close Anki exporter
               </button>
             </div>
-            <AnkiExportPanel {...draft} />
+            {panel}
           </>
         )}
       </dialog>
@@ -132,13 +141,20 @@ function AnkiExportPanel({
   wordAudioVoice,
   initialValues = {},
   sentence = initialValues.sentence ?? "",
-}: Omit<AnkiExporterProps, "trigger" | "onOpen">) {
+  chosenId,
+  onChoose,
+}: Omit<AnkiExporterProps, "trigger" | "onOpen"> & {
+  chosenId?: string;
+  onChoose: (id: string) => void;
+}) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const manageButton = useRef<HTMLButtonElement>(null);
   const [managing, setManaging] = useState(false);
   const [configs, setConfigs] = useState<AnkiConfig[]>([]);
-  const [selectedId, setSelectedId] = useState(initialConfigId ?? "");
+  const [selectedId, setSelectedId] = useState(
+    chosenId ?? initialConfigId ?? "",
+  );
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -373,7 +389,8 @@ function AnkiExportPanel({
 
   function refreshSettings(saved?: AnkiConfig) {
     closeSettings();
-    if (saved?.source === source) setSelectedId(saved._id);
+    if (saved?.source === source && chosenId !== selectedId)
+      setSelectedId(saved._id);
     setStatus("Anki configuration saved.");
     setError("");
     resetTarget();
@@ -524,6 +541,7 @@ function AnkiExportPanel({
               disabled={loading || exporting || configs.length === 0}
               onChange={(event) => {
                 setSelectedId(event.target.value);
+                onChoose(event.target.value);
                 resetTarget();
                 setStatus("");
                 setError("");
@@ -778,7 +796,11 @@ function AnkiExportPanel({
                 </div>
                 <textarea
                   id={id + "-" + key}
-                  rows={shortFields.includes(key) ? 1 : 2}
+                  rows={
+                    shortFields.includes(key) && !values[key]?.includes("\n")
+                      ? 1
+                      : 2
+                  }
                   className={styles.input}
                   value={values[key] ?? ""}
                   disabled={exporting}

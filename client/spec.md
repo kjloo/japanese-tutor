@@ -166,6 +166,8 @@ gear saves one default mapping per source. The shared `AnkiExporter` accepts
 `tts`, `mining` or `chat`. It selects the originating mode's requested
 preset if available, otherwise that mode's default, for both Create and
 Update. When neither is available, the learner must choose a preset.
+An explicitly chosen preset stays selected while it remains available,
+including after refreshing settings or reopening the same exporter.
 Mining's Process Settings also ask the learner to choose if there is no default.
 Video Mining drafts from the active
 subtitle. Word Check provides the selected word and its dictionary values

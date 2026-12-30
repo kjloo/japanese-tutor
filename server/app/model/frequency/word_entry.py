@@ -19,14 +19,18 @@ class WordEntry:
     def add_occurrence(self, occurrence: JapaneseContent) -> None:
         self.content.append(occurrence)
 
-    def _summary(self) -> dict:
+    def _summary(self, *, include_alternatives: bool = False) -> dict:
         return {
             "frequency": self.frequency,
-            "definition": self.definition.to_dict() if self.definition else False,
+            "definition": (
+                self.definition.to_dict(include_alternatives=include_alternatives)
+                if self.definition
+                else False
+            ),
         }
 
     def to_word_check_dict(self) -> dict:
-        return {"word": self.word, **self._summary()}
+        return {"word": self.word, **self._summary(include_alternatives=True)}
 
     def to_dict(self, audio_label: Callable[[AudioClip], str] | None = None) -> dict:
         return {
