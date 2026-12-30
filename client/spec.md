@@ -163,10 +163,11 @@ saved TTS configuration or use **Manage Anki configurations** to choose an Anki 
 and note type, then select one source value per destination field. Saving
 refreshes the export configuration list. **Set as default** in the settings
 gear saves one default mapping per source. The shared `AnkiExporter` accepts
-`tts`, `mining` or `chat` and starts with that source's default mapping (or
-the first saved mapping when none is marked default). Only TTS mounts the
-exporter. Mining still creates sample cards from the Video Player, and Chat
-has no export entry point. The draft shows only mapped outputs and which
+`tts`, `mining` or `chat` and starts with that source's default mapping for
+both Create and Update. If presets exist but none is the default, the exporter
+and Mining's Process Settings ask the learner to choose a preset. Only TTS
+mounts the exporter. Mining still creates sample cards from the Video Player,
+and Chat has no export entry point. The draft shows only mapped outputs and which
 Anki fields receive them. **Create new card** is the default, and a
 duplicate shows a conflict without updating the existing note.
 **Find matching card to update** opens Update mode and searches the selected

@@ -89,6 +89,7 @@ const exportConfig = {
     Furigana: "sentence_furigana",
   },
   source: AnkiSource.TTS,
+  is_default: true,
 };
 
 async function generateClip(vocabWord = "猫") {
@@ -248,6 +249,7 @@ it("requests translation when switching to a configuration that maps it", async 
     ...exportConfig,
     _id: "translated",
     name: "Translated deck",
+    is_default: false,
     settings: { ...exportConfig.settings, English: "translation" },
   };
   vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([
@@ -316,17 +318,18 @@ it("exports generated audio and editable mapped values to the chosen deck", asyn
 });
 
 it("opens TTS settings for an empty list and refreshes after saving", async () => {
+  const savedConfig = { ...exportConfig, is_default: false };
   vi.mocked(fetchAnkiConfigs)
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([exportConfig]);
+    .mockResolvedValueOnce([savedConfig]);
   vi.mocked(fetchAnkiDecks).mockResolvedValueOnce({ Japanese: 10 });
   vi.mocked(fetchAnkiModels).mockResolvedValueOnce({ Custom: 20 });
   vi.mocked(fetchAnkiModelFields).mockResolvedValueOnce(["Front"]);
   vi.mocked(fetchAnkiConfigFields).mockResolvedValueOnce(["sentence"]);
   vi.mocked(saveAnkiConfig).mockResolvedValueOnce({
     message: "Saved",
-    config: exportConfig,
+    config: savedConfig,
   });
   const panel = within(await openExport());
   expect(

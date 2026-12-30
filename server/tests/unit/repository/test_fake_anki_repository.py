@@ -41,3 +41,20 @@ def test_fake_rejects_duplicate_names_without_changing_default():
     with pytest.raises(AnkiConfigConflictError):
         repo.upsert_config(config("First", AnkiSource.TTS))
     assert repo.get_all_configs() == [first]
+
+
+def test_fake_moves_a_default_to_its_new_source():
+    repo = FakeAnkiRepository()
+    existing = repo.upsert_config(config("Speech", AnkiSource.TTS))
+    mining = repo.upsert_config(config("Mining"))
+
+    moved = repo.upsert_config(mining.model_copy(update={"source": AnkiSource.TTS}))
+    assert moved.is_default
+    assert repo.get_all_configs(AnkiSource.MINING) == []
+    assert not repo.get_config(existing.id).is_default
+
+    returned = repo.upsert_config(
+        moved.model_copy(update={"source": AnkiSource.MINING, "is_default": False})
+    )
+    assert not returned.is_default
+    assert not any(preset.is_default for preset in repo.get_all_configs())
