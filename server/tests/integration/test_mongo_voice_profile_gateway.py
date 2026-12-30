@@ -28,18 +28,24 @@ def gateway(mongo_test):
 def test_voice_profile_gateway_crud(gateway):
     assert gateway.list_profiles() == []
     assert gateway.get_profile("new") is None
+    assert gateway.get_profile_by_name("Yui") is None
     profile = StoredProfile(id="new", name="Yui", japanese_name="ゆい")
     assert gateway.save_profile(profile) == profile
     assert gateway.get_profile(profile.id) == profile
+    assert gateway.get_profile_by_name("Yui") == profile
+    assert gateway.get_profile_by_name("yui") is None
     with pytest.raises(VoiceProfileNameConflict):
         gateway.save_profile(StoredProfile(id="duplicate", name="Yui"))
     assert gateway.list_profiles() == [profile]
     profile.name = "Renamed"
     assert gateway.save_profile(profile) == profile
     assert gateway.list_profiles() == [profile]
+    assert gateway.get_profile_by_name("Yui") is None
+    assert gateway.get_profile_by_name("Renamed") == profile
     gateway.delete_profile(profile.id)
     gateway.delete_profile(profile.id)
     assert gateway.list_profiles() == []
+    assert gateway.get_profile_by_name("Renamed") is None
 
 
 def test_migration_and_repository_share_mongo_media_references(

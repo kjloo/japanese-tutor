@@ -132,6 +132,42 @@ def test_rename_requires_both_names_and_japanese_characters(repo, japanese_name)
     assert repo.get("profile").name == "Yui"
 
 
+def test_reference_and_name_checks_do_not_list_all_profiles(repo, monkeypatch):
+    reference = repo.root / "profile/mood/reference.wav"
+    reference.parent.mkdir(parents=True)
+    reference.write_bytes(b"wav")
+    profile = StoredProfile(
+        id="profile",
+        name="Yui",
+        japanese_name="ゆい",
+        moods=[
+            StoredMood(
+                id="mood",
+                mood="Calm",
+                transcript="こんにちは",
+                original="profile/mood/original.wav",
+                reference="profile/mood/reference.wav",
+            )
+        ],
+    )
+    repo.profile_gateway.save_profile(profile)
+    repo.profile_gateway.save_profile(StoredProfile(id="other", name="Aya"))
+
+    def unexpected_list():
+        pytest.fail("Name lookups must not list profiles")
+
+    monkeypatch.setattr(repo.profile_gateway, "list_profiles", unexpected_list)
+    assert repo.reference("Yui", "Calm") == (reference, "こんにちは")
+    for name, mood in (("Unknown", "Calm"), ("Yui", "Unknown")):
+        with pytest.raises(ProfileNotFound, match="Voice profile or mood not found"):
+            repo.reference(name, mood)
+
+    with pytest.raises(ValueError, match="already in use"):
+        repo.rename("profile", "Aya", "ゆい")
+    assert repo.rename("profile", "Yui", "結衣").japanese_name == "結衣"
+    assert repo.rename("profile", "Kyoko", "京子").name == "Kyoko"
+
+
 @pytest.mark.parametrize(
     "english",
     [

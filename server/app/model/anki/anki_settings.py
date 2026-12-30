@@ -1,33 +1,20 @@
-from enum import StrEnum
+from pydantic import BaseModel, Field
 
-from mongoengine import BooleanField, DictField, Document, IntField, StringField
+from app.model.anki.anki_source import AnkiSource
 
-
-class AnkiSource(StrEnum):
-    TTS = "tts"
-    MINING = "mining"
-    CHAT = "chat"
+__all__ = ["AnkiSettings", "AnkiSource"]
 
 
-class AnkiSettings(Document):
-    name = StringField(required=True, unique=True)
-    deck_id = IntField(required=True)
-    deck_name = StringField(required=True)
-    model_id = IntField(required=True)
-    model_name = StringField(required=True)
-    source = StringField(
-        choices=[source.value for source in AnkiSource], default=AnkiSource.MINING.value
-    )
-    settings = DictField()
-    is_default = BooleanField(default=False)
+class AnkiSettings(BaseModel):
+    id: str | None = None
+    name: str
+    deck_id: int
+    deck_name: str
+    model_id: int
+    model_name: str
+    source: AnkiSource = AnkiSource.MINING
+    settings: dict[str, object] = Field(default_factory=dict)
+    is_default: bool = False
 
-    meta = {  # noqa: RUF012
-        "collection": "anki_settings",
-        "indexes": [
-            {
-                "fields": ["source"],
-                "unique": True,
-                "partialFilterExpression": {"is_default": True},
-            }
-        ],
-    }
+    def to_dict(self) -> dict:
+        return {"_id": self.id, **self.model_dump(mode="json", exclude={"id"})}

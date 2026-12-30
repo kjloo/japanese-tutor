@@ -208,16 +208,16 @@ class VoiceProfileRepository:
         return source if edited is None else edited
 
     def reference(self, name: str, mood: str) -> tuple[Path, str]:
-        for profile in self.list():
-            if profile.name == name:
-                try:
-                    self._english_name(profile.name)
-                    self._japanese_name(profile.japanese_name)
-                except ValueError as exc:
-                    raise ValueError(CLONE_NAMES_REQUIRED) from exc
-                for voice_mood in profile.moods:
-                    if voice_mood.mood == mood:
-                        return self.audio_path(voice_mood), voice_mood.transcript
+        profile = self.profile_gateway.get_profile_by_name(name)
+        if profile is not None:
+            try:
+                self._english_name(profile.name)
+                self._japanese_name(profile.japanese_name)
+            except ValueError as exc:
+                raise ValueError(CLONE_NAMES_REQUIRED) from exc
+            for voice_mood in profile.moods:
+                if voice_mood.mood == mood:
+                    return self.audio_path(voice_mood), voice_mood.transcript
         raise ProfileNotFound("Voice profile or mood not found.")
 
     @staticmethod
@@ -229,10 +229,8 @@ class VoiceProfileRepository:
 
     def _unique_name(self, name: str | None, profile_id: str) -> str:
         name = self._english_name(name)
-        if any(
-            p.id != profile_id and p.name == name
-            for p in self.profile_gateway.list_profiles()
-        ):
+        existing = self.profile_gateway.get_profile_by_name(name)
+        if existing is not None and existing.id != profile_id:
             raise ValueError("That profile name is already in use.")
         return name
 

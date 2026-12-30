@@ -80,6 +80,25 @@ exporter only attempts cleanup of media known to belong to that export.
   or stages provider streams to temporary disk files for processing. The
   local storage adapter preserves existing export names and audio labels.
 
+### Repository and data-access pattern
+
+Anki settings and ignore-list services use domain-specific repository ABCs
+under `app/repository/`. Mongo adapters own the document mapping, queries,
+and indexes; callers receive typed records or plain values. Defaults live
+in `app/module/repository_module.py`, and tests can substitute reusable fakes
+from `tests/fakes/`. Keep Mongo-specific behavior in integration tests.
+The ignore-list contract distinguishes an uninitialized store (`None`)
+from a deliberately empty list (`[]`).
+
+`VoiceProfileRepository` is a service coordinating metadata, validation,
+and audio and avatar storage. Its metadata gateway follows the same
+contract and adapter pattern and is wired in `gateway_module.py` alongside
+the separate S3 media gateway. Clone references and name prechecks query
+one exact name; MongoDB's unique index remains authoritative for nonempty
+names. `SessionVoiceRepository` instead stores temporary WAV and transcript
+pairs locally for 24 hours. The speech sidecar needs a local WAV path, and
+session voices have no durable profile document.
+
 ## Endpoints
 
 ### GET /health
@@ -129,7 +148,8 @@ Exports the in-memory ignore list to `server/.ignorelist.json`.
 - **Response**: `{"ignore_list": string[]}`
 
 ### POST /api/word/ignore-list/sync
-Merges words pulled from an Anki deck field and the in-memory list into MongoDB.
+Merges words pulled from an Anki deck field and the in-memory list into MongoDB
+in one repository write.
 Existing words are retained. On startup, if MongoDB has no `word_list` document
 yet, the server loads `server/.ignorelist.json` (falling back to a legacy root
 `.ignorelist.json` only when `server/.ignorelist.json` is missing) and persists

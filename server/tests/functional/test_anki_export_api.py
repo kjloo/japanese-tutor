@@ -9,6 +9,7 @@ from app.module import gateway_module
 from app.service.anki import anki_exporter, anki_settings_service
 from app.util.exceptions import ServiceError
 from tests.fakes.fake_anki_gateway import FakeAnkiGateway
+from tests.fakes.fake_anki_repository import FakeAnkiRepository
 
 CAN_ADD = [{"canAdd": True, "error": None}]
 
@@ -524,11 +525,31 @@ def test_update_requires_an_explicit_non_blank_field(client, monkeypatch):
     assert post.call_count == 3
 
 
-def test_source_api_validates_filters_and_lists_fields(client, monkeypatch):
-    config = AnkiSettings(name="Speech", source="tts")
-    configs = Mock(return_value=[config])
+@pytest.fixture
+def anki_settings_repository(monkeypatch):
+    repo = FakeAnkiRepository()
     monkeypatch.setattr(
-        anki_settings_service.anki_repository, "get_all_configs", configs
+        anki_settings_service,
+        "_default_service",
+        anki_settings_service.AnkiSettingsService(repo),
+    )
+    return repo
+
+
+def test_source_api_validates_filters_and_lists_fields(
+    client, anki_settings_repository
+):
+    configs = Mock(wraps=anki_settings_repository.get_all_configs)
+    anki_settings_repository.get_all_configs = configs
+    anki_settings_repository.upsert_config(
+        AnkiSettings(
+            name="Speech",
+            deck_id=1,
+            deck_name="Japanese",
+            model_id=2,
+            model_name="Custom",
+            source="tts",
+        )
     )
     assert (
         client.get("/api/anki/configs?source=tts").json()["configs"][0]["source"]
@@ -546,9 +567,9 @@ def test_source_api_validates_filters_and_lists_fields(client, monkeypatch):
     )
 
 
-def test_saving_config_defaults_to_mining(client, monkeypatch):
-    save = Mock()
-    monkeypatch.setattr(anki_settings_service.anki_repository, "upsert_config", save)
+def test_saving_config_defaults_to_mining(client, anki_settings_repository):
+    save = Mock(wraps=anki_settings_repository.upsert_config)
+    anki_settings_repository.upsert_config = save
     payload = {
         "name": "Example",
         "deck_id": 1,
@@ -558,7 +579,11 @@ def test_saving_config_defaults_to_mining(client, monkeypatch):
         "settings": {"Expression": "sentence"},
     }
     for source in ("mining", "tts", "chat"):
-        body = payload if source == "mining" else {**payload, "source": source}
+        body = (
+            payload
+            if source == "mining"
+            else {**payload, "source": source, "name": source}
+        )
         response = client.post("/api/anki/configs", json=body)
         assert response.status_code == 200
         assert response.json()["config"]["is_default"] is False
@@ -571,7 +596,8 @@ def test_saving_config_defaults_to_mining(client, monkeypatch):
     )
     assert save.call_count == 3
     response = client.post(
-        "/api/anki/configs", json={**payload, "is_default": True, "note_id": 123}
+        "/api/anki/configs",
+        json={**payload, "name": "Default", "is_default": True, "note_id": 123},
     )
     assert response.status_code == 200
     assert response.json()["config"]["is_default"] is True
@@ -582,3 +608,27 @@ def test_saving_config_defaults_to_mining(client, monkeypatch):
         ).status_code
         == 400
     )
+
+
+def test_config_api_reads_and_updates_by_string_id(client, anki_settings_repository):
+    original = anki_settings_repository.upsert_config(
+        AnkiSettings(
+            name="Speech",
+            deck_id=1,
+            deck_name="Japanese",
+            model_id=2,
+            model_name="Custom",
+            settings={"Expression": "sentence"},
+        )
+    )
+    assert client.get(f"/api/anki/configs/{original.id}").json() == {
+        "config": original.to_dict()
+    }
+    updated = client.post(
+        "/api/anki/configs",
+        json={**original.to_dict(), "id": original.id, "name": "Updated"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["config"]["_id"] == original.id
+    assert updated.json()["config"]["name"] == "Updated"
+    assert client.get("/api/anki/configs/missing").status_code == 404

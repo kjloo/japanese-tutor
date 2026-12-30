@@ -5,6 +5,7 @@ import zipfile
 import fugashi
 
 from app.model.dictionary import Dictionary
+from app.module import repository_module
 from app.module.logging_module import logger
 from app.module.paths_module import (
     DICTIONARIES_DIR,
@@ -14,7 +15,6 @@ from app.module.paths_module import (
     UNIDIC_DIR,
     UNIDIC_ZIP,
 )
-from app.repository.word.word_repository import word_repository
 
 
 def _check_and_create_directory() -> str:
@@ -61,7 +61,7 @@ def _load_ignore_list() -> set[str]:
     """
     db_available = False
     try:
-        db_words = word_repository.get_words_if_initialized()
+        db_words = repository_module.word_repository.get_words_if_initialized()
         db_available = True
         if db_words is not None:
             return set(db_words)
@@ -85,7 +85,7 @@ def _load_ignore_list() -> set[str]:
 
     if words and db_available:
         try:
-            word_repository.add_words(list(words))
+            repository_module.word_repository.add_words(list(words))
             logger.info(
                 f"Loaded {len(words)} ignore list words from {source_path} into MongoDB"
             )

@@ -1,38 +1,35 @@
-from typing import ClassVar, override
+from typing import override
 
 from app.form.base_form import BaseForm
 from app.model.anki.anki_settings import AnkiSettings, AnkiSource
 
 
 class AnkiSettingsForm(BaseForm):
-
-    id: int = -1
-    name: str = ""
-    deck_id: int = -1
-    deck_name: str = ""
-    model_id: int = -1
-    model_name: str = ""
-    settings: ClassVar[dict[str, str]] = {}
-
-    def __init__(self, json_data: dict[str]):
-        self.id = json_data.get("id", -1)
+    def __init__(self, json_data: dict):
+        config_id = json_data.get("id")
+        self.id = None if config_id in (-1, None, "") else config_id
         self.name = json_data.get("name", "")
         self.deck_id = json_data.get("deck_id", -1)
         self.deck_name = json_data.get("deck_name", "")
         self.model_id = json_data.get("model_id", -1)
         self.model_name = json_data.get("model_name", "")
         self.settings = json_data.get("settings", {})
-        self.source = AnkiSource(json_data.get("source", AnkiSource.MINING.value)).value
+        self.source = AnkiSource(json_data.get("source", AnkiSource.MINING))
         self.is_default = json_data.get("is_default", False)
         super().__init__()
 
     def to_model(self) -> AnkiSettings:
-        attrs = {k: v for k, v in self.__dict__.items() if not k.startswith("_")}
-        if self.id not in (-1, None, ""):
-            attrs["id"] = self.id
-        else:
-            attrs.pop("id", None)
-        return AnkiSettings(**attrs)
+        return AnkiSettings(
+            id=self.id,
+            name=self.name,
+            deck_id=self.deck_id,
+            deck_name=self.deck_name,
+            model_id=self.model_id,
+            model_name=self.model_name,
+            source=self.source,
+            settings=self.settings,
+            is_default=self.is_default,
+        )
 
     @override
     def _validate(self):

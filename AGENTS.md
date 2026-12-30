@@ -130,6 +130,19 @@ but recoverable conditions, and `error` for failed operations.
   [gateway and service pattern](server/spec.md#gateway-and-service-pattern)
   in the server spec for the canonical example.
 
+### Repository and data-access pattern
+
+- Define a domain-specific repository ABC and return storage-neutral models
+  or values, never MongoEngine documents or query sets. Keep documents, query
+  syntax, and translation in the Mongo adapter.
+- Wire default adapters in `server/app/module/repository_module.py` and use
+  in-memory fakes from `server/tests/fakes/` for service tests. Keep a separate
+  integration test for Mongo behavior.
+- Voice profile metadata follows the same contract through `VoiceProfileGateway`,
+  wired alongside its S3 media dependency in `gateway_module.py`. Generated
+  session voices use a separate local TTL store because the speech sidecar
+  needs a local WAV path, not durable profile metadata.
+
 ## Documentation Conventions
 - **Specs describe current behavior only.** `spec.md` (root) covers the
   project, `server/spec.md` covers the API, `client/spec.md` covers the
