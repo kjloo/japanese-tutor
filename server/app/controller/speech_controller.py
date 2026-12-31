@@ -5,10 +5,11 @@ from fastapi.responses import JSONResponse
 
 from app.controller.voice_profile_controller import learner_routes, profile_routes
 from app.form.speech.generate_form import GenerateForm
+from app.form.speech.sentence_words_form import SentenceWordsForm
 from app.form.speech.session_voice_form import SessionVoiceForm
 from app.module.dictionary_module import dictionary
 from app.module.logging_module import logger
-from app.service.speech import tts_service
+from app.service.speech import sentence_words_service, tts_service
 from app.service.speech.furigana_service import add_furigana
 from app.service.speech.language_service import LanguageService
 from app.service.speech.voice_profile_repository import ProfileNotFound
@@ -34,6 +35,15 @@ def format_furigana(payload: dict):
             {"error": "Text must be a non-blank string"}, status_code=400
         )
     return {"text": add_furigana(text)}
+
+
+@speech_routes.post("/words", response_model=dict[str, list[str]])
+def get_sentence_words(payload: dict) -> dict[str, list[str]] | JSONResponse:
+    try:
+        form = SentenceWordsForm(payload)
+    except TypeError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return {"words": sentence_words_service.extract_words(form.text)}
 
 
 @speech_routes.post("/generate")

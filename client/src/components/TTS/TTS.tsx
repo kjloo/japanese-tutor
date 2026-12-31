@@ -9,6 +9,7 @@ import {
 import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
+  faCheck,
   faCopy,
   faDice,
   faDownload,
@@ -17,12 +18,13 @@ import {
   faWandMagicSparkles,
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
-import { describeVoice } from "../../api/llm";
+import { describeVoice, translateSentence } from "../../api/llm";
 import {
   fetchDefinition,
   fetchFurigana,
   fetchProfiles,
   fetchLanguages,
+  fetchSentenceWords,
   generateSpeech,
   TTSMode,
   VoiceProfile,
@@ -128,14 +130,56 @@ const TTS: FunctionComponent = () => {
   const [copyStatus, setCopyStatus] = useState<
     "idle" | "copying" | "copied" | "error"
   >("idle");
-  const [vocab, setVocab] = useState("");
-  const vocabWord = vocab.trim();
+  const sentence = text.trim();
+  const [translation, setTranslation] = useState<string | null>();
+  const [wordResult, setWordResult] = useState<string[] | null>();
+  const [selectedWord, setSelectedWord] = useState("");
+  const vocabWord = wordResult?.includes(selectedWord) ? selectedWord : "";
+  const wordStatus = !sentence
+    ? ""
+    : wordResult === undefined
+      ? "Finding vocab words…"
+      : wordResult === null
+        ? "Vocab words unavailable."
+        : wordResult.length === 0
+          ? "No vocab words found."
+          : "";
   const [lookup, setLookup] = useState<{
     word: string;
     definition: string | null;
     failed?: boolean;
   }>();
   const currentLookup = lookup?.word === vocabWord ? lookup : undefined;
+
+  useEffect(() => {
+    if (!sentence) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timeout = window.setTimeout(() => {
+      translateSentence(sentence, signal)
+        .then((result) => {
+          if (!signal.aborted) setTranslation(result);
+        })
+        .catch(() => {
+          if (!signal.aborted) setTranslation(null);
+        });
+      fetchSentenceWords(sentence, signal)
+        .then((words) => {
+          if (signal.aborted) return;
+          setSelectedWord((word) =>
+            words.includes(word) ? word : (words[0] ?? ""),
+          );
+          setWordResult(words);
+        })
+        .catch(() => {
+          if (!signal.aborted) setWordResult(null);
+        });
+    }, 250);
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [sentence]);
 
   useEffect(() => {
     if (!vocabWord) return;
@@ -431,21 +475,102 @@ const TTS: FunctionComponent = () => {
         </p>
       </header>
 
+      <div className={styles.field}>
+        <div className={styles.descriptionHeading}>
+          <label htmlFor="text" className={styles.label}>
+            Text to speak:
+          </label>
+          <button
+            type="button"
+            className={styles.iconButton}
+            aria-label="Copy with furigana"
+            title="Copy with furigana"
+            disabled={!text.trim() || copyStatus === "copying"}
+            onClick={handleCopyFurigana}
+          >
+            <FontAwesomeIcon icon={faCopy} />
+          </button>
+        </div>
+        <textarea
+          id="text"
+          rows={3}
+          value={text}
+          onChange={(e) => {
+            invalidateDescriptionSuggestion();
+            if (copyStatus !== "copying") setCopyStatus("idle");
+            const nextText = e.target.value;
+            if (nextText.trim() !== sentence) {
+              setTranslation(undefined);
+              setWordResult(undefined);
+              setLookup(undefined);
+              if (!nextText.trim()) setSelectedWord("");
+            }
+            setText(nextText);
+          }}
+          placeholder="Enter the text you want to convert to speech..."
+          className={styles.input}
+        />
+        {(copyStatus === "copying" || copyStatus === "copied") && (
+          <p role="status" className={styles.help}>
+            {copyStatus === "copying"
+              ? "Copying with furigana…"
+              : "Copied with furigana."}
+          </p>
+        )}
+        {copyStatus === "error" && (
+          <p role="alert" className={`${styles.help} ${styles.helpError}`}>
+            Could not copy with furigana.
+          </p>
+        )}
+      </div>
+
+      <div className={styles.field}>
+        <label htmlFor="translation" className={styles.label}>
+          Translation
+        </label>
+        <textarea
+          id="translation"
+          className={styles.readOnlyText}
+          readOnly
+          rows={2}
+          value={translation ?? ""}
+        />
+        {sentence && translation == null && (
+          <p role="status" className={styles.help}>
+            {translation === undefined
+              ? "Translating…"
+              : "Translation unavailable."}
+          </p>
+        )}
+      </div>
+
       <div className={styles.vocabGrid}>
         <div className={styles.field}>
           <label htmlFor="vocab-word" className={styles.label}>
             Vocab word
           </label>
-          <input
+          <select
             id="vocab-word"
-            className={styles.input}
-            value={vocab}
+            className={styles.select}
+            value={vocabWord}
+            disabled={!wordResult?.length}
             onChange={(event) => {
-              if (event.target.value.trim() !== vocabWord) setLookup(undefined);
-              setVocab(event.target.value);
+              setLookup(undefined);
+              setSelectedWord(event.target.value);
             }}
-            placeholder="e.g. 猫"
-          />
+          >
+            {!wordResult?.length && <option value="">No word selected</option>}
+            {wordResult?.map((word) => (
+              <option key={word} value={word}>
+                {word}
+              </option>
+            ))}
+          </select>
+          {wordStatus && (
+            <p role="status" className={styles.help}>
+              {wordStatus}
+            </p>
+          )}
         </div>
         <div className={styles.field}>
           <label htmlFor="vocab-definition" className={styles.label}>
@@ -453,7 +578,7 @@ const TTS: FunctionComponent = () => {
           </label>
           <textarea
             id="vocab-definition"
-            className={styles.definition}
+            className={styles.readOnlyText}
             readOnly
             rows={2}
             value={currentLookup?.definition ?? ""}
@@ -471,28 +596,37 @@ const TTS: FunctionComponent = () => {
         </div>
       </div>
 
-      {/* Mode Selector */}
-      <div
-        role="group"
-        aria-label="Generation mode"
-        className={styles.modeGroup}
-      >
-        {Object.values(TTSMode).map((buttonMode) => (
-          <button
-            key={buttonMode}
-            type="button"
-            onClick={() => handleModeChange(buttonMode)}
-            className={`${styles.modeButton} ${mode === buttonMode ? styles.modeButtonActive : ""}`}
-          >
-            {modeLabels[buttonMode]}
-          </button>
-        ))}
+      <div className={styles.field}>
+        <span id="tts-voice-mode" className={styles.label}>
+          Voice mode
+        </span>
+        <div
+          role="group"
+          aria-labelledby="tts-voice-mode"
+          aria-describedby="tts-voice-mode-help"
+          className={styles.modeGroup}
+        >
+          {Object.values(TTSMode).map((buttonMode) => (
+            <button
+              key={buttonMode}
+              type="button"
+              aria-pressed={mode === buttonMode}
+              onClick={() => handleModeChange(buttonMode)}
+              className={`${styles.modeButton} ${mode === buttonMode ? styles.modeButtonActive : ""}`}
+            >
+              {mode === buttonMode && (
+                <FontAwesomeIcon icon={faCheck} aria-hidden="true" />
+              )}
+              {modeLabels[buttonMode]}
+            </button>
+          ))}
+        </div>
+        <p id="tts-voice-mode-help" className={styles.help}>
+          {isVoiceClone
+            ? "Uses the selected mood’s reference audio and transcript."
+            : "Creates a voice from a text description with configurable sampling."}
+        </p>
       </div>
-      <p className={styles.help}>
-        {isVoiceClone
-          ? "Uses the selected mood’s reference audio and transcript."
-          : "Creates a voice from a text description with configurable sampling."}
-      </p>
 
       {/* Language Dropdown */}
       <div className={styles.field}>
@@ -718,49 +852,6 @@ const TTS: FunctionComponent = () => {
           </fieldset>
         </>
       )}
-
-      {/* Text Input */}
-      <div className={styles.field}>
-        <div className={styles.descriptionHeading}>
-          <label htmlFor="text" className={styles.label}>
-            Text to speak:
-          </label>
-          <button
-            type="button"
-            className={styles.iconButton}
-            aria-label="Copy with furigana"
-            title="Copy with furigana"
-            disabled={!text.trim() || copyStatus === "copying"}
-            onClick={handleCopyFurigana}
-          >
-            <FontAwesomeIcon icon={faCopy} />
-          </button>
-        </div>
-        <textarea
-          id="text"
-          rows={3}
-          value={text}
-          onChange={(e) => {
-            invalidateDescriptionSuggestion();
-            if (copyStatus !== "copying") setCopyStatus("idle");
-            setText(e.target.value);
-          }}
-          placeholder="Enter the text you want to convert to speech..."
-          className={styles.input}
-        />
-        {(copyStatus === "copying" || copyStatus === "copied") && (
-          <p role="status" className={styles.help}>
-            {copyStatus === "copying"
-              ? "Copying with furigana…"
-              : "Copied with furigana."}
-          </p>
-        )}
-        {copyStatus === "error" && (
-          <p role="alert" className={`${styles.help} ${styles.helpError}`}>
-            Could not copy with furigana.
-          </p>
-        )}
-      </div>
 
       {/* Offline / Empty-state banner */}
       {!languagesLoading && languages.length === 0 && (

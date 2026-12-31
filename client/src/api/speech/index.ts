@@ -217,6 +217,18 @@ export async function fetchFurigana(text: string): Promise<string> {
   return data.text;
 }
 
+export async function fetchSentenceWords(
+  text: string,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const data = await speechClient.post<{ words: string[] }>(
+    "words",
+    { text },
+    { signal },
+  );
+  return data.words;
+}
+
 export async function fetchDefinition(word: string): Promise<string | null> {
   const data = await speechClient.get<{ definition: string | null }>(
     "definition",

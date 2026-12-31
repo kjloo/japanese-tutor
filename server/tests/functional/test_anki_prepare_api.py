@@ -3,11 +3,12 @@ from unittest.mock import Mock
 import pytest
 
 from app.service.anki import anki_prepare_service
+from app.service.llm import translation_service
 
 
 def test_prepare_supplies_word_fields_without_a_sentence(client, monkeypatch):
     translate = Mock()
-    monkeypatch.setattr(anki_prepare_service.llm_gateway, "chat", translate)
+    monkeypatch.setattr(translation_service.llm_gateway, "chat", translate)
 
     response = client.post(
         "/api/anki/prepare", json={"word": "走る", "include_translation": True}
@@ -24,7 +25,7 @@ def test_prepare_supplies_word_fields_without_a_sentence(client, monkeypatch):
 
 def test_prepare_uses_configured_translation_and_local_dictionary(client, monkeypatch):
     translate = Mock(return_value=" The cat and dog ran. ")
-    monkeypatch.setattr(anki_prepare_service.llm_gateway, "chat", translate)
+    monkeypatch.setattr(translation_service.llm_gateway, "chat", translate)
 
     response = client.post(
         "/api/anki/prepare",
@@ -57,7 +58,7 @@ def test_prepare_uses_exact_word_and_retains_lookup_when_translation_fails(
     client, monkeypatch
 ):
     monkeypatch.setattr(
-        anki_prepare_service.llm_gateway,
+        translation_service.llm_gateway,
         "chat",
         Mock(side_effect=RuntimeError("offline")),
     )
@@ -77,7 +78,7 @@ def test_prepare_returns_editable_empty_word_fields_without_content(
     client, monkeypatch
 ):
     monkeypatch.setattr(
-        anki_prepare_service.llm_gateway, "chat", Mock(return_value=None)
+        translation_service.llm_gateway, "chat", Mock(return_value=None)
     )
     response = client.post("/api/anki/prepare", json={"sentence": "。"})
     assert response.json() == {
@@ -95,7 +96,7 @@ def test_prepare_skips_provider_without_translation_opt_in(
     client, monkeypatch, options
 ):
     translate = Mock(return_value="The cat sleeps.")
-    monkeypatch.setattr(anki_prepare_service.llm_gateway, "chat", translate)
+    monkeypatch.setattr(translation_service.llm_gateway, "chat", translate)
     response = client.post(
         "/api/anki/prepare", json={"sentence": "猫が寝る。", **options}
     )

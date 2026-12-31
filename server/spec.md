@@ -457,6 +457,13 @@ No audio is generated.
 - **Body**: `{"text": string, "language"?: string}` (both must be non-blank if supplied; `text` is required)
 - **Response**: `{"description": string}`, `400` on invalid input, `500` on provider failure, empty output, or a rejected retry
 
+### POST /api/llm/translate
+
+Accepts `{"text": string}` and returns `{"translation": string}` in natural
+English using the same configured LLM gateway as Anki preparation. Missing,
+non-string, or blank text returns `400`; a provider failure or empty translation
+returns `500`. This route is not registered when `LLM_PROVIDER=none`.
+
 ### POST /api/speech/transcribe
 Transcribes recorded Japanese speech. Available only when `STT_PROVIDER` is
 `faster-whisper` and `LLM_PROVIDER` is not `none`; otherwise it returns 404
@@ -502,6 +509,15 @@ server NFKC-normalizes and trims the word before looking it up in the
 local dictionary. Returns `200` with `{"definition": "…"}` for a match or
 `{"definition": null}` for a blank or unknown word. Does not call Anki
 or a translation provider.
+
+### POST /api/speech/words
+
+Accepts `{"text": string}` and returns `{"words": [string, ...]}`. Uses the
+same local Japanese analysis as Anki preparation: NFKC-normalized content
+words are returned in base form when available, deduplicated in sentence
+order. Empty or blank text returns `{"words": []}`; a missing or non-string
+value returns `400`. It does not call a model provider and is not registered
+when `LLM_PROVIDER=none`.
 
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,
