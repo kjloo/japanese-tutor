@@ -91,6 +91,7 @@
   background: #f1f8f3;
   color: #203d2a;
   font-family: system-ui, sans-serif;
+  text-align: left;
 }
 
 .exportPanel textarea {
