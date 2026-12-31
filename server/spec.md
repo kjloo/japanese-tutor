@@ -277,7 +277,12 @@ Creates or updates an Anki card configuration.
 
 - **Body**: `{"name": string, "deck_id": int, "deck_name": string, "model_id": int, "model_name": string, "settings": {...}, "id"?: string, "source"?: "tts" | "mining" | "chat"}`. The default source is `mining`.
 - **Default**: Optional boolean `is_default` (defaults to `false`). Setting it
-  to `true` clears the previous default for that source only. Configurations
+  to `true` selects this preset as the default for its source only. The preset
+  and its field mapping are saved to MongoDB before the source's default
+  pointer is switched atomically, so a failed switch leaves the prior default
+  in place. Saving the current default with `false` clears that source's
+  default. Legacy default flags seed the source's pointer on first use;
+  missing or mismatched targets are not treated as defaults. Configurations
   store a field mapping, not a target note.
 - **Response**: `{"message": "Anki configuration saved successfully.", "config": AnkiSettings}`
 

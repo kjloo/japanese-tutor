@@ -2,6 +2,7 @@ from bson import ObjectId
 from bson.errors import InvalidId
 from mongoengine import NotUniqueError, Q
 
+from app.model.anki.anki_default_document import AnkiDefaultDocument
 from app.model.anki.anki_settings import AnkiSettings, AnkiSource
 from app.model.anki.anki_settings_document import AnkiSettingsDocument
 from app.repository.anki.anki_config_conflict_error import AnkiConfigConflictError
@@ -10,7 +11,9 @@ from app.repository.anki.anki_repository import AnkiRepository
 
 class MongoAnkiRepository(AnkiRepository):
     @staticmethod
-    def _to_settings(document: AnkiSettingsDocument) -> AnkiSettings:
+    def _to_settings(
+        document: AnkiSettingsDocument, default_id: ObjectId | None
+    ) -> AnkiSettings:
         return AnkiSettings(
             id=str(document.id),
             name=document.name,
@@ -20,32 +23,50 @@ class MongoAnkiRepository(AnkiRepository):
             model_name=document.model_name,
             source=document.source,
             settings=dict(document.settings),
-            is_default=document.is_default,
+            is_default=document.id == default_id,
         )
 
+    def _get_default_id(self, source: AnkiSource) -> ObjectId | None:
+        collection = AnkiDefaultDocument._get_collection()
+        key = {"_id": source.value}
+        projection = {"config_id": 1}
+        pointer = collection.find_one(key, projection)
+        if pointer is None:
+            legacy = AnkiSettingsDocument.objects(
+                self._source_query(source), is_default=True
+            ).first()
+            if legacy is None:
+                return None
+            collection.update_one(
+                key, {"$setOnInsert": {"config_id": legacy.id}}, upsert=True
+            )
+            pointer = collection.find_one(key, projection)
+        return pointer["config_id"] if pointer is not None else None
+
     def upsert_config(self, config: AnkiSettings) -> AnkiSettings:
-        values = config.model_dump(exclude={"id"}, mode="json")
+        self._get_default_id(config.source)
+        values = config.model_dump(exclude={"id", "is_default"}, mode="json")
         if config.id is not None:
             values["id"] = config.id
-        document = AnkiSettingsDocument(**values)
+        document = AnkiSettingsDocument(**values, is_default=False)
         try:
-            if config.is_default:
-                document.is_default = False
-                document.save()
-                AnkiSettingsDocument.objects(
-                    self._source_query(config.source),
-                    id__ne=document.id,
-                    is_default=True,
-                ).update(set__is_default=False)
-                document.update(set__is_default=True)
-                document.reload()
-            else:
-                document.save()
+            document.save()
         except NotUniqueError as exc:
             raise AnkiConfigConflictError(
                 "An Anki configuration with this name or source default already exists."
             ) from exc
-        return self._to_settings(document)
+        collection = AnkiDefaultDocument._get_collection()
+        stale = {"config_id": document.id}
+        if config.is_default:
+            collection.update_one(
+                {"_id": config.source.value},
+                {"$set": {"config_id": document.id}},
+                upsert=True,
+            )
+            stale["_id"] = {"$ne": config.source.value}
+        # Keep an explicit empty pointer so a cleared legacy default cannot reseed.
+        collection.update_many(stale, {"$set": {"config_id": None}})
+        return self._to_settings(document, self._get_default_id(config.source))
 
     def get_config(self, config_id: str) -> AnkiSettings | None:
         if not isinstance(config_id, str):
@@ -55,7 +76,11 @@ class MongoAnkiRepository(AnkiRepository):
         except (InvalidId, TypeError, ValueError):
             return None
         document = AnkiSettingsDocument.objects(id=identifier).first()
-        return self._to_settings(document) if document is not None else None
+        if document is None:
+            return None
+        return self._to_settings(
+            document, self._get_default_id(AnkiSource(document.source))
+        )
 
     def get_all_configs(self, source: AnkiSource | None = None) -> list[AnkiSettings]:
         documents = (
@@ -63,7 +88,14 @@ class MongoAnkiRepository(AnkiRepository):
             if source is None
             else AnkiSettingsDocument.objects(self._source_query(source))
         )
-        return [self._to_settings(document) for document in documents]
+        defaults: dict[AnkiSource, ObjectId | None] = {}
+        configs = []
+        for document in documents:
+            document_source = AnkiSource(document.source)
+            if document_source not in defaults:
+                defaults[document_source] = self._get_default_id(document_source)
+            configs.append(self._to_settings(document, defaults[document_source]))
+        return configs
 
     @staticmethod
     def _source_query(source: AnkiSource) -> Q:
