@@ -52,6 +52,8 @@ make dev
 ```
 
 If the dictionaries weren't downloaded at clone time, run `git lfs pull`.
+This app uses the EDRDG JMdict English dictionary (CC BY-SA 4.0); see
+[attribution, license, and rebuild instructions](dictionaries/JMDICT_ATTRIBUTION.md).
 Set `PYTHON=/path/to/python3.13` if `python3.13` isn't on your PATH.
 Run `make doctor` for a read-only setup report. Its **Setup actions** section
 separates what is missing for a minimal run from what is missing for each

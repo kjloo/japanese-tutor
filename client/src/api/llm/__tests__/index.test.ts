@@ -6,12 +6,29 @@ import {
   describeVoice,
   explainPartnerReply,
   sendTutorChat,
+  translateSentence,
   ChatRole,
 } from "../index";
 
 describe("api/llm", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("requests sentence translation with the provided abort signal", async () => {
+    const signal = new AbortController().signal;
+    const post = vi
+      .spyOn(httpClient, "post")
+      .mockResolvedValueOnce({ data: { translation: "The cat sleeps." } });
+
+    await expect(translateSentence("猫が寝る", signal)).resolves.toBe(
+      "The cat sleeps.",
+    );
+    expect(post).toHaveBeenCalledWith(
+      "/api/llm/translate",
+      { text: "猫が寝る" },
+      { signal },
+    );
   });
 
   it("posts prompt to /api/llm/generate and returns response text", async () => {

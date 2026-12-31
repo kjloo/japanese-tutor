@@ -34,10 +34,11 @@ describe("api/speech", () => {
   });
 
   it("looks up a word through the speech dictionary endpoint", async () => {
+    const definitions = ["cat", "feline"];
     const get = vi
       .spyOn(httpClient, "get")
-      .mockResolvedValueOnce({ data: { definition: "cat" } });
-    await expect(fetchDefinition("猫")).resolves.toBe("cat");
+      .mockResolvedValueOnce({ data: { definition: "cat", definitions } });
+    await expect(fetchDefinition("猫")).resolves.toEqual(definitions);
     expect(get).toHaveBeenCalledWith("/api/speech/definition", {
       params: { word: "猫" },
     });

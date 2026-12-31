@@ -7,11 +7,9 @@ from app.controller.voice_profile_controller import learner_routes, profile_rout
 from app.form.speech.generate_form import GenerateForm
 from app.form.speech.sentence_words_form import SentenceWordsForm
 from app.form.speech.session_voice_form import SessionVoiceForm
-from app.form.speech.translation_form import TranslationForm
-from app.model.speech.translation_response import TranslationResponse
 from app.module.dictionary_module import dictionary
 from app.module.logging_module import logger
-from app.service.speech import sentence_words_service, translation_service, tts_service
+from app.service.speech import sentence_words_service, tts_service
 from app.service.speech.furigana_service import add_furigana
 from app.service.speech.language_service import LanguageService
 from app.service.speech.voice_profile_repository import ProfileNotFound
@@ -23,10 +21,13 @@ speech_routes.include_router(learner_routes)
 
 
 @speech_routes.get("/definition")
-def get_definition(word: str) -> dict[str, str | None]:
+def get_definition(word: str) -> dict[str, str | list[str] | None]:
     word = normalize("NFKC", word).strip()
     entry = dictionary.short_lookup(word) if word else None
-    return {"definition": entry.definition if entry else None}
+    return {
+        "definition": entry.definition if entry else None,
+        "definitions": dictionary.lookup_senses(word) if entry else [],
+    }
 
 
 @speech_routes.post("/furigana")
@@ -46,19 +47,6 @@ def get_sentence_words(payload: dict) -> dict[str, list[str]] | JSONResponse:
     except TypeError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     return {"words": sentence_words_service.extract_words(form.text)}
-
-
-@speech_routes.post("/translate", response_model=TranslationResponse)
-def translate(payload: dict) -> TranslationResponse | JSONResponse:
-    try:
-        form = TranslationForm(payload)
-    except ValueError as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
-
-    try:
-        return {"translation": translation_service.translate(form.text)}
-    except ServiceError:
-        return JSONResponse({"error": "Translation unavailable"}, status_code=503)
 
 
 @speech_routes.post("/generate")

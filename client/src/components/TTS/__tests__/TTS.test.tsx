@@ -18,7 +18,7 @@ import {
   prepareAnkiValues,
   saveAnkiConfig,
 } from "../../../api/anki";
-import { describeVoice } from "../../../api/llm";
+import { describeVoice, translateSentence } from "../../../api/llm";
 import {
   fetchDefinition,
   fetchFurigana,
@@ -26,7 +26,6 @@ import {
   fetchLanguages,
   fetchSentenceWords,
   generateSpeech,
-  translateSentence,
   VoiceProfile,
 } from "../../../api/speech";
 import { AnkiSource } from "../../../types/AnkiTypes";
@@ -94,7 +93,7 @@ const exportConfig = {
   is_default: true,
 };
 
-async function generateClip() {
+async function generateClip(sentence = "猫が寝る", word = "猫") {
   vi.mocked(fetchProfiles).mockResolvedValue([profile]);
   vi.mocked(generateSpeech).mockResolvedValueOnce({
     url: "/api/speech/output/demo.mp3",
@@ -103,15 +102,15 @@ async function generateClip() {
   render(<TTS />);
   await screen.findByRole("option", { name: "English" });
   fireEvent.change(screen.getByLabelText("Text to speak:"), {
-    target: { value: "猫が寝る" },
+    target: { value: sentence },
   });
-  await screen.findByRole("option", { name: "猫" });
+  await screen.findByRole("option", { name: word });
   fireEvent.click(screen.getByRole("button", { name: "Clone Voice" }));
   await screen.findByRole("link", { name: "Download demo.mp3" });
 }
 
 it("looks up the vocab locally, uses it to name the clip, and searches Anki by that word", async () => {
-  vi.mocked(fetchDefinition).mockResolvedValueOnce("cat");
+  vi.mocked(fetchDefinition).mockResolvedValueOnce(["cat"]);
   vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([exportConfig]);
   await generateClip();
   await waitFor(() =>
@@ -141,8 +140,54 @@ it("looks up the vocab locally, uses it to name the clip, and searches Anki by t
   expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(10, "猫", 20);
 });
 
+it("keeps the original sense numbers and preserves the selected lines in the Anki draft", async () => {
+  const definition = "unusual occurrence (1)\nmutation (3)";
+  vi.mocked(fetchSentenceWords).mockResolvedValue(["変異"]);
+  vi.mocked(fetchDefinition).mockResolvedValue([
+    "unusual occurrence",
+    "variation",
+    "mutation",
+  ]);
+  vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([
+    { ...exportConfig, settings: { Word: "kanji", Definition: "definition" } },
+  ]);
+  vi.mocked(prepareAnkiValues).mockResolvedValueOnce({
+    sentence_furigana: "",
+    translation: null,
+    selected_word: "変異",
+    words: [
+      { word: "変異", values: { kanji: "変異", definition: "variation" } },
+      { word: "起きる", values: { kanji: "起きる", definition: "to happen" } },
+    ],
+    values: { kanji: "変異", definition: "variation" },
+  });
+  await generateClip("変異が起きた。", "変異");
+  const preview = screen.getByLabelText("Definition");
+  const first = await screen.findByRole("checkbox", {
+    name: "1. unusual occurrence",
+  });
+  const third = screen.getByRole("checkbox", { name: "3. mutation" });
+  expect(first).toBeChecked();
+  expect(preview).toHaveValue("unusual occurrence");
+  fireEvent.click(first);
+  expect(preview).toHaveValue("");
+  fireEvent.click(third);
+  expect(preview).toHaveValue("mutation");
+  fireEvent.click(first);
+  expect(preview).toHaveValue(definition);
+  fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
+  const panel = within(screen.getByRole("dialog", { name: "Anki exporter" }));
+  await panel.findByRole("option", { name: "起きる" });
+  expect(panel.getByLabelText("Word definition")).toHaveValue(definition);
+  const word = panel.getByLabelText("Word from sentence");
+  fireEvent.change(word, { target: { value: "起きる" } });
+  expect(panel.getByLabelText("Word definition")).toHaveValue("to happen");
+  fireEvent.change(word, { target: { value: "変異" } });
+  expect(panel.getByLabelText("Word definition")).toHaveValue(definition);
+});
+
 it("ignores stale definitions and leaves lookup failures non-blocking", async () => {
-  let resolveOld!: (definition: string) => void;
+  let resolveOld!: (definitions: string[]) => void;
   vi.mocked(fetchDefinition)
     .mockReturnValueOnce(
       new Promise((resolve) => {
@@ -161,7 +206,7 @@ it("ignores stale definitions and leaves lookup failures non-blocking", async ()
   expect(
     await screen.findByText("Definition lookup unavailable."),
   ).toBeVisible();
-  await act(async () => resolveOld("cat"));
+  await act(async () => resolveOld(["cat"]));
   expect(screen.getByLabelText("Definition")).toHaveValue("");
   fireEvent.change(sentence, { target: { value: "" } });
   expect(
@@ -172,7 +217,7 @@ it("ignores stale definitions and leaves lookup failures non-blocking", async ()
 it("starts with the sentence, translates it, and uses the chosen word to name the audio", async () => {
   vi.mocked(fetchProfiles).mockResolvedValue([profile]);
   vi.mocked(fetchDefinition).mockImplementation(async (word) =>
-    word === "犬" ? "dog" : "cat",
+    word === "犬" ? ["dog"] : ["cat"],
   );
   vi.mocked(fetchSentenceWords).mockResolvedValue(["猫", "犬"]);
   vi.mocked(translateSentence).mockResolvedValue("The cat and dog are asleep.");
@@ -710,7 +755,7 @@ it("automatically prepares an edited sentence without replacing a manual edit or
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(fetchDefinition).mockResolvedValue(null);
+  vi.mocked(fetchDefinition).mockResolvedValue([]);
   vi.mocked(fetchSentenceWords).mockResolvedValue(["猫"]);
   vi.mocked(translateSentence).mockResolvedValue("The cat sleeps.");
   vi.mocked(prepareAnkiValues).mockResolvedValue({

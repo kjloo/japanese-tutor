@@ -2,18 +2,13 @@ from unittest.mock import Mock
 
 import pytest
 
-from app.gateway.translation.disabled_translation_gateway import (
-    DisabledTranslationGateway,
-)
-from app.module import gateway_module
 from app.service.anki import anki_prepare_service
-from app.util.exceptions import ServiceError
-from tests.fakes.fake_translation_gateway import FakeTranslationGateway
+from app.service.llm import translation_service
 
 
 def test_prepare_supplies_word_fields_without_a_sentence(client, monkeypatch):
-    translate = FakeTranslationGateway()
-    monkeypatch.setattr(gateway_module, "translation_gateway", translate)
+    translate = Mock()
+    monkeypatch.setattr(translation_service.llm_gateway, "chat", translate)
 
     response = client.post(
         "/api/anki/prepare", json={"word": "走る", "include_translation": True}
@@ -25,12 +20,12 @@ def test_prepare_supplies_word_fields_without_a_sentence(client, monkeypatch):
     assert data["values"]["kanji"] == "走る"
     assert data["values"]["hiragana"] == "はしる"
     assert not data["values"].get("sentence")
-    assert not translate.requests
+    translate.assert_not_called()
 
 
 def test_prepare_uses_configured_translation_and_local_dictionary(client, monkeypatch):
-    translate = FakeTranslationGateway(" The cat and dog ran. ")
-    monkeypatch.setattr(gateway_module, "translation_gateway", translate)
+    translate = Mock(return_value=" The cat and dog ran. ")
+    monkeypatch.setattr(translation_service.llm_gateway, "chat", translate)
 
     response = client.post(
         "/api/anki/prepare",
@@ -53,20 +48,20 @@ def test_prepare_uses_configured_translation_and_local_dictionary(client, monkey
     verb = data["words"][-1]["values"]
     assert verb["conjugation"] == "五段-ラ行 (連用形-促音便)"
     assert data["values"]["translation"] == data["translation"]
-    assert translate.requests == [("猫と犬が走った。", "JA", "EN")]
+    assert translate.call_args.args[0][-1] == {
+        "role": "user",
+        "content": "猫と犬が走った。",
+    }
 
 
-@pytest.mark.parametrize(
-    "gateway",
-    [
-        DisabledTranslationGateway(),
-        FakeTranslationGateway(error=ServiceError("offline")),
-    ],
-)
 def test_prepare_uses_exact_word_and_retains_lookup_when_translation_fails(
-    client, monkeypatch, gateway
+    client, monkeypatch
 ):
-    monkeypatch.setattr(gateway_module, "translation_gateway", gateway)
+    monkeypatch.setattr(
+        translation_service.llm_gateway,
+        "chat",
+        Mock(side_effect=RuntimeError("offline")),
+    )
     response = client.post(
         "/api/anki/prepare",
         json={"sentence": "猫が寝る。", "word": "犬", "include_translation": True},
@@ -82,7 +77,9 @@ def test_prepare_uses_exact_word_and_retains_lookup_when_translation_fails(
 def test_prepare_returns_editable_empty_word_fields_without_content(
     client, monkeypatch
 ):
-    monkeypatch.setattr(gateway_module, "translation_gateway", FakeTranslationGateway())
+    monkeypatch.setattr(
+        translation_service.llm_gateway, "chat", Mock(return_value=None)
+    )
     response = client.post("/api/anki/prepare", json={"sentence": "。"})
     assert response.json() == {
         "sentence_furigana": "。",
@@ -98,14 +95,14 @@ def test_prepare_returns_editable_empty_word_fields_without_content(
 def test_prepare_skips_provider_without_translation_opt_in(
     client, monkeypatch, options
 ):
-    translate = FakeTranslationGateway("The cat sleeps.")
-    monkeypatch.setattr(gateway_module, "translation_gateway", translate)
+    translate = Mock(return_value="The cat sleeps.")
+    monkeypatch.setattr(translation_service.llm_gateway, "chat", translate)
     response = client.post(
         "/api/anki/prepare", json={"sentence": "猫が寝る。", **options}
     )
 
     assert response.status_code == 200
-    assert not translate.requests
+    translate.assert_not_called()
     data = response.json()
     assert data["translation"] is None
     assert "translation" not in data["values"]

@@ -57,6 +57,13 @@ class Dictionary:
 
         return output_map
 
+    def lookup_senses(self, word: str) -> list[str]:
+        return list(
+            dict.fromkeys(
+                "; ".join(d[5]) for d in self.dictionary.get(word, []) if d[5]
+            )
+        )
+
     def short_lookup(self, word: str) -> ShortDef | None:
         definitions = self.dictionary.get(word, [])
         if len(definitions) == 0:
@@ -65,7 +72,7 @@ class Dictionary:
         katsu = _get_katsu()
         romanizations = [katsu.romaji(reading).lower() for reading in readings]
         return ShortDef(
-            definition=_format_values("; ".join(d[5]) for d in definitions if d[5]),
+            definition=_format_values(self.lookup_senses(word)),
             kanji=_format_values(d[0] for d in definitions),
             hiragana=readings[0],
             romaji=romanizations[0],

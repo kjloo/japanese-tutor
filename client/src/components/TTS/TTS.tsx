@@ -18,7 +18,7 @@ import {
   faWandMagicSparkles,
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
-import { describeVoice } from "../../api/llm";
+import { describeVoice, translateSentence } from "../../api/llm";
 import {
   fetchDefinition,
   fetchFurigana,
@@ -26,7 +26,6 @@ import {
   fetchLanguages,
   fetchSentenceWords,
   generateSpeech,
-  translateSentence,
   TTSMode,
   VoiceProfile,
 } from "../../api/speech";
@@ -45,6 +44,16 @@ const modeLabels: Record<TTSMode, string> = {
   [TTSMode.CLONE]: "Voice Clone",
   [TTSMode.GENERATE]: "Generate Voice",
 };
+
+function formatDefinitions(senses: string[], selected: number[]): string {
+  return senses
+    .flatMap((sense, index) =>
+      selected.includes(index)
+        ? [selected.length === 1 ? sense : `${sense} (${index + 1})`]
+        : [],
+    )
+    .join("\n");
+}
 
 interface SamplingField {
   id: string;
@@ -147,10 +156,14 @@ const TTS: FunctionComponent = () => {
           : "";
   const [lookup, setLookup] = useState<{
     word: string;
-    definition: string | null;
+    senses: string[];
+    selected: number[];
     failed?: boolean;
   }>();
   const currentLookup = lookup?.word === vocabWord ? lookup : undefined;
+  const selectedDefinition = currentLookup?.senses.length
+    ? formatDefinitions(currentLookup.senses, currentLookup.selected)
+    : undefined;
 
   useEffect(() => {
     if (!sentence) return;
@@ -187,12 +200,22 @@ const TTS: FunctionComponent = () => {
     let active = true;
     const timeout = window.setTimeout(() => {
       fetchDefinition(vocabWord)
-        .then((definition) => {
-          if (active) setLookup({ word: vocabWord, definition });
+        .then((senses) => {
+          if (active)
+            setLookup({
+              word: vocabWord,
+              senses,
+              selected: senses.length ? [0] : [],
+            });
         })
         .catch(() => {
           if (active)
-            setLookup({ word: vocabWord, definition: null, failed: true });
+            setLookup({
+              word: vocabWord,
+              senses: [],
+              selected: [],
+              failed: true,
+            });
         });
     }, 250);
     return () => {
@@ -208,6 +231,7 @@ const TTS: FunctionComponent = () => {
     text: string;
     vocabWord: string;
     voice: AnkiWordAudioVoice;
+    definition?: string;
   } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const exportDialog = useRef<HTMLDialogElement>(null);
@@ -383,7 +407,12 @@ const TTS: FunctionComponent = () => {
       });
       setMp3Url(result.url);
       setMp3Filename(result.filename);
-      setGeneratedSpeech({ text, vocabWord, voice });
+      setGeneratedSpeech({
+        text,
+        vocabWord,
+        voice,
+        definition: selectedDefinition,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Generation failed");
     }
@@ -574,6 +603,37 @@ const TTS: FunctionComponent = () => {
           )}
         </div>
         <div className={styles.field}>
+          {currentLookup && currentLookup.senses.length > 1 && (
+            <fieldset className={styles.senseChoices}>
+              <legend className={styles.label}>Dictionary senses</legend>
+              {currentLookup.senses.map((sense, index) => (
+                <label key={sense} className={styles.senseChoice}>
+                  <input
+                    type="checkbox"
+                    checked={currentLookup.selected.includes(index)}
+                    onChange={(event) => {
+                      const { checked } = event.target;
+                      setLookup((current) =>
+                        current?.word === vocabWord
+                          ? {
+                              ...current,
+                              selected: checked
+                                ? [...current.selected, index]
+                                : current.selected.filter(
+                                    (item) => item !== index,
+                                  ),
+                            }
+                          : current,
+                      );
+                    }}
+                  />
+                  <span>
+                    {index + 1}. {sense}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <label htmlFor="vocab-definition" className={styles.label}>
             Definition
           </label>
@@ -581,11 +641,11 @@ const TTS: FunctionComponent = () => {
             id="vocab-definition"
             className={styles.readOnlyText}
             readOnly
-            rows={2}
-            value={currentLookup?.definition ?? ""}
+            rows={Math.max(2, currentLookup?.selected.length ?? 0)}
+            value={selectedDefinition ?? ""}
             placeholder="Dictionary definition"
           />
-          {vocabWord && !currentLookup?.definition && (
+          {vocabWord && !currentLookup?.senses.length && (
             <p role="status" className={styles.help}>
               {!currentLookup
                 ? "Looking up definition…"
@@ -952,6 +1012,11 @@ const TTS: FunctionComponent = () => {
             audioFilename={mp3Filename}
             sentence={generatedSpeech.text}
             initialWord={generatedSpeech.vocabWord}
+            initialWordDefinition={
+              (vocabWord === generatedSpeech.vocabWord
+                ? selectedDefinition
+                : undefined) ?? generatedSpeech.definition
+            }
             wordAudioVoice={generatedSpeech.voice}
           />
         </dialog>
