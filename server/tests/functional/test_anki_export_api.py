@@ -89,6 +89,53 @@ def test_word_check_exports_unique_fields_and_preserves_distinct_readings(
 
 
 @pytest.mark.usefixtures("create_transport")
+def test_create_exports_definition_lines_as_html_breaks(client, monkeypatch):
+    post = Mock(side_effect=[123, None])
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
+
+    response = client.post(
+        "/api/anki/decks/1/cards",
+        json=card_payload(
+            settings={"Gloss": "definition"},
+            values={
+                "definition": "air; atmosphere (1)\r\nsomeone with no presence (3)"
+            },
+        ),
+    )
+
+    assert response.json() == {"note": 123}
+    assert post.call_args_list[0].args[1]["note"]["fields"] == {
+        "Gloss": "air; atmosphere (1)<br>someone with no presence (3)"
+    }
+
+
+def test_update_exports_definition_lines_without_rewriting_existing_html(
+    client, monkeypatch
+):
+    post = Mock(side_effect=[{"Japanese": 1}, [NOTE], {"Japanese": [321]}, None])
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
+
+    response = client.put(
+        "/api/anki/decks/1/cards/123",
+        json=card_payload(
+            settings={"Gloss": "definition"},
+            values={"definition": "<b>air</b> (1)\nsomeone with no presence (3)"},
+        ),
+    )
+
+    assert response.status_code == 200
+    assert post.call_args_list[-1].args == (
+        "updateNoteFields",
+        {
+            "note": {
+                "id": 123,
+                "fields": {"Gloss": "<b>air</b> (1)<br>someone with no presence (3)"},
+            }
+        },
+    )
+
+
+@pytest.mark.usefixtures("create_transport")
 def test_exports_explicit_values_and_generated_audio(client, monkeypatch, tmp_path):
     (tmp_path / "demo.mp3").write_bytes(b"audio")
     post = Mock(side_effect=[CAN_ADD, False, "stored.mp3", 123, None])

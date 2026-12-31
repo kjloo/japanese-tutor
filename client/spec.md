@@ -56,7 +56,7 @@ to FastAPI.
 | `AnkiCard` | Anki deck and note type browser and configuration editor for TTS, Mining, and Chat | `GET/POST /api/anki/*` |
 | `AnkiExporter` | Shared editable draft and explicit Create or Update for TTS, Video Mining, Word Check and Conversation Partner replies | `GET /api/anki/configs`, `POST /api/anki/prepare`, `GET /api/anki/decks/{deck_id}/notes`, `POST /api/anki/decks/{deck_id}/cards`, `PUT /api/anki/decks/{deck_id}/cards/{note_id}` |
 | `Chat` | Spoken and typed practice with the Conversation Partner and on-demand Tutor lessons based on selected replies | `POST /api/llm/chat`, `POST /api/llm/explain`, `POST /api/speech/transcribe`, `POST /api/speech/generate` |
-| `TTS` | Clone or design a voice; generate, listen, download, or export from one Audio output section. Both modes require a vocab word (used as the filename seed), text, and language. Typing a word runs a debounced local dictionary lookup and displays its read-only definition. Clone also requires a profile and mood; Generate Voice requires a voice description and valid sampling inputs. The pencil and + icons open `VoiceProfileEditor` for the selected profile and mood or for a new profile. | `GET /api/speech/definition`, `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate`, `POST /api/anki/decks/{id}/cards` |
+| `TTS` | Enter the sentence first, review its translation, and select a vocab word to look up its definition. Both modes require text, a selected word, and a language. Clone also requires a profile and mood; Generate Voice requires a voice description and valid sampling inputs. The pencil and + icons open `VoiceProfileEditor` for the selected profile and mood or for a new profile. Generate, listen, download, or export from one Audio output section. | `POST /api/llm/translate`, `POST /api/speech/words`, `GET /api/speech/definition`, `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate`, `POST /api/anki/decks/{id}/cards` |
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
 | `WaveformEditor` | Shows the reference audio waveform from the original WAV. Trim handles can be dragged or moved with arrow keys (0.05 s, Shift 0.5 s); dragging across the waveform selects a middle section to play or remove, and removed sections can be restored. **Set exact times** has numeric trim and selection inputs. **Clip volume** ranges from -12 to +12 dB and warns when the edit would clip. One player switches between **Original** and **Edited**; Edited playback renders the recipe on the server when Play is clicked. **Undo** (Ctrl/Cmd+Z) and **Revert to saved** change only the audio edits. | `GET /api/speech/profiles/{profile_id}/moods/{mood_id}/audio`, `POST /api/speech/profiles/preview`, `POST /api/speech/profiles/{profile_id}/moods/{mood_id}/preview` |
 
@@ -133,21 +133,40 @@ unsupported browsers, and empty recordings. `transcribeSpeech` in
 `src/api/speech` uploads the recording to `POST /api/speech/transcribe`; the
 server reports whether that route is available as the `stt` capability.
 
-In both TTS modes, **Copy with furigana** beside **Text to speak** uses
+In both TTS modes, **Text to speak** is the first field. Entering a sentence
+starts independent, debounced translation and vocab requests; editing the
+sentence cancels stale requests. **Translation** is read-only and shows a
+status while pending or if unavailable. **Vocab word** lists the sentence's
+unique content words in order, keeps the current selection if it is still
+available, or defaults to the first word. Selecting a word looks up its
+ordered English dictionary senses from local JMdict and selects the first
+one by default. When there are multiple senses, use the checkboxes to choose
+which appear in the read-only **Definition** preview. One sense appears as
+plain text; multiple senses appear on separate lines in dictionary order,
+each followed by its original number in parentheses. Clearing
+the sentence also clears the translation, word options, selection, and
+definition. A translation or definition failure does not prevent generation
+when a word is selected.
+
+**Copy with furigana** beside **Text to speak** uses
 `POST /api/speech/furigana` to copy Japanese text with bracketed hiragana
 readings. Input whitespace is removed, and one ASCII space is inserted
 before each furigana block except at the start of the result. Copy leaves the
 original field unchanged, is disabled for blank text or while copying, and
 reports success or failure beside the field.
 
-Generating a clip in either mode makes no Anki or translation requests.
+Generating a clip in either mode makes no additional translation or Anki
+requests. Clone audio is named using the voice profile, selected vocab word,
+and an instance counter.
 Open **Export to Anki** next to the download link to start a draft in a
 pop-out dialog. The draft shows the sentence audio filename only if
 `sentence_audio` is mapped, and an editable sentence only if `sentence`
 is mapped. Close it with the close button, Escape, or by clicking outside
 it. Closing discards unsaved draft edits but leaves the generated clip
 available on the TTS page. The vocab word used to generate the clip seeds
-the mapped draft and the editable Update note search; the
+the mapped draft and the editable Update note search. The selected definition
+text, including line breaks and numbering, seeds the mapped definition for
+that word; the
 learner still selects the exact note before saving. After a configuration
 loads, the exporter prepares suggestions only if the mapping needs them:
 furigana, translation, dictionary values, or word audio. Preparation uses
@@ -206,6 +225,10 @@ the word recording unchanged on Update without affecting sentence audio.
 Word audio stays blank when a word, voice, or provider is unavailable;
 the sentence clip is never used as a substitute. The mining form
 continues to list only mining configurations.
+
+The **Voice mode** selector switches between **Voice Clone** and **Generate
+Voice**. The active choice has a check and a green outline, and help below
+the selector describes what the selected mode uses.
 
 In **Generate Voice** only, **Suggest voice description** uses **Text to
 speak** and the selected **Language** to fill the editable **Voice description** field via

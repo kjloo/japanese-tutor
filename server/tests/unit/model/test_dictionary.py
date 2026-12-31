@@ -23,3 +23,5 @@ def test_short_lookup_keeps_distinct_spellings_meanings_and_readings(monkeypatch
     assert entry.hiragana == "はし"
     assert lookup.short_lookup("かな").kanji == "かな"
     assert lookup.short_lookup("missing") is None
+    assert lookup.lookup_senses("はし") == ["bridge", "chopsticks"]
+    assert lookup.lookup_senses("missing") == []

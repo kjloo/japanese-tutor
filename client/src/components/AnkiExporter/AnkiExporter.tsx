@@ -65,6 +65,7 @@ function replacesRecording(source: string, current: string) {
 
 interface AnkiExportDraft {
   initialWord?: string;
+  initialWordDefinition?: string;
   audioFilename?: string;
   wordAudioVoice?: AnkiWordAudioVoice;
   initialValues?: AnkiCardValues;
@@ -141,6 +142,7 @@ function AnkiExportPanel({
   source,
   initialConfigId,
   initialWord = "",
+  initialWordDefinition,
   audioFilename,
   wordAudioVoice,
   initialValues = {},
@@ -165,6 +167,7 @@ function AnkiExportPanel({
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [values, setValues] = useState<AnkiCardValues>({
+    definition: initialWordDefinition,
     ...initialValues,
     sentence,
   });
@@ -287,7 +290,12 @@ function AnkiExportPanel({
                 !editedFields.current.has(field) &&
                 (field !== "translation" || includeTranslation),
             )
-            .map((field) => [field, result.values[field]]),
+            .map((field) => [
+              field,
+              field === "definition" && selected === initialWord
+                ? (initialWordDefinition ?? result.values[field])
+                : result.values[field],
+            ]),
         );
         return { ...current, ...suggested };
       });
@@ -350,7 +358,12 @@ function AnkiExportPanel({
     setSelectedWord(word);
     const entries = wordFields
       .filter((field) => !editedFields.current.has(field))
-      .map((field) => [field, choice.values[field]]);
+      .map((field) => [
+        field,
+        field === "definition" && word === initialWord
+          ? (initialWordDefinition ?? choice.values[field])
+          : choice.values[field],
+      ]);
     setValues((current) => ({ ...current, ...Object.fromEntries(entries) }));
     if (hasWordAudio && wordAudioVoice) {
       const requested = ++preparationRevision.current;

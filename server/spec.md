@@ -209,6 +209,8 @@ Each key in `settings` is an Anki field name and its value is one
 Unknown and blank values are ignored. A draft without mapped text or audio
 is rejected with `400`; the exporter never substitutes sample content.
 Server callers can also supply typed values from a word entry and example.
+For both create and update, line breaks in mapped `definition` values are
+sent as HTML `<br>` so they display on separate lines in Anki.
 
 If a sentence is provided and `sentence_furigana` is mapped but missing,
 the server generates bracketed hiragana readings. Optional `audio_filename`
@@ -457,6 +459,13 @@ No audio is generated.
 - **Body**: `{"text": string, "language"?: string}` (both must be non-blank if supplied; `text` is required)
 - **Response**: `{"description": string}`, `400` on invalid input, `500` on provider failure, empty output, or a rejected retry
 
+### POST /api/llm/translate
+
+Accepts `{"text": string}` and returns `{"translation": string}` in natural
+English using the same configured LLM gateway as Anki preparation. Missing,
+non-string, or blank text returns `400`; a provider failure or empty translation
+returns `500`. This route is not registered when `LLM_PROVIDER=none`.
+
 ### POST /api/speech/transcribe
 Transcribes recorded Japanese speech. Available only when `STT_PROVIDER` is
 `faster-whisper` and `LLM_PROVIDER` is not `none`; otherwise it returns 404
@@ -499,9 +508,19 @@ This route is not registered when `LLM_PROVIDER=none`.
 
 Requires the `word` query parameter; omitting it returns `422`. The
 server NFKC-normalizes and trims the word before looking it up in the
-local dictionary. Returns `200` with `{"definition": "…"}` for a match or
-`{"definition": null}` for a blank or unknown word. Does not call Anki
-or a translation provider.
+bundled English JMdict. Returns `200` with the existing formatted
+`definition` and a `definitions` array of distinct English sense strings in
+dictionary order. A blank or unknown word returns
+`{"definition": null, "definitions": []}`. Does not call Anki or the LLM.
+
+### POST /api/speech/words
+
+Accepts `{"text": string}` and returns `{"words": [string, ...]}`. Uses the
+same local Japanese analysis as Anki preparation: NFKC-normalized content
+words are returned in base form when available, deduplicated in sentence
+order. Empty or blank text returns `{"words": []}`; a missing or non-string
+value returns `400`. It does not call a model provider and is not registered
+when `LLM_PROVIDER=none`.
 
 ### POST /api/speech/generate
 Generates speech via the `mlx_audio.server` sidecar (`TTS_SERVER_URL`,

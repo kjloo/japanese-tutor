@@ -217,12 +217,23 @@ export async function fetchFurigana(text: string): Promise<string> {
   return data.text;
 }
 
-export async function fetchDefinition(word: string): Promise<string | null> {
-  const data = await speechClient.get<{ definition: string | null }>(
-    "definition",
-    { params: { word } },
+export async function fetchSentenceWords(
+  text: string,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const data = await speechClient.post<{ words: string[] }>(
+    "words",
+    { text },
+    { signal },
   );
-  return data.definition;
+  return data.words;
+}
+
+export async function fetchDefinition(word: string): Promise<string[]> {
+  const data = await speechClient.get<{ definitions: string[] }>("definition", {
+    params: { word },
+  });
+  return data.definitions;
 }
 
 export async function generateSpeech(

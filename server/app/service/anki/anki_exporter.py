@@ -237,7 +237,14 @@ def _mapped_fields(
     ):
         available["sentence_furigana"] = add_furigana(values.sentence)
     fields = {
-        key: available[value]
+        key: (
+            available[value]
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .replace("\n", "<br>")
+            if value == "definition"
+            else available[value]
+        )
         for key, value in req.settings.items()
         if isinstance(available.get(value), str) and available[value].strip()
     }
