@@ -142,18 +142,6 @@ export async function describeVoice(
   return data.description;
 }
 
-export async function translateSentence(
-  text: string,
-  signal?: AbortSignal,
-): Promise<string> {
-  const data = await llmClient.post<{ translation: string }>(
-    "translate",
-    { text },
-    { signal },
-  );
-  return data.translation;
-}
-
 export async function fetchLlmStatus(): Promise<LlmStatus> {
   return llmClient.get<LlmStatus>("status");
 }

@@ -12,6 +12,13 @@ from app.gateway.speech.mongo_voice_profile_gateway import MongoVoiceProfileGate
 from app.gateway.speech.stt_gateway import STTGateway
 from app.gateway.speech.tts_gateway import TTSGateway
 from app.gateway.speech.voice_profile_gateway import VoiceProfileGateway
+from app.gateway.translation.azure_translation_gateway import AzureTranslationGateway
+from app.gateway.translation.disabled_translation_gateway import (
+    DisabledTranslationGateway,
+)
+from app.gateway.translation.libretranslate_gateway import LibreTranslateGateway
+from app.gateway.translation.translation_gateway import TranslationGateway
+from app.module.config.translation_config import TranslationConfig, TranslationProvider
 from app.module.config_module import config
 from app.module.llm_module import llm_config, llm_provider
 from app.module.stt_module import stt_provider
@@ -26,3 +33,19 @@ voice_profile_gateway: VoiceProfileGateway = MongoVoiceProfileGateway()
 
 def voice_media_gateway(root: Path) -> S3Gateway:
     return LocalS3Gateway(root)
+
+
+def create_translation_gateway(settings: TranslationConfig) -> TranslationGateway:
+    if settings.provider is TranslationProvider.AZURE and settings.azure_key:
+        return AzureTranslationGateway(settings.azure_key, settings.azure_region)
+    if (
+        settings.provider is TranslationProvider.LIBRETRANSLATE
+        and settings.libretranslate_url
+    ):
+        return LibreTranslateGateway(
+            settings.libretranslate_url, settings.libretranslate_api_key
+        )
+    return DisabledTranslationGateway()
+
+
+translation_gateway = create_translation_gateway(config.TRANSLATION_CONFIG)

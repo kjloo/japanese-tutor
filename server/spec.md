@@ -181,7 +181,8 @@ kana, romaji and the parser supplies part of speech when available. The
 first candidate is selected by default; an optional exact word uses a
 dictionary lookup even when it is not among the candidates. The server
 generates furigana locally. Only `include_translation: true` sends the
-sentence to the configured LLM for an English translation. A word-only draft
+sentence to the configured machine translation provider for an English
+translation; there is no LLM fallback. A word-only draft
 uses the dictionary and token features without generating sentence fields.
 The flag defaults
 to false. When translation is not requested or the provider is unavailable,
@@ -457,13 +458,6 @@ No audio is generated.
 - **Body**: `{"text": string, "language"?: string}` (both must be non-blank if supplied; `text` is required)
 - **Response**: `{"description": string}`, `400` on invalid input, `500` on provider failure, empty output, or a rejected retry
 
-### POST /api/llm/translate
-
-Accepts `{"text": string}` and returns `{"translation": string}` in natural
-English using the same configured LLM gateway as Anki preparation. Missing,
-non-string, or blank text returns `400`; a provider failure or empty translation
-returns `500`. This route is not registered when `LLM_PROVIDER=none`.
-
 ### POST /api/speech/transcribe
 Transcribes recorded Japanese speech. Available only when `STT_PROVIDER` is
 `faster-whisper` and `LLM_PROVIDER` is not `none`; otherwise it returns 404
@@ -506,9 +500,34 @@ This route is not registered when `LLM_PROVIDER=none`.
 
 Requires the `word` query parameter; omitting it returns `422`. The
 server NFKC-normalizes and trims the word before looking it up in the
-local dictionary. Returns `200` with `{"definition": "…"}` for a match or
+bundled English JMdict (`dictionaries/jmdict_english.zip`), the same
+main word data source used by Jisho. Returns `200` with `{"definition": "…"}` for a match or
 `{"definition": null}` for a blank or unknown word. Does not call Anki
 or a translation provider.
+
+### POST /api/speech/translate
+
+Accepts `{"text": string}` and returns a Japanese-to-English
+`{"translation": string}`, using the same provider as Anki preparation.
+Missing, non-string, or blank text returns `400`. Disabled or unavailable
+translation, including an empty reply, returns `503` without affecting local
+dictionary lookup or audio generation. Like the other TTS routes, it is
+not registered when `LLM_PROVIDER=none`.
+
+- `TRANSLATION_PROVIDER=none` (default): sends no text to a translation service.
+- `TRANSLATION_PROVIDER=libretranslate`: set `LIBRETRANSLATE_URL` to the
+  instance's base URL and install its Japanese and English models. For
+  example, run a self-hosted instance with `--load-only ja,en` and use
+  `http://localhost:5000` for a local API server or
+  `http://host.docker.internal:5000` for an API server in Compose talking
+  to a host instance. Set `LIBRETRANSLATE_API_KEY` only if the instance
+  requires it. See the [LibreTranslate installation guide](https://docs.libretranslate.com/guides/installation/).
+- `TRANSLATION_PROVIDER=azure`: set `AZURE_TRANSLATOR_KEY` and, when required
+  by the resource, `AZURE_TRANSLATOR_REGION`. Text is sent to standard Azure
+  Translator v3.0. The selected Azure resource controls billing.
+
+If a selected provider's required settings are missing, translation is
+unavailable. The server never falls back to another provider or to the LLM.
 
 ### POST /api/speech/words
 

@@ -3,18 +3,15 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
 from app.form.llm.llm_prompt_form import LLMPromptForm
-from app.form.llm.translation_form import TranslationForm
 from app.form.llm.tutor_chat_form import TutorChatForm
 from app.form.llm.tutor_lesson_form import TutorLessonForm
 from app.form.llm.voice_description_form import VoiceDescriptionForm
-from app.model.llm.translation_response import TranslationResponse
 from app.model.llm.tutor_chat import TutorChatResponse
 from app.model.llm.tutor_lesson import TutorLessonResponse
 from app.model.llm.voice_description_response import VoiceDescriptionResponse
 from app.module.logging_module import logger
 from app.service.llm import (
     llm_service,
-    translation_service,
     tutor_chat_service,
     tutor_lesson_service,
     voice_description_service,
@@ -116,17 +113,3 @@ def describe_voice(payload: dict) -> VoiceDescriptionResponse | JSONResponse:
         return JSONResponse(
             {"error": "Could not suggest a voice description"}, status_code=500
         )
-
-
-@llm_routes.post("/translate", response_model=TranslationResponse)
-def translate(payload: dict) -> TranslationResponse | JSONResponse:
-    try:
-        form = TranslationForm(payload)
-    except ValueError as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
-
-    try:
-        return {"translation": translation_service.translate(form.text)}
-    except Exception as e:  # noqa: BLE001
-        logger.warning("Translation unavailable: %s", type(e).__name__)
-        return JSONResponse({"error": "Translation unavailable"}, status_code=500)

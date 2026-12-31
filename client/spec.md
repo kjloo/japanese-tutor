@@ -56,7 +56,7 @@ to FastAPI.
 | `AnkiCard` | Anki deck and note type browser and configuration editor for TTS, Mining, and Chat | `GET/POST /api/anki/*` |
 | `AnkiExporter` | Shared editable draft and explicit Create or Update for TTS, Video Mining, Word Check and Conversation Partner replies | `GET /api/anki/configs`, `POST /api/anki/prepare`, `GET /api/anki/decks/{deck_id}/notes`, `POST /api/anki/decks/{deck_id}/cards`, `PUT /api/anki/decks/{deck_id}/cards/{note_id}` |
 | `Chat` | Spoken and typed practice with the Conversation Partner and on-demand Tutor lessons based on selected replies | `POST /api/llm/chat`, `POST /api/llm/explain`, `POST /api/speech/transcribe`, `POST /api/speech/generate` |
-| `TTS` | Enter the sentence first, review its translation, and select a vocab word to look up its definition. Both modes require text, a selected word, and a language. Clone also requires a profile and mood; Generate Voice requires a voice description and valid sampling inputs. The pencil and + icons open `VoiceProfileEditor` for the selected profile and mood or for a new profile. Generate, listen, download, or export from one Audio output section. | `POST /api/llm/translate`, `POST /api/speech/words`, `GET /api/speech/definition`, `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate`, `POST /api/anki/decks/{id}/cards` |
+| `TTS` | Enter the sentence first, review its translation, and select a vocab word to look up its definition. Both modes require text, a selected word, and a language. Clone also requires a profile and mood; Generate Voice requires a voice description and valid sampling inputs. The pencil and + icons open `VoiceProfileEditor` for the selected profile and mood or for a new profile. Generate, listen, download, or export from one Audio output section. | `POST /api/speech/translate`, `POST /api/speech/words`, `GET /api/speech/definition`, `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate`, `POST /api/anki/decks/{id}/cards` |
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
 | `WaveformEditor` | Shows the reference audio waveform from the original WAV. Trim handles can be dragged or moved with arrow keys (0.05 s, Shift 0.5 s); dragging across the waveform selects a middle section to play or remove, and removed sections can be restored. **Set exact times** has numeric trim and selection inputs. **Clip volume** ranges from -12 to +12 dB and warns when the edit would clip. One player switches between **Original** and **Edited**; Edited playback renders the recipe on the server when Play is clicked. **Undo** (Ctrl/Cmd+Z) and **Revert to saved** change only the audio edits. | `GET /api/speech/profiles/{profile_id}/moods/{mood_id}/audio`, `POST /api/speech/profiles/preview`, `POST /api/speech/profiles/{profile_id}/moods/{mood_id}/preview` |
 
@@ -136,10 +136,12 @@ server reports whether that route is available as the `stt` capability.
 In both TTS modes, **Text to speak** is the first field. Entering a sentence
 starts independent, debounced translation and vocab requests; editing the
 sentence cancels stale requests. **Translation** is read-only and shows a
-status while pending or if unavailable. **Vocab word** lists the sentence's
+status while pending or if unavailable. Translation requires an explicitly
+configured machine translation provider; there is no LLM fallback.
+**Vocab word** lists the sentence's
 unique content words in order, keeps the current selection if it is still
 available, or defaults to the first word. Selecting a word looks up its
-English dictionary definition in the read-only **Definition** field. Clearing
+English definition from the bundled JMdict in the read-only **Definition** field. Clearing
 the sentence also clears the translation, word options, selection, and
 definition. A translation or definition failure does not prevent generation
 when a word is selected.
@@ -165,7 +167,7 @@ learner still selects the exact note before saving. After a configuration
 loads, the exporter prepares suggestions only if the mapping needs them:
 furigana, translation, dictionary values, or word audio. Preparation uses
 the vocab word (or the first candidate when no word was provided) and
-requests English translation from the configured LLM only if translation
+requests English translation from the explicitly configured machine translation provider only if translation
 is mapped. Editing a nonblank sentence debounces preparation without
 regenerating the sentence audio. **Word from sentence** changes untouched
 dictionary values to those of the chosen word.

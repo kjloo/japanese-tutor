@@ -18,7 +18,7 @@ import {
   faWandMagicSparkles,
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
-import { describeVoice, translateSentence } from "../../api/llm";
+import { describeVoice } from "../../api/llm";
 import {
   fetchDefinition,
   fetchFurigana,
@@ -26,6 +26,7 @@ import {
   fetchLanguages,
   fetchSentenceWords,
   generateSpeech,
+  translateSentence,
   TTSMode,
   VoiceProfile,
 } from "../../api/speech";

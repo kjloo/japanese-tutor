@@ -8,6 +8,7 @@ from app.module.config.anki_config import AnkiConfig
 from app.module.config.llm_config import LLMConfig
 from app.module.config.mongo_config import MongoConfig
 from app.module.config.stt_config import STTConfig
+from app.module.config.translation_config import TranslationConfig
 from app.module.config.tts_config import TTSConfig
 from app.module.logging_module import logging
 
@@ -72,6 +73,7 @@ class BaseConfig:
     TTS_CONFIG = TTSConfig(config, repo_root)
     STT_CONFIG = STTConfig(config)
     STT_CONFIG.validate()
+    TRANSLATION_CONFIG = TranslationConfig()
 
 
 class LocalConfig(BaseConfig):

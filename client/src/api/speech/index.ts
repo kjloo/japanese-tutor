@@ -229,6 +229,18 @@ export async function fetchSentenceWords(
   return data.words;
 }
 
+export async function translateSentence(
+  text: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const data = await speechClient.post<{ translation: string }>(
+    "translate",
+    { text },
+    { signal },
+  );
+  return data.translation;
+}
+
 export async function fetchDefinition(word: string): Promise<string | null> {
   const data = await speechClient.get<{ definition: string | null }>(
     "definition",

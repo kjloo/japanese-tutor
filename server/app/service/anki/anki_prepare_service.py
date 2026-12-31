@@ -5,9 +5,9 @@ from app.form.speech.generate_form import GenerateForm
 from app.model.anki.anki_values import AnkiValues
 from app.module.dictionary_module import dictionary, wakati
 from app.module.logging_module import logger
-from app.service.llm import translation_service
-from app.service.speech import sentence_words_service, tts_service
+from app.service.speech import sentence_words_service, translation_service, tts_service
 from app.service.speech.furigana_service import KATAKANA, add_furigana
+from app.util.exceptions import ServiceError
 
 
 def prepare(
@@ -97,6 +97,5 @@ def _generate_word_audio(word: str, voice: dict) -> str | None:
 def _translate(sentence: str) -> str | None:
     try:
         return translation_service.translate(sentence)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("Anki translation unavailable: %s", type(exc).__name__)
+    except ServiceError:
         return None

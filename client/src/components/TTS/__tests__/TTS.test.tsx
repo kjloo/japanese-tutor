@@ -18,7 +18,7 @@ import {
   prepareAnkiValues,
   saveAnkiConfig,
 } from "../../../api/anki";
-import { describeVoice, translateSentence } from "../../../api/llm";
+import { describeVoice } from "../../../api/llm";
 import {
   fetchDefinition,
   fetchFurigana,
@@ -26,6 +26,7 @@ import {
   fetchLanguages,
   fetchSentenceWords,
   generateSpeech,
+  translateSentence,
   VoiceProfile,
 } from "../../../api/speech";
 import { AnkiSource } from "../../../types/AnkiTypes";
