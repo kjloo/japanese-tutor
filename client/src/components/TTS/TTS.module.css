@@ -208,18 +208,11 @@ html:has(.ankiExportDialog[open]) {
   overflow: hidden;
 }
 
-.ankiExportHeader {
+.ankiExportDialog > section > header {
   position: sticky;
   top: 0;
   z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.35rem clamp(0.65rem, 2vw, 1.25rem);
-  border-bottom: 1px solid #d6e7d9;
-  background: var(--tts-action-bg);
-  color: #21583b;
-  font-weight: 600;
+  background: inherit;
 }
 
 @media (max-width: 28rem) {

@@ -1,3 +1,5 @@
+import pytest
+
 from app.gateway.anki.anki_card_request import AnkiCardRequest
 from app.model.anki.anki_values import AnkiValues
 from app.model.frequency.word_entry import WordEntry
@@ -24,19 +26,32 @@ def test_word_entry_can_supply_anki_fields():
         "sentence": "猫が寝る。",
     }
     assert AnkiValues.from_word_entry(WordEntry("猫")).to_dict() == {"kanji": "猫"}
-    gateway = FakeAnkiGateway()
+    gateway = FakeAnkiGateway(
+        decks={"Deck": 1},
+        models={"Basic": 2},
+        model_fields={"Basic": ["Front", "Example"]},
+    )
     request = AnkiCardRequest(
-        1, "Deck", "Basic", {"Front": "kanji", "Example": "sentence"}, values
+        1,
+        "Deck",
+        "Basic",
+        {"Front": "kanji", "Example": "sentence"},
+        values,
+        model_id=2,
     )
 
     assert AnkiService(gateway).create_card_in_deck(request) == 123
-    assert gateway.calls[0][1].fields == {
+    [draft] = [call[1] for call in gateway.calls if call[0] == "add_note"]
+    assert draft.fields == {
         "Front": "猫",
         "Example": "猫が寝る。",
     }
 
 
-def test_anki_endpoint_preserves_default_note_fields(client, monkeypatch):
+@pytest.mark.parametrize("values", [{}, {"kanji": " "}, None])
+def test_anki_endpoint_rejects_empty_values_without_writing(
+    client, monkeypatch, values
+):
     gateway = FakeAnkiGateway()
     monkeypatch.setattr(gateway_module, "anki_gateway", gateway)
 
@@ -44,13 +59,14 @@ def test_anki_endpoint_preserves_default_note_fields(client, monkeypatch):
         "/api/anki/decks/1/cards",
         json={
             "deck_name": "Deck",
+            "model_id": 2,
             "model_name": "Basic",
             "settings": {"Front": "kanji", "Back": "definition", "Audio": "audio"},
+            **({"values": values} if values is not None else {}),
         },
     )
 
-    assert response.json() == {"note": 123}
-    assert gateway.calls[0][1].fields == {
-        "Front": "飲む",
-        "Back": "to drink",
-    }
+    assert response.status_code == 400
+    assert "non-empty mapped field" in response.json()["error"]
+    assert not gateway.notes
+    assert not gateway.media

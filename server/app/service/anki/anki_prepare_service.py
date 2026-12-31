@@ -41,8 +41,8 @@ def prepare(
         feature = nodes[0].feature if len(nodes) == 1 else None
         selected_values = _word_values(selected, feature)
 
-    furigana = add_furigana(sentence)
-    translation = _translate(sentence) if include_translation else None
+    furigana = add_furigana(sentence) if sentence else ""
+    translation = _translate(sentence) if include_translation and sentence else None
     values = AnkiValues(
         sentence=sentence, sentence_furigana=furigana, translation=translation
     ).to_dict()

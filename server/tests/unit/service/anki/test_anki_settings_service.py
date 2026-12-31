@@ -38,6 +38,9 @@ def test_service_saves_returns_and_filters_settings():
     assert service.get_anki_configs(AnkiSource.TTS) == [saved]
     assert service.get_anki_configs(AnkiSource.MINING) == []
     assert "audio" not in service.get_anki_config_fields(AnkiSource.CHAT)
+    assert "sentence_audio" in service.get_anki_config_fields(AnkiSource.CHAT)
+    assert "explanation" in service.get_anki_config_fields(AnkiSource.CHAT)
+    assert "explanation" not in service.get_anki_config_fields(AnkiSource.MINING)
     assert "audio" in service.get_anki_config_fields()
 
 

@@ -1,10 +1,10 @@
 import { useRef, useState, useEffect, FunctionComponent } from "react";
 import DOMPurify from "dompurify";
-import { createAnkiDeckCard, fetchAnkiConfig } from "../../api/anki";
 import { fetchVideoSubtitles, getVideoStreamUrl } from "../../api/video";
 import styles from "./VideoPlayer.module.css";
 import { ProcessVideoSettings } from "../../types/ProcessVideoSettings";
-import { AnkiConfig } from "../../types/AnkiTypes";
+import { AnkiSource } from "../../types/AnkiTypes";
+import AnkiExporter from "../AnkiExporter/AnkiExporter";
 
 interface VideoPlayerProps {
   source: string;
@@ -75,24 +75,10 @@ const VideoPlayer: FunctionComponent<VideoPlayerProps> = ({
   const [videoUrl, setVideoUrl] = useState<string | null>(null); // State to store the video URL
   const [subtitles, setSubtitles] = useState<Subtitle[]>([]); // Parsed subtitles
   const [currentSubtitle, setCurrentSubtitle] = useState<string>(""); // Current subtitle text
-  const [config, setConfig] = useState<AnkiConfig | null>(null); // State to store the Anki configuration
 
   useEffect(() => {
     setVideoUrl(getVideoStreamUrl(source));
   }, [source]);
-
-  useEffect(() => {
-    if (!settings.anki_config_id) return;
-    const configId = settings.anki_config_id;
-    const getConfig = async () => {
-      try {
-        setConfig(await fetchAnkiConfig(configId));
-      } catch (error) {
-        console.error("Error fetching Anki configuration:", error);
-      }
-    };
-    void getConfig();
-  }, [settings.anki_config_id]);
 
   useEffect(() => {
     // Fetch and parse subtitles along with ignored words
@@ -148,19 +134,13 @@ const VideoPlayer: FunctionComponent<VideoPlayerProps> = ({
     }
   };
 
-  const handleAnkiCardCreation = async () => {
-    handlePlayPause(true);
-    if (!config) return;
-    try {
-      await createAnkiDeckCard(config.deck_id, config);
-    } catch (error) {
-      console.error("Error creating Anki card:", error);
-    }
-  };
-
   const sanitizedSubtitle = (subtitle: string) => {
     return DOMPurify.sanitize(subtitle);
   };
+
+  const sentence = DOMPurify.sanitize(currentSubtitle, {
+    RETURN_DOM_FRAGMENT: true,
+  })?.textContent?.trim();
 
   return (
     <div className={styles.videoPlayer}>
@@ -199,13 +179,14 @@ const VideoPlayer: FunctionComponent<VideoPlayerProps> = ({
           className={styles.progressBar}
         />
         <span className={styles.progressText}>{Math.round(progress)}%</span>
-        {settings.anki_config_id && (
-          <button
-            onClick={handleAnkiCardCreation}
-            className={styles.playPauseButton}
-          >
-            Create Anki Card
-          </button>
+        {sentence && (
+          <AnkiExporter
+            trigger
+            source={AnkiSource.MINING}
+            initialConfigId={settings.anki_config_id}
+            sentence={sentence}
+            onOpen={() => handlePlayPause(true)}
+          />
         )}
       </div>
     </div>

@@ -1,4 +1,11 @@
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { faGear } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -56,27 +63,104 @@ function replacesRecording(source: string, current: string) {
   );
 }
 
-export default function AnkiExporter({
-  source,
-  initialWord = "",
-  audioFilename,
-  wordAudioVoice,
-  initialValues = {},
-  sentence = initialValues.sentence ?? "",
-}: {
-  source: AnkiSource;
+interface AnkiExportDraft {
   initialWord?: string;
   audioFilename?: string;
   wordAudioVoice?: AnkiWordAudioVoice;
   initialValues?: AnkiCardValues;
   sentence?: string;
+}
+
+interface AnkiExporterProps extends AnkiExportDraft {
+  source: AnkiSource;
+  initialConfigId?: string;
+  trigger?: boolean;
+  onOpen?: () => void;
+  onClose?: () => void;
+  closeButtonRef?: Ref<HTMLButtonElement>;
+}
+
+export default function AnkiExporter({
+  trigger,
+  onOpen,
+  onClose,
+  ...draft
+}: AnkiExporterProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [opened, setOpened] = useState(false);
+  const [choice, setChoice] = useState<{ source: AnkiSource; id: string }>();
+  const chosenId = choice?.source === draft.source ? choice.id : undefined;
+  const panel = (
+    <AnkiExportPanel
+      {...draft}
+      onClose={trigger ? close : onClose}
+      chosenId={chosenId}
+      onChoose={(id) => setChoice({ source: draft.source, id })}
+    />
+  );
+
+  if (!trigger) return panel;
+
+  function close() {
+    dialog.current?.close();
+    setOpened(false);
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={() => {
+          onOpen?.();
+          dialog.current?.showModal();
+          setOpened(true);
+        }}
+      >
+        Export to Anki
+      </button>
+      <dialog
+        ref={dialog}
+        className={styles.ankiDialog}
+        aria-label="Anki exporter"
+        onClose={(event) => {
+          if (!event.currentTarget.open) setOpened(false);
+        }}
+        onCancel={(event) => {
+          event.preventDefault();
+          close();
+        }}
+      >
+        {opened && panel}
+      </dialog>
+    </>
+  );
+}
+
+function AnkiExportPanel({
+  source,
+  initialConfigId,
+  initialWord = "",
+  audioFilename,
+  wordAudioVoice,
+  initialValues = {},
+  sentence = initialValues.sentence ?? "",
+  chosenId,
+  onChoose,
+  onClose,
+  closeButtonRef,
+}: Omit<AnkiExporterProps, "trigger" | "onOpen"> & {
+  chosenId?: string;
+  onChoose: (id: string) => void;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const manageButton = useRef<HTMLButtonElement>(null);
   const [managing, setManaging] = useState(false);
   const [configs, setConfigs] = useState<AnkiConfig[]>([]);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(
+    chosenId ?? initialConfigId ?? "",
+  );
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -125,6 +209,15 @@ export default function AnkiExporter({
   const mappedDestinations = (key: string) =>
     mapping.filter(([, source]) => source === key).map(([field]) => field);
   const changes = target ? patchesFor(target) : [];
+  const missingFields = target
+    ? mapping
+        .filter(
+          ([destination, key]) =>
+            !Object.prototype.hasOwnProperty.call(target.fields, destination) &&
+            Boolean(values[key]?.trim() || draftAudio(key)),
+        )
+        .map(([destination]) => destination)
+    : [];
   const fields = [...new Set([...preferredFields, ...sources])].filter(
     (key) =>
       key &&
@@ -219,7 +312,11 @@ export default function AnkiExporter({
 
   const draftSentence = values.sentence ?? "";
   useEffect(() => {
-    if (loading || !hasSuggestions || !draftSentence.trim()) {
+    if (
+      loading ||
+      !hasSuggestions ||
+      (!draftSentence.trim() && !initialWord.trim())
+    ) {
       setPreparing(false);
       return;
     }
@@ -243,6 +340,7 @@ export default function AnkiExporter({
     hasTranslation,
     hasWordAudio,
     draftSentence,
+    initialWord,
     sentence,
   ]);
 
@@ -254,7 +352,7 @@ export default function AnkiExporter({
       .filter((field) => !editedFields.current.has(field))
       .map((field) => [field, choice.values[field]]);
     setValues((current) => ({ ...current, ...Object.fromEntries(entries) }));
-    if (hasWordAudio && wordAudioVoice && draftSentence.trim()) {
+    if (hasWordAudio && wordAudioVoice) {
       const requested = ++preparationRevision.current;
       setWordAudioFilename(undefined);
       setPreparing(true);
@@ -297,7 +395,8 @@ export default function AnkiExporter({
 
   function refreshSettings(saved?: AnkiConfig) {
     closeSettings();
-    if (saved?.source === source) setSelectedId(saved._id);
+    if (saved?.source === source && chosenId !== selectedId)
+      setSelectedId(saved._id);
     setStatus("Anki configuration saved.");
     setError("");
     resetTarget();
@@ -320,7 +419,11 @@ export default function AnkiExporter({
     setError("");
     setStatus("");
     try {
-      const matches = await fetchAnkiDeckNotes(config.deck_id, query.trim());
+      const matches = await fetchAnkiDeckNotes(
+        config.deck_id,
+        query.trim(),
+        config.model_id,
+      );
       if (requested === searchRevision.current)
         setNotes(
           matches.filter((note) => note.model_name === config.model_name),
@@ -350,7 +453,11 @@ export default function AnkiExporter({
 
   async function exportNote() {
     if (!config) return;
-    if (isUpdate && (!target || changes.length === 0)) return;
+    if (
+      isUpdate &&
+      (!target || changes.length === 0 || missingFields.length > 0)
+    )
+      return;
     setExporting(true);
     setError("");
     setStatus("");
@@ -364,8 +471,9 @@ export default function AnkiExporter({
         mappedSources.includes("audio") && draftAudio("audio");
       const payload = {
         deck_name: config.deck_name,
+        model_id: config.model_id,
         model_name: config.model_name,
-        settings,
+        settings: config.settings,
         values: Object.fromEntries(
           (isUpdate ? [...new Set(Object.values(settings))] : fields)
             .filter(
@@ -422,73 +530,88 @@ export default function AnkiExporter({
 
   return (
     <section className={styles.exportPanel} aria-labelledby={id + "-heading"}>
-      <header className={`${styles.heading} ${styles.toolbar}`}>
+      <header className={styles.heading}>
         <div>
           <h2 id={id + "-heading"}>Export to Anki</h2>
-          <p>Use a saved mapping to send your draft to Anki.</p>
+          <p>
+            Choose a configuration to set the deck, note type and field
+            mappings.
+          </p>
         </div>
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor={id + "-config"}>
-            Anki configuration
-          </label>
-          <div className={styles.profileRow}>
-            <select
-              id={id + "-config"}
-              className={styles.select}
-              value={config?._id ?? ""}
-              disabled={loading || exporting || configs.length === 0}
-              onChange={(event) => {
-                setSelectedId(event.target.value);
-                resetTarget();
-                setStatus("");
-                setError("");
-              }}
-            >
-              <option value="" disabled>
-                {configs.length > 0
-                  ? "Choose an Anki preset"
-                  : loading
-                    ? "Loading configurations…"
-                    : "No configurations"}
-              </option>
-              {configs.map((item) => (
-                <option key={item._id} value={item._id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-            <button
-              ref={manageButton}
-              type="button"
-              aria-label="Manage Anki configurations"
-              title="Manage Anki configurations"
-              className={styles.gear}
-              aria-haspopup="dialog"
-              disabled={exporting}
-              onClick={() => {
-                setManaging(true);
-                dialog.current?.showModal();
-              }}
-            >
-              <FontAwesomeIcon icon={faGear} />
-            </button>
-          </div>
-          {config?.is_default && (
-            <p className={styles.help}>Default configuration</p>
-          )}
-          {config && (
-            <p className={`${styles.help} ${styles.deckName}`}>
-              <strong>Target deck:</strong> {config.deck_name}
-            </p>
-          )}
-          {!loading && !error && configs.length === 0 && (
-            <p className={styles.help}>
-              No saved {source === AnkiSource.TTS ? "TTS" : "Anki"}{" "}
-              configurations.
-            </p>
-          )}
-        </div>
+        {onClose && (
+          <button
+            ref={closeButtonRef}
+            type="button"
+            className={styles.closeButton}
+            aria-label="Close Anki Exporter"
+            onClick={onClose}
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+        )}
       </header>
+      <div className={styles.field}>
+        <label className={styles.label} htmlFor={id + "-config"}>
+          Anki configuration
+        </label>
+        <div className={styles.profileRow}>
+          <select
+            id={id + "-config"}
+            className={styles.select}
+            value={config?._id ?? ""}
+            disabled={loading || exporting || configs.length === 0}
+            onChange={(event) => {
+              setSelectedId(event.target.value);
+              onChoose(event.target.value);
+              resetTarget();
+              setStatus("");
+              setError("");
+            }}
+          >
+            <option value="" disabled>
+              {configs.length > 0
+                ? "Choose an Anki preset"
+                : loading
+                  ? "Loading configurations…"
+                  : "No configurations"}
+            </option>
+            {configs.map((item) => (
+              <option key={item._id} value={item._id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          <button
+            ref={manageButton}
+            type="button"
+            aria-label="Manage Anki configurations"
+            title="Manage Anki configurations"
+            className={styles.gear}
+            aria-haspopup="dialog"
+            disabled={exporting}
+            onClick={() => {
+              setManaging(true);
+              dialog.current?.showModal();
+            }}
+          >
+            <FontAwesomeIcon icon={faGear} />
+          </button>
+        </div>
+        {config?.is_default && (
+          <p className={styles.help}>Default configuration</p>
+        )}
+        {config && (
+          <p className={`${styles.help} ${styles.deckName}`}>
+            <strong>Target deck:</strong> {config.deck_name}
+          </p>
+        )}
+        {!loading && !error && configs.length === 0 && (
+          <p className={styles.help}>
+            No saved {source === AnkiSource.TTS ? "TTS" : "Anki"}{" "}
+            configurations.
+          </p>
+        )}
+      </div>
       <div className={styles.box}>
         <fieldset className={styles.mode} disabled={exporting}>
           <legend>Action</legend>
@@ -693,7 +816,11 @@ export default function AnkiExporter({
                 </div>
                 <textarea
                   id={id + "-" + key}
-                  rows={shortFields.includes(key) ? 1 : 2}
+                  rows={
+                    shortFields.includes(key) && !values[key]?.includes("\n")
+                      ? 1
+                      : 2
+                  }
                   className={styles.input}
                   value={values[key] ?? ""}
                   disabled={exporting}
@@ -815,13 +942,20 @@ export default function AnkiExporter({
             preparing ||
             exporting ||
             !config ||
-            (isUpdate && (!target || changes.length === 0))
+            (isUpdate &&
+              (!target || changes.length === 0 || missingFields.length > 0))
           }
           onClick={exportNote}
         >
           {exporting ? "Exporting…" : isUpdate ? "Update card" : "Create card"}
         </button>
       </div>
+      {missingFields.length > 0 && (
+        <p role="alert" className={styles.helpError}>
+          Mapped fields not found on the selected Anki note:{" "}
+          {missingFields.join(", ")}
+        </p>
+      )}
       {error && (
         <div>
           <p role="alert" className={styles.helpError}>

@@ -43,7 +43,7 @@ export interface TutorReplyPlayerProps {
   autoPlay?: boolean;
   disabled?: boolean;
   className?: string;
-  children?: ReactNode;
+  children?: ReactNode | ((audioFilename?: string) => ReactNode);
 }
 
 interface ReplyAudioProps {
@@ -52,7 +52,7 @@ interface ReplyAudioProps {
   autoPlay: boolean;
   disabled: boolean;
   className?: string;
-  children?: ReactNode;
+  children?: TutorReplyPlayerProps["children"];
 }
 
 function ReplyAudio({
@@ -249,7 +249,7 @@ function ReplyAudio({
             <FontAwesomeIcon icon={faDownload} aria-hidden="true" />
           </a>
         )}
-        {children}
+        {typeof children === "function" ? children(audio?.filename) : children}
       </div>
       {status === PlaybackStatus.ERROR && (
         <span role="alert" className={styles.error}>

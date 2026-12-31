@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.model.anki.anki_values import AnkiValues
 
@@ -12,3 +12,4 @@ class AnkiCardRequest:
     values: AnkiValues | None = None
     audio_filename: str | None = None
     word_audio_filename: str | None = None
+    model_id: int = field(kw_only=True)

@@ -1,5 +1,6 @@
 import json
 import zipfile
+from collections.abc import Iterable
 
 import cutlet
 
@@ -17,6 +18,13 @@ def _get_katsu():
     if not katsu:
         katsu = cutlet.Cutlet(mecab_args=f"-r /dev/null -d {UNIDIC_DIR}")
     return katsu
+
+
+def _format_values(values: Iterable[str]) -> str:
+    distinct = list(dict.fromkeys(values))
+    if len(distinct) <= 1:
+        return distinct[0] if distinct else ""
+    return "\n".join(f"({i}): {value}" for i, value in enumerate(distinct, 1))
 
 
 class Dictionary:
@@ -53,15 +61,17 @@ class Dictionary:
         definitions = self.dictionary.get(word, [])
         if len(definitions) == 0:
             return None
-        definition = definitions[0]
-        meaning = "\n".join(
-            [f"({i + 1}): {'; '.join(d[5])}" for i, d in enumerate(definitions)]
+        readings = list(dict.fromkeys(d[1] or d[0] for d in definitions))
+        katsu = _get_katsu()
+        romanizations = [katsu.romaji(reading).lower() for reading in readings]
+        return ShortDef(
+            definition=_format_values("; ".join(d[5]) for d in definitions if d[5]),
+            kanji=_format_values(d[0] for d in definitions),
+            hiragana=readings[0],
+            romaji=romanizations[0],
+            alternative_readings=(
+                (_format_values(readings), _format_values(romanizations))
+                if len(readings) > 1
+                else None
+            ),
         )
-
-        hiragana = definition[1] if definition[1] else definition[0]
-
-        kanji = "\n".join(
-            [f"({i + 1}): {d[0] if d[1] else None}" for i, d in enumerate(definitions)]
-        )
-        romaji = _get_katsu().romaji(hiragana).lower()
-        return ShortDef(meaning, kanji, hiragana, romaji)

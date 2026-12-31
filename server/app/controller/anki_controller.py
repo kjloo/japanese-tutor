@@ -69,11 +69,13 @@ def create_card_in_deck(deck_id: int, payload: dict):
 
 
 @anki_routes.get("/decks/{deck_id}/notes")
-def get_update_targets(deck_id: int, query: str = ""):
+def get_update_targets(deck_id: int, query: str = "", model_id: int | None = None):
     try:
-        return {"notes": anki_exporter.find_notes(deck_id, query)}
+        return {"notes": anki_exporter.find_notes(deck_id, query, model_id)}
     except anki_exporter.AnkiNoteNotFoundError as exc:
         return JSONResponse({"error": str(exc)}, status_code=404)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     except ServiceError as exc:
         return JSONResponse({"error": str(exc)}, status_code=502)
 

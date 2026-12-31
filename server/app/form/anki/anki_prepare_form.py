@@ -16,12 +16,14 @@ class AnkiPrepareForm(BaseForm):
 
     @override
     def _validate(self):
-        sentence = self._payload.get("sentence")
-        if not isinstance(sentence, str) or not sentence.strip():
-            raise ValueError("Sentence is required")
+        sentence = self._payload.get("sentence", "")
+        if not isinstance(sentence, str):
+            raise TypeError("Sentence must be text")
         word = self._payload.get("word")
         if word is not None and (not isinstance(word, str) or not word.strip()):
             raise ValueError("Word must be non-blank text")
+        if not sentence.strip() and word is None:
+            raise ValueError("Provide a sentence or word")
         include_translation = self._payload.get("include_translation", False)
         if not isinstance(include_translation, bool):
             raise TypeError("include_translation must be a boolean")

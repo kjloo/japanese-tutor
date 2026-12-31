@@ -42,7 +42,7 @@ export type PreparedAnkiValues = {
 
 export type CreateAnkiCardPayload = Pick<
   AnkiConfig,
-  "deck_name" | "model_name" | "settings"
+  "deck_name" | "model_id" | "model_name" | "settings"
 > & {
   values?: AnkiCardValues;
   audio_filename?: string;
@@ -53,6 +53,7 @@ export const ankiFieldLabels: Record<string, string> = {
   audio: "Word audio",
   conjugation: "Conjugation",
   definition: "Word definition",
+  explanation: "Tutor explanation",
   hiragana: "Hiragana",
   kanji: "Word / Kanji",
   part_of_speech: "Part of speech",

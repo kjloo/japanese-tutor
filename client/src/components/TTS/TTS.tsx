@@ -852,21 +852,11 @@ const TTS: FunctionComponent = () => {
               closeExport();
           }}
         >
-          <header className={styles.ankiExportHeader}>
-            <span>Anki exporter</span>
-            <button
-              ref={exportClose}
-              type="button"
-              className={styles.dialogClose}
-              aria-label="Close Anki exporter"
-              onClick={closeExport}
-            >
-              <FontAwesomeIcon icon={faXmark} />
-            </button>
-          </header>
           <AnkiExporter
             key={mp3Filename}
             source={AnkiSource.TTS}
+            onClose={closeExport}
+            closeButtonRef={exportClose}
             audioFilename={mp3Filename}
             sentence={generatedSpeech.text}
             initialWord={generatedSpeech.vocabWord}

@@ -20,12 +20,7 @@ class AnkiService:
         )
 
     def create_card_in_deck(self, card: AnkiCardRequest) -> int:
-        values = (
-            card.values
-            if card.values is not None
-            else AnkiValues(kanji="飲む", definition="to drink", sentence="水を飲む。")
-        )
-        return self._exporter.create_card(card, values)
+        return self._exporter.create_card(card, card.values or AnkiValues())
 
     def get_deck_names(self) -> dict[str, int]:
         decks = self.gateway.get_decks()

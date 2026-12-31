@@ -138,7 +138,7 @@ it("looks up the vocab locally, uses it to name the clip, and searches Anki by t
   expect(await panel.findByRole("option", { name: "#42 · 猫" })).toBeVisible();
   expect(panel.getByLabelText("Existing note")).toHaveValue("");
   expect(panel.getByRole("button", { name: "Update card" })).toBeDisabled();
-  expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(10, "猫");
+  expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(10, "猫", 20);
 });
 
 it("ignores stale definitions and leaves lookup failures non-blocking", async () => {
@@ -180,7 +180,7 @@ it.each(["button", "Escape", "backdrop"] as const)(
     await openExport();
     const modal = screen.getByRole("dialog", { name: "Anki exporter" });
     const close = within(modal).getByRole("button", {
-      name: "Close Anki exporter",
+      name: "Close Anki Exporter",
     });
     expect(close).toHaveFocus();
     await within(modal).findByRole("option", { name: exportConfig.name });
@@ -306,6 +306,7 @@ it("exports generated audio and editable mapped values to the chosen deck", asyn
   expect(await panel.findByText(/Note ID: 123/)).toBeInTheDocument();
   expect(createAnkiDeckCard).toHaveBeenCalledWith(10, {
     deck_name: "Japanese",
+    model_id: 20,
     model_name: "Custom",
     settings: exportConfig.settings,
     values: {
@@ -494,6 +495,7 @@ it("prefills the translation and selected word, then exports editable overrides"
   expect(await panel.findByText(/Note ID: 123/)).toBeInTheDocument();
   expect(createAnkiDeckCard).toHaveBeenCalledWith(10, {
     deck_name: "Japanese",
+    model_id: 20,
     model_name: "Custom",
     settings,
     values: {
@@ -528,6 +530,7 @@ it("keeps manual fallbacks available and never uses sentence audio for missing w
   await panel.findByText(/Note ID: 123/);
   const payload = {
     deck_name: "Japanese",
+    model_id: 20,
     model_name: "Custom",
     settings,
     values: { sentence: "猫が寝る", translation: "A cat sleeps." },

@@ -10,9 +10,10 @@ from app.gateway.anki.anki_note_draft import AnkiNoteDraft
 from app.model.anki.anki_values import AnkiValues
 from app.module import gateway_module
 from app.module.logging_module import logger
-from app.module.paths_module import TTS_OUTPUT_DIR
 from app.service.anki.anki_collection import find_deck_name
+from app.service.anki.anki_media_resolver import AnkiMediaResolver
 from app.service.anki.anki_note_not_found_error import AnkiNoteNotFoundError
+from app.service.anki.directory_anki_media_resolver import default_media_resolver
 from app.service.anki.duplicate_anki_note_error import DuplicateAnkiNoteError
 from app.service.speech.furigana_service import add_furigana
 from app.util.exceptions import ServiceError
@@ -20,10 +21,12 @@ from app.util.exceptions import ServiceError
 
 class AnkiExporter:
     def __init__(
-        self, gateway: AnkiGateway | None = None, media_dir: Path | None = None
+        self,
+        gateway: AnkiGateway | None = None,
+        media_resolver: AnkiMediaResolver | None = None,
     ):
         self._gateway = gateway
-        self._media_dir = media_dir
+        self._media_resolver = media_resolver
 
     @property
     def gateway(self) -> AnkiGateway:
@@ -33,10 +36,11 @@ class AnkiExporter:
 
     def create_card(self, req: AnkiCardRequest, values: AnkiValues) -> int:
         fields, audio_fields = _mapped_fields(req, values, generate_furigana=True)
+        if not fields and not audio_fields:
+            raise ValueError("Provide at least one non-empty mapped field to create")
+        deck_name, model_name = self._validate_destination(req)
 
-        draft = AnkiNoteDraft(
-            req.deck_name, req.model_name, fields, ["tinkerm0nk3y808"]
-        )
+        draft = AnkiNoteDraft(deck_name, model_name, fields, ["tinkerm0nk3y808"])
 
         planned = self._plan_audio(audio_fields)
         if planned:
@@ -70,16 +74,14 @@ class AnkiExporter:
         return note_id
 
     def update_card(self, req: AnkiCardRequest, note_id: int) -> dict[str, str]:
-        deck_name = self._deck_name(req.deck_id)
-        if req.deck_name != deck_name:
-            raise ValueError("The Anki deck does not match the selected configuration")
+        deck_name, model_name = self._validate_destination(req)
         records = self.gateway.get_notes_info([note_id])
         target = next((note for note in records if note.note_id == note_id), None)
         if target is None or not self._notes_in_deck([target], deck_name):
             raise AnkiNoteNotFoundError(
                 "That Anki note was not found in the selected deck"
             )
-        if target.model_name != req.model_name:
+        if target.model_name != model_name:
             raise ValueError(
                 "The Anki note type does not match the selected configuration"
             )
@@ -87,29 +89,80 @@ class AnkiExporter:
         fields, audio_fields = _mapped_fields(req, req.values or AnkiValues())
         if not fields and not audio_fields:
             raise ValueError("Provide at least one non-empty mapped field to update")
-        if any(field not in target.fields for field in [*fields, *audio_fields]):
-            raise ValueError("A mapped field does not exist on the selected Anki note")
+        self._validate_fields(req, set(target.fields), "selected Anki note")
+        fields = {
+            name: value
+            for name, value in fields.items()
+            if target.fields[name] != value
+        }
         stored_names = self._upload_audio(self._plan_audio(audio_fields))
         fields.update(_audio_references(audio_fields, stored_names))
-        self.gateway.update_note_fields(note_id, fields)
+        if fields:
+            self.gateway.update_note_fields(note_id, fields)
         return fields
 
-    def find_notes(self, deck_id: int, query: str = "") -> list[dict]:
+    def find_notes(
+        self, deck_id: int, query: str = "", model_id: int | None = None
+    ) -> list[dict]:
         deck_name = self._deck_name(deck_id)
+        model_name = self._model_name(model_id) if model_id is not None else None
         note_ids = self.gateway.find_notes(deck_name, query)
-        notes = (
-            self._notes_in_deck(self.gateway.get_notes_info(note_ids[:50]), deck_name)
-            if note_ids
-            else []
-        )
+        limit = 50
+        notes = []
+        for start in range(0, len(note_ids), limit):
+            batch = self.gateway.get_notes_info(note_ids[start : start + limit])
+            notes.extend(
+                self._notes_in_deck(
+                    [
+                        note
+                        for note in batch
+                        if model_name is None or note.model_name == model_name
+                    ],
+                    deck_name,
+                )
+            )
+            if len(notes) >= limit:
+                break
         return [
             {
                 "note_id": note.note_id,
                 "model_name": note.model_name,
                 "fields": note.fields,
             }
-            for note in notes
+            for note in notes[:limit]
         ]
+
+    def _validate_destination(self, req: AnkiCardRequest) -> tuple[str, str]:
+        deck_name = find_deck_name(self.gateway.get_decks(), req.deck_id)
+        if deck_name is None or req.deck_name != deck_name:
+            raise ValueError("The Anki deck does not match the selected configuration")
+        model_name = self._model_name(req.model_id)
+        if req.model_name != model_name:
+            raise ValueError(
+                "The Anki note type does not match the selected configuration"
+            )
+        self._validate_fields(
+            req,
+            set(self.gateway.get_model_fields(model_name)),
+            "selected Anki note type",
+        )
+        return deck_name, model_name
+
+    @staticmethod
+    def _validate_fields(
+        req: AnkiCardRequest, existing_fields: set[str], destination: str
+    ):
+        missing = sorted(req.settings.keys() - existing_fields)
+        if missing:
+            raise ValueError(
+                f"Mapped fields not found on the {destination}: {', '.join(missing)}"
+            )
+
+    def _model_name(self, model_id: int) -> str:
+        for model in self.gateway.find_models_by_ids([model_id]):
+            if model.model_id == model_id:
+                return model.name
+        raise ValueError("The selected Anki note type was not found")
 
     def _deck_name(self, deck_id: int) -> str:
         name = find_deck_name(self.gateway.get_decks(), deck_id)
@@ -132,37 +185,30 @@ class AnkiExporter:
         if not preflight.can_add:
             raise ValueError(preflight.error or "Anki rejected the note")
 
-    def _plan_audio(self, audio_fields: dict[str, str]) -> dict[str, tuple[Path, str]]:
+    def _plan_audio(self, audio_fields: dict[str, str]) -> dict[str, tuple[bytes, str]]:
         return {
             filename: self._plan_recording(filename)
             for filename in dict.fromkeys(audio_fields.values())
         }
 
-    def _plan_recording(self, filename: str) -> tuple[Path, str]:
-        output_dir = (self._media_dir or TTS_OUTPUT_DIR).resolve()
-        path = output_dir / filename
-        if (
-            path.resolve().parent != output_dir
-            or path.is_symlink()
-            or not path.is_file()
-        ):
-            raise FileNotFoundError("Generated Anki audio not found")
-        return path, f"{path.stem}_{uuid4().hex}{path.suffix}"
+    def _plan_recording(self, reference: str) -> tuple[bytes, str]:
+        resolver = self._media_resolver or default_media_resolver
+        filename, data = resolver.resolve(reference)
+        name = Path(filename)
+        return data, f"{name.stem}_{uuid4().hex}{name.suffix}"
 
-    def _upload_audio(self, planned: dict[str, tuple[Path, str]]) -> dict[str, str]:
+    def _upload_audio(self, planned: dict[str, tuple[bytes, str]]) -> dict[str, str]:
         stored_names = {}
-        for filename, (path, media_name) in planned.items():
+        for filename, (data, media_name) in planned.items():
             if self.gateway.media_exists(media_name):
                 raise ServiceError(
                     "Could not confirm the generated Anki media name is unused"
                 )
-            stored_names[filename] = self.gateway.store_media_file(
-                media_name, path.read_bytes()
-            )
+            stored_names[filename] = self.gateway.store_media_file(media_name, data)
         return stored_names
 
     def _cleanup_duplicate_audio(
-        self, planned: dict[str, tuple[Path, str]], stored_names: dict[str, str]
+        self, planned: dict[str, tuple[bytes, str]], stored_names: dict[str, str]
     ) -> bool:
         media_may_remain = False
         for filename, stored_name in stored_names.items():
@@ -219,13 +265,11 @@ def _audio_references(
 _default_exporter = AnkiExporter()
 
 
-def create_card(req: AnkiCardRequest, values: AnkiValues) -> int:
-    return _default_exporter.create_card(req, values)
-
-
 def update_card(req: AnkiCardRequest, note_id: int) -> dict[str, str]:
     return _default_exporter.update_card(req, note_id)
 
 
-def find_notes(deck_id: int, query: str = "") -> list[dict]:
-    return _default_exporter.find_notes(deck_id, query)
+def find_notes(
+    deck_id: int, query: str = "", model_id: int | None = None
+) -> list[dict]:
+    return _default_exporter.find_notes(deck_id, query, model_id)

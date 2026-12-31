@@ -41,9 +41,9 @@ describe("api/anki", () => {
     const put = vi
       .spyOn(httpClient, "put")
       .mockResolvedValueOnce({ data: { note: 123, fields: { Front: "犬" } } });
-    expect(await fetchAnkiDeckNotes(10, "猫")).toEqual(notes);
+    expect(await fetchAnkiDeckNotes(10, "猫", 20)).toEqual(notes);
     expect(get).toHaveBeenCalledWith("/api/anki/decks/10/notes", {
-      params: { query: "猫" },
+      params: { query: "猫", model_id: 20 },
     });
     expect(await updateAnkiDeckCard(10, 123, sampleConfig)).toEqual({
       note: 123,
@@ -154,6 +154,7 @@ describe("api/anki", () => {
     });
     const payload = {
       deck_name: "Japanese",
+      model_id: 20,
       model_name: "Custom",
       settings: { Expression: "sentence", Clip: "audio" },
       values: { sentence: "猫" },

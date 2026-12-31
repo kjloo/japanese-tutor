@@ -68,6 +68,10 @@
   background: #14332270;
 }
 
+.ankiDialog > .exportPanel {
+  margin: 0;
+}
+
 .ankiDialog > :global(.card) {
   box-sizing: border-box;
   max-width: none;
@@ -87,11 +91,24 @@
   background: #f1f8f3;
   color: #203d2a;
   font-family: system-ui, sans-serif;
+  text-align: left;
 }
 
 .exportPanel textarea {
   display: block;
   resize: vertical;
+}
+
+.heading {
+  position: relative;
+}
+
+.heading h2 {
+  display: grid;
+  align-items: center;
+  min-height: 2.35rem;
+  padding-inline: 3.2rem;
+  text-align: center;
 }
 
 .heading h2,
@@ -105,15 +122,12 @@
   color: #45634d;
 }
 
-.heading .help {
-  font-size: 0.8rem;
-}
-
 .deckName {
   overflow-wrap: anywhere;
 }
 
-.gear {
+.gear,
+.closeButton {
   display: grid;
   width: 2.35rem;
   height: 2.35rem;
@@ -126,8 +140,17 @@
   border: 1px solid #c7dfcc;
 }
 
-.gear:hover:not(:disabled) {
+.gear:hover:not(:disabled),
+.closeButton:hover {
   background: #cfe8d5;
+}
+
+.closeButton {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: 1.5rem;
+  line-height: 1;
 }
 
 .mappingLabel {
@@ -155,7 +178,6 @@
   font-size: 1rem;
 }
 
-.toolbar,
 .draftTools,
 .draftGrid,
 .searchGrid,
@@ -166,7 +188,6 @@
   gap: 0.85rem;
 }
 
-.toolbar,
 .searchGrid {
   align-items: start;
 }
@@ -335,7 +356,6 @@
 }
 
 @media (max-width: 45rem) {
-  .toolbar,
   .draftTools,
   .searchGrid,
   .reviewGrid {

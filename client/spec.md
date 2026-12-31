@@ -52,9 +52,9 @@ to FastAPI.
 | `MineMenu` | Switches between settings, Word Check, Anki, and playback with local state; when Word Check is enabled, waits for the connected socket ID before starting analysis | `POST /api/frequency/process`, Socket.IO `progress`, `word_check_complete` |
 | `ProcessSettings` | Lists inputs and submits the selected processing settings | `GET /api/io/inputs`, `GET /api/anki/configs` |
 | `WordCheckForm` | Shows each word and accepts answers via buttons or `y`/`n` | Socket.IO `word_check` → emits `word_response` |
-| `VideoPlayer` | Plays the first selected source, using sanitized styled cues but not the returned frequency map; **Create Anki Card** posts the selected card config only, so the server uses sample values, not a word from the video | `GET /api/video/stream/{src}`, `POST /api/video/subtitles/{src}`, `GET /api/anki/configs/{id}`, `POST /api/anki/decks/{id}/cards` |
+| `VideoPlayer` | Plays the first selected source using sanitized styled cues; **Export to Anki** pauses playback and drafts from the active cue, using the selected Mining preset when available | `GET /api/video/stream/{src}`, `POST /api/video/subtitles/{src}`; Anki through the exporter |
 | `AnkiCard` | Anki deck and note type browser and configuration editor for TTS, Mining, and Chat | `GET/POST /api/anki/*` |
-| `AnkiExporter` | Editable draft and explicit create or update, currently opened only from TTS | `GET /api/anki/configs`, `POST /api/anki/prepare`, `GET /api/anki/decks/{deck_id}/notes`, `POST /api/anki/decks/{deck_id}/cards`, `PUT /api/anki/decks/{deck_id}/cards/{note_id}` |
+| `AnkiExporter` | Shared editable draft and explicit Create or Update for TTS, Video Mining, Word Check and Conversation Partner replies | `GET /api/anki/configs`, `POST /api/anki/prepare`, `GET /api/anki/decks/{deck_id}/notes`, `POST /api/anki/decks/{deck_id}/cards`, `PUT /api/anki/decks/{deck_id}/cards/{note_id}` |
 | `Chat` | Spoken and typed practice with the Conversation Partner and on-demand Tutor lessons based on selected replies | `POST /api/llm/chat`, `POST /api/llm/explain`, `POST /api/speech/transcribe`, `POST /api/speech/generate` |
 | `TTS` | Clone or design a voice; generate, listen, download, or export from one Audio output section. Both modes require a vocab word (used as the filename seed), text, and language. Typing a word runs a debounced local dictionary lookup and displays its read-only definition. Clone also requires a profile and mood; Generate Voice requires a voice description and valid sampling inputs. The pencil and + icons open `VoiceProfileEditor` for the selected profile and mood or for a new profile. | `GET /api/speech/definition`, `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate`, `POST /api/anki/decks/{id}/cards` |
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
@@ -163,11 +163,20 @@ saved TTS configuration or use **Manage Anki configurations** to choose an Anki 
 and note type, then select one source value per destination field. Saving
 refreshes the export configuration list. **Set as default** in the settings
 gear saves one default mapping per source. The shared `AnkiExporter` accepts
-`tts`, `mining` or `chat` and starts with that source's default mapping for
-both Create and Update. If presets exist but none is the default, the exporter
-and Mining's Process Settings ask the learner to choose a preset. Only TTS
-mounts the exporter. Mining still creates sample cards from the Video Player,
-and Chat has no export entry point. The draft shows only mapped outputs and which
+`tts`, `mining` or `chat`. It selects the originating mode's requested
+preset if available, otherwise that mode's default, for both Create and
+Update. When neither is available, the learner must choose a preset.
+An explicitly chosen preset stays selected while it remains available,
+including after refreshing settings or reopening the same exporter.
+The popup centers its title, keeps the description and form labels left-aligned,
+and places the configuration picker and its settings gear below the description.
+The close icon stays in the upper-right corner in every mode.
+Mining's Process Settings also ask the learner to choose if there is no default.
+Video Mining drafts from the active
+subtitle. Word Check provides the selected word and its dictionary values
+without requiring a sentence. Conversation Partner replies provide their
+text plus any generated recording and loaded Tutor context. The draft
+shows only mapped outputs and which
 Anki fields receive them. **Create new card** is the default, and a
 duplicate shows a conflict without updating the existing note.
 **Find matching card to update** opens Update mode and searches the selected
@@ -177,8 +186,8 @@ draft edits and leaves the note selection empty, even for one match.
 The exporter displays the full target deck from the mapping. Choosing
 **Update existing card** automatically searches that deck if a vocab word
 or other search term is available, and switching mappings searches the
-new deck. The exporter filters the server's capped results to the
-configured note type. Edit the query and use **Find notes** to narrow the
+new deck. Search includes the configured note type so the server filters
+before limiting results. Edit the query and use **Find notes** to narrow the
 search. Pick a specific note of the configured type; presets never remember
 a target. The exporter compares draft values against the note's full saved
 values and sends only filled fields whose values differ. With no changes,
