@@ -180,7 +180,7 @@ it.each(["button", "Escape", "backdrop"] as const)(
     await openExport();
     const modal = screen.getByRole("dialog", { name: "Anki exporter" });
     const close = within(modal).getByRole("button", {
-      name: "Close Anki exporter",
+      name: "Close Anki Exporter",
     });
     expect(close).toHaveFocus();
     await within(modal).findByRole("option", { name: exportConfig.name });

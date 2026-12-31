@@ -1,4 +1,11 @@
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { faGear } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -69,11 +76,14 @@ interface AnkiExporterProps extends AnkiExportDraft {
   initialConfigId?: string;
   trigger?: boolean;
   onOpen?: () => void;
+  onClose?: () => void;
+  closeButtonRef?: Ref<HTMLButtonElement>;
 }
 
 export default function AnkiExporter({
   trigger,
   onOpen,
+  onClose,
   ...draft
 }: AnkiExporterProps) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -83,6 +93,7 @@ export default function AnkiExporter({
   const panel = (
     <AnkiExportPanel
       {...draft}
+      onClose={trigger ? close : onClose}
       chosenId={chosenId}
       onChoose={(id) => setChoice({ source: draft.source, id })}
     />
@@ -120,16 +131,7 @@ export default function AnkiExporter({
           close();
         }}
       >
-        {opened && (
-          <>
-            <div className={styles.dialogHeader}>
-              <button type="button" onClick={close}>
-                Close Anki exporter
-              </button>
-            </div>
-            {panel}
-          </>
-        )}
+        {opened && panel}
       </dialog>
     </>
   );
@@ -145,6 +147,8 @@ function AnkiExportPanel({
   sentence = initialValues.sentence ?? "",
   chosenId,
   onChoose,
+  onClose,
+  closeButtonRef,
 }: Omit<AnkiExporterProps, "trigger" | "onOpen"> & {
   chosenId?: string;
   onChoose: (id: string) => void;
@@ -526,74 +530,88 @@ function AnkiExportPanel({
 
   return (
     <section className={styles.exportPanel} aria-labelledby={id + "-heading"}>
-      <header className={`${styles.heading} ${styles.toolbar}`}>
+      <header className={styles.heading}>
         <div>
           <h2 id={id + "-heading"}>Export to Anki</h2>
-          <p>Use a saved mapping to send your draft to Anki.</p>
+          <p>
+            Choose a configuration to set the deck, note type and field
+            mappings.
+          </p>
         </div>
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor={id + "-config"}>
-            Anki configuration
-          </label>
-          <div className={styles.profileRow}>
-            <select
-              id={id + "-config"}
-              className={styles.select}
-              value={config?._id ?? ""}
-              disabled={loading || exporting || configs.length === 0}
-              onChange={(event) => {
-                setSelectedId(event.target.value);
-                onChoose(event.target.value);
-                resetTarget();
-                setStatus("");
-                setError("");
-              }}
-            >
-              <option value="" disabled>
-                {configs.length > 0
-                  ? "Choose an Anki preset"
-                  : loading
-                    ? "Loading configurations…"
-                    : "No configurations"}
-              </option>
-              {configs.map((item) => (
-                <option key={item._id} value={item._id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-            <button
-              ref={manageButton}
-              type="button"
-              aria-label="Manage Anki configurations"
-              title="Manage Anki configurations"
-              className={styles.gear}
-              aria-haspopup="dialog"
-              disabled={exporting}
-              onClick={() => {
-                setManaging(true);
-                dialog.current?.showModal();
-              }}
-            >
-              <FontAwesomeIcon icon={faGear} />
-            </button>
-          </div>
-          {config?.is_default && (
-            <p className={styles.help}>Default configuration</p>
-          )}
-          {config && (
-            <p className={`${styles.help} ${styles.deckName}`}>
-              <strong>Target deck:</strong> {config.deck_name}
-            </p>
-          )}
-          {!loading && !error && configs.length === 0 && (
-            <p className={styles.help}>
-              No saved {source === AnkiSource.TTS ? "TTS" : "Anki"}{" "}
-              configurations.
-            </p>
-          )}
-        </div>
+        {onClose && (
+          <button
+            ref={closeButtonRef}
+            type="button"
+            className={styles.closeButton}
+            aria-label="Close Anki Exporter"
+            onClick={onClose}
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+        )}
       </header>
+      <div className={styles.field}>
+        <label className={styles.label} htmlFor={id + "-config"}>
+          Anki configuration
+        </label>
+        <div className={styles.profileRow}>
+          <select
+            id={id + "-config"}
+            className={styles.select}
+            value={config?._id ?? ""}
+            disabled={loading || exporting || configs.length === 0}
+            onChange={(event) => {
+              setSelectedId(event.target.value);
+              onChoose(event.target.value);
+              resetTarget();
+              setStatus("");
+              setError("");
+            }}
+          >
+            <option value="" disabled>
+              {configs.length > 0
+                ? "Choose an Anki preset"
+                : loading
+                  ? "Loading configurations…"
+                  : "No configurations"}
+            </option>
+            {configs.map((item) => (
+              <option key={item._id} value={item._id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          <button
+            ref={manageButton}
+            type="button"
+            aria-label="Manage Anki configurations"
+            title="Manage Anki configurations"
+            className={styles.gear}
+            aria-haspopup="dialog"
+            disabled={exporting}
+            onClick={() => {
+              setManaging(true);
+              dialog.current?.showModal();
+            }}
+          >
+            <FontAwesomeIcon icon={faGear} />
+          </button>
+        </div>
+        {config?.is_default && (
+          <p className={styles.help}>Default configuration</p>
+        )}
+        {config && (
+          <p className={`${styles.help} ${styles.deckName}`}>
+            <strong>Target deck:</strong> {config.deck_name}
+          </p>
+        )}
+        {!loading && !error && configs.length === 0 && (
+          <p className={styles.help}>
+            No saved {source === AnkiSource.TTS ? "TTS" : "Anki"}{" "}
+            configurations.
+          </p>
+        )}
+      </div>
       <div className={styles.box}>
         <fieldset className={styles.mode} disabled={exporting}>
           <legend>Action</legend>

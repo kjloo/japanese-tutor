@@ -53,6 +53,19 @@ it("opens with the requested preset and prepares a word without a sentence", asy
   expect(fetchAnkiConfigs).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
   expect(onOpen).toHaveBeenCalledOnce();
+  const heading = screen.getByRole("heading", { name: "Export to Anki" });
+  const header = heading.closest("header");
+  expect(header).toContainElement(
+    screen.getByText(
+      "Choose a configuration to set the deck, note type and field mappings.",
+    ),
+  );
+  expect(header?.nextElementSibling).toContainElement(
+    screen.getByLabelText("Anki configuration"),
+  );
+  expect(header?.nextElementSibling).toContainElement(
+    screen.getByRole("button", { name: "Manage Anki configurations" }),
+  );
   expect(await screen.findByDisplayValue("to run")).toBeInTheDocument();
   expect(screen.getByLabelText("Anki configuration")).toHaveValue("video");
   expect(prepareAnkiValues).toHaveBeenCalledWith({
@@ -318,7 +331,13 @@ it("uses the explicitly chosen preset after a settings save and reopening", asyn
   expect(screen.getByLabelText("Anki configuration")).toHaveValue(
     alternate._id,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Close Anki exporter" }));
+  const close = screen.getByRole("button", { name: "Close Anki Exporter" });
+  expect(close.textContent).toBe("×");
+  expect(close.firstElementChild).toHaveAttribute("aria-hidden", "true");
+  fireEvent.click(close);
+  expect(
+    screen.queryByRole("dialog", { name: "Anki exporter" }),
+  ).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
   fireEvent(
     screen.getByRole("dialog", { name: "Anki exporter" }),

@@ -68,13 +68,7 @@
   background: #14332270;
 }
 
-.dialogHeader {
-  display: flex;
-  justify-content: flex-end;
-  padding: 0.65rem;
-}
-
-.dialogHeader + .exportPanel {
+.ankiDialog > .exportPanel {
   margin: 0;
 }
 
@@ -104,6 +98,13 @@
   resize: vertical;
 }
 
+.heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem;
+}
+
 .heading h2,
 .box h3 {
   margin: 0;
@@ -115,15 +116,12 @@
   color: #45634d;
 }
 
-.heading .help {
-  font-size: 0.8rem;
-}
-
 .deckName {
   overflow-wrap: anywhere;
 }
 
-.gear {
+.gear,
+.closeButton {
   display: grid;
   width: 2.35rem;
   height: 2.35rem;
@@ -136,8 +134,14 @@
   border: 1px solid #c7dfcc;
 }
 
-.gear:hover:not(:disabled) {
+.gear:hover:not(:disabled),
+.closeButton:hover {
   background: #cfe8d5;
+}
+
+.closeButton {
+  font-size: 1.5rem;
+  line-height: 1;
 }
 
 .mappingLabel {
@@ -165,7 +169,6 @@
   font-size: 1rem;
 }
 
-.toolbar,
 .draftTools,
 .draftGrid,
 .searchGrid,
@@ -176,7 +179,6 @@
   gap: 0.85rem;
 }
 
-.toolbar,
 .searchGrid {
   align-items: start;
 }
@@ -345,7 +347,6 @@
 }
 
 @media (max-width: 45rem) {
-  .toolbar,
   .draftTools,
   .searchGrid,
   .reviewGrid {
