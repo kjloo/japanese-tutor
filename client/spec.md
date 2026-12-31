@@ -168,9 +168,9 @@ preset if available, otherwise that mode's default, for both Create and
 Update. When neither is available, the learner must choose a preset.
 An explicitly chosen preset stays selected while it remains available,
 including after refreshing settings or reopening the same exporter.
-The popup places the configuration picker and its settings gear below the
-title and description, with left-aligned text and a close icon in the
-upper-right corner in every mode.
+The popup centers its title, keeps the description and form labels left-aligned,
+and places the configuration picker and its settings gear below the description.
+The close icon stays in the upper-right corner in every mode.
 Mining's Process Settings also ask the learner to choose if there is no default.
 Video Mining drafts from the active
 subtitle. Word Check provides the selected word and its dictionary values

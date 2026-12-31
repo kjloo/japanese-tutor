@@ -100,10 +100,15 @@
 }
 
 .heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.85rem;
+  position: relative;
+}
+
+.heading h2 {
+  display: grid;
+  align-items: center;
+  min-height: 2.35rem;
+  padding-inline: 3.2rem;
+  text-align: center;
 }
 
 .heading h2,
@@ -141,6 +146,9 @@
 }
 
 .closeButton {
+  position: absolute;
+  top: 0;
+  right: 0;
   font-size: 1.5rem;
   line-height: 1;
 }
