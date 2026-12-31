@@ -4,7 +4,6 @@ from fastapi.responses import JSONResponse
 from app.form.anki.anki_card_form import AnkiCardForm
 from app.form.anki.anki_prepare_form import AnkiPrepareForm
 from app.form.anki.anki_settings_form import AnkiSettingsForm
-from app.mapper import mongo_json_mapper
 from app.model.anki.anki_settings import AnkiSource
 from app.module.config_module import config
 from app.module.logging_module import logger
@@ -107,7 +106,7 @@ def get_anki_configs(source: str | None = None) -> dict:
     configs = anki_settings_service.get_anki_configs(
         AnkiSource(source) if source is not None else None
     )
-    return {"configs": [mongo_json_mapper.serialize_config(c) for c in configs]}
+    return {"configs": [config.to_dict() for config in configs]}
 
 
 @anki_routes.get("/configs/{config_id}")
@@ -115,7 +114,7 @@ def get_anki_config(config_id: str):
     anki_config = anki_settings_service.get_anki_config(config_id)
     if not anki_config:
         return JSONResponse({"error": "Configuration not found"}, status_code=404)
-    return {"config": mongo_json_mapper.serialize_config(anki_config)}
+    return {"config": anki_config.to_dict()}
 
 
 @anki_routes.post("/configs")
@@ -124,5 +123,5 @@ def save_anki_config(payload: dict) -> dict:
     saved = anki_settings_service.save_anki_config(form.to_model())
     return {
         "message": "Anki configuration saved successfully.",
-        "config": mongo_json_mapper.serialize_config(saved),
+        "config": saved.to_dict(),
     }

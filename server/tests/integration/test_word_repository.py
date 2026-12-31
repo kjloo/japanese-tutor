@@ -5,6 +5,7 @@ import json
 import pytest
 
 from app.model.word.word_list import WordList
+from app.module.repository_module import word_repository
 
 
 @pytest.fixture(autouse=True)
@@ -17,15 +18,13 @@ def clear_word_list():
 
 @pytest.mark.usefixtures("mongo_test")
 def test_add_words():
-    from app.repository.word.word_repository import word_repository
-
     words = ["apple", "banana", "cherry"]
     word_list = word_repository.add_words(words)
-    assert set(word_list.words) == set(words)
+    assert set(word_list) == set(words)
 
     more_words = ["banana", "date", "fig"]
     updated_word_list = word_repository.add_words(more_words)
-    assert set(updated_word_list.words) == {
+    assert set(updated_word_list) == {
         "apple",
         "banana",
         "cherry",
@@ -36,42 +35,37 @@ def test_add_words():
 
 @pytest.mark.usefixtures("mongo_test")
 def test_get_words():
-    from app.repository.word.word_repository import word_repository
-
     words = ["apple", "banana", "cherry"]
     word_list = word_repository.add_words(words)
-    assert set(word_list.words) == set(words)
+    assert set(word_list) == set(words)
     current_words = word_repository.get_words()
     assert set(current_words) == set(words)
 
 
 @pytest.mark.usefixtures("mongo_test")
 def test_get_words_empty():
-    from app.repository.word.word_repository import word_repository
-
     current_words = word_repository.get_words()
     assert current_words == []
+    assert word_repository.remove_word("missing") == []
+    assert word_repository.get_words_if_initialized() is None
 
 
 @pytest.mark.usefixtures("mongo_test")
 def test_remove_word():
-    from app.repository.word.word_repository import word_repository
-
     words = ["apple", "banana", "cherry"]
     word_repository.add_words(words)
 
     current_words = word_repository.remove_word("banana")
-    assert set(current_words.words) == {"apple", "cherry"}
+    assert set(current_words) == {"apple", "cherry"}
 
     # Removing a non-existent word should not raise an error
     current_words = word_repository.remove_word("date")
-    assert set(current_words.words) == {"apple", "cherry"}
+    assert set(current_words) == {"apple", "cherry"}
 
 
 @pytest.mark.usefixtures("mongo_test")
 def test_load_ignore_list_seeds_empty_mongodb_from_file(monkeypatch, tmp_path):
     from app.module import dictionary_module
-    from app.repository.word.word_repository import word_repository
 
     canonical = tmp_path / "server" / ".ignorelist.json"
     canonical.parent.mkdir(parents=True)

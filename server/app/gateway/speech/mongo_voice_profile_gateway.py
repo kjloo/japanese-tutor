@@ -33,6 +33,10 @@ class MongoVoiceProfileGateway(VoiceProfileGateway):
         document = VoiceProfileDocument.objects(id=profile_id).first()
         return self._to_profile(document) if document is not None else None
 
+    def get_profile_by_name(self, name: str) -> StoredProfile | None:
+        document = VoiceProfileDocument.objects(name=name).first()
+        return self._to_profile(document) if document is not None else None
+
     def save_profile(self, profile: StoredProfile) -> StoredProfile:
         document = VoiceProfileDocument(
             id=profile.id,

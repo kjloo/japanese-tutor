@@ -3,10 +3,14 @@ import json
 from queue import Queue
 from unittest.mock import Mock
 
+import pytest
+
 from app.model.frequency.word_entry import WordEntry
 from app.model.japanese_content import JapaneseContent
 from app.model.short_def import ShortDef
+from app.module import repository_module
 from app.service import word_service
+from tests.fakes.fake_word_repository import FakeWordRepository
 
 
 def test_ask_user_keeps_unknown_words_and_ignores_known_words(monkeypatch):
@@ -66,3 +70,42 @@ def test_export_to_file_writes_canonical_ignore_list_file(monkeypatch, tmp_path)
 
     assert set(exported) == {"猫", "犬"}
     assert set(json.loads(target.read_text(encoding="utf-8"))) == {"猫", "犬"}
+
+
+@pytest.mark.parametrize(
+    ("cached", "anki_words", "existing"),
+    [({"猫"}, ["犬", "猫"], ["鳥"]), (set(), [], [])],
+)
+def test_anki_sync_persists_cached_and_anki_words_in_one_write(
+    monkeypatch, cached, anki_words, existing
+):
+    repository = FakeWordRepository(existing)
+    add_words = Mock(wraps=repository.add_words)
+    monkeypatch.setattr(repository, "add_words", add_words)
+    monkeypatch.setattr(repository_module, "word_repository", repository)
+    monkeypatch.setattr(word_service, "ignore_list", cached.copy())
+    fetch = Mock(return_value=anki_words)
+    monkeypatch.setattr(word_service.anki_service, "get_cards_in_deck", fetch)
+
+    assert set(word_service.update_from_anki(123, "Expression")) == (
+        cached | set(anki_words) | set(existing)
+    )
+    fetch.assert_called_once_with(123, "Expression")
+    add_words.assert_called_once()
+    assert set(add_words.call_args.args[0]) == cached | set(anki_words)
+    assert word_service.get_ignore_list() == cached | set(anki_words)
+
+
+def test_anki_sync_propagates_storage_failure(monkeypatch):
+    repository = FakeWordRepository()
+    add_words = Mock(side_effect=RuntimeError("database unavailable"))
+    monkeypatch.setattr(repository, "add_words", add_words)
+    monkeypatch.setattr(repository_module, "word_repository", repository)
+    monkeypatch.setattr(word_service, "ignore_list", {"猫"})
+    monkeypatch.setattr(
+        word_service.anki_service, "get_cards_in_deck", Mock(return_value=["犬"])
+    )
+
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        word_service.update_from_anki(123, "Expression")
+    add_words.assert_called_once()

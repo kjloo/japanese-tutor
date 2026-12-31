@@ -4,10 +4,10 @@ from queue import Queue
 from threading import Lock
 
 from app.model.frequency.word_entry import WordEntry
+from app.module import repository_module
 from app.module.dictionary_module import ignore_list, ignore_list_file
 from app.module.logging_module import logger
 from app.module.socket_module import socketio
-from app.repository.word.word_repository import word_repository
 from app.service.anki import anki_service
 
 _pending_responses: dict[str, tuple[str, Queue[bool]]] = {}
@@ -20,25 +20,16 @@ def get_ignore_list() -> set[str]:
 
 def update_from_anki(deck_id: int, field_name: str) -> list[str]:
     """
-    Update the ignore list with words from Anki.
+    Merge Anki words into the ignore list and persist the merged list.
     :param deck_id: The ID of the Anki deck.
     :param field_name: The name of the field to extract from Anki.
-    :return: A list of words from the Anki deck.
+    :return: The stored ignore list.
     """
     anki_words = anki_service.get_cards_in_deck(deck_id, field_name)
     logger.debug(f"Words from Anki: {anki_words}")
 
-    _update_ignore_list(anki_words)
-    return list(ignore_list)
-
-
-def update_from_file() -> list[str]:
-    """
-    Update the ignore list from a file.
-    :return: A list of words from the ignore list file.
-    """
-    word_repository.add_words(list(ignore_list))
-    return word_repository.get_words()
+    ignore_list.update(anki_words)
+    return repository_module.word_repository.add_words(list(ignore_list))
 
 
 def export_to_file() -> list[str]:
@@ -95,7 +86,7 @@ def _update_ignore_list(word_list: list[str]) -> None:
     :param word_list: The list of words to be added to the ignore list.
     """
     ignore_list.update(word_list)
-    word_repository.add_words(word_list)
+    repository_module.word_repository.add_words(word_list)
 
 
 def _write_to_file(word_list: list[str]) -> None:

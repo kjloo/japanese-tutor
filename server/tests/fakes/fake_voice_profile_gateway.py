@@ -14,6 +14,12 @@ class FakeVoiceProfileGateway(VoiceProfileGateway):
         profile = self._profiles.get(profile_id)
         return profile.model_copy(deep=True) if profile is not None else None
 
+    def get_profile_by_name(self, name: str) -> StoredProfile | None:
+        for profile in self._profiles.values():
+            if profile.name == name:
+                return profile.model_copy(deep=True)
+        return None
+
     def save_profile(self, profile: StoredProfile) -> StoredProfile:
         if profile.name and any(
             current.id != profile.id and current.name == profile.name

@@ -13,6 +13,10 @@ class VoiceProfileGateway(ABC):
         pass
 
     @abstractmethod
+    def get_profile_by_name(self, name: str) -> StoredProfile | None:
+        """Return the profile with the exact name, if present."""
+
+    @abstractmethod
     def save_profile(self, profile: StoredProfile) -> StoredProfile:
         """Persist by ID, raising VoiceProfileNameConflict for a duplicate name."""
 

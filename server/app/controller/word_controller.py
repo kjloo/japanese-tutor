@@ -7,8 +7,10 @@ word_routes = APIRouter(prefix="/api/word", tags=["word"])
 
 @word_routes.post("/ignore-list/sync")
 def sync_ignore_list(payload: dict) -> dict:
-    word_service.update_from_anki(payload.get("deck_id"), payload.get("field_name"))
-    return {"ignore_list": word_service.update_from_file()}
+    words = word_service.update_from_anki(
+        payload.get("deck_id"), payload.get("field_name")
+    )
+    return {"ignore_list": words}
 
 
 @word_routes.post("/ignore-list/export")

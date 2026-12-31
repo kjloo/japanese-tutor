@@ -1,0 +1,2 @@
+class AnkiConfigConflictError(Exception):
+    pass
