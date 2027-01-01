@@ -1,4 +1,7 @@
+import { faCamera } from "@fortawesome/free-solid-svg-icons";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useId, useState } from "react";
+import AvatarCropModal from "./AvatarCropModal";
 import styles from "./Avatar.module.css";
 
 export function Avatar({
@@ -39,36 +42,70 @@ function AvatarImage({
 
 export function AvatarUpload({
   label,
+  name,
+  caption,
   src,
   onUpload,
   onRemove,
   disabled,
 }: {
   label: string;
+  name?: string;
+  caption?: string;
   src?: string;
   onUpload: (file: File) => void;
   onRemove: () => void;
   disabled?: boolean;
 }) {
   const hint = useId();
+  const captionId = useId();
+  const [photo, setPhoto] = useState<File>();
+  const preview = (
+    <Avatar src={src} name={name ?? label} label={`${label} preview`} />
+  );
+  const input = (
+    <input
+      type="file"
+      accept="image/png,image/jpeg,image/webp,image/gif"
+      aria-label={label}
+      aria-describedby={hint}
+      className={caption ? styles.fileInput : undefined}
+      disabled={disabled}
+      onChange={(event) => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (file) setPhoto(file);
+      }}
+    />
+  );
   return (
-    <div className={styles.upload}>
-      <Avatar src={src} name={label} label={`${label} preview`} />
-      <div className={styles.controls}>
-        <label>
-          {label}
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            aria-describedby={hint}
-            disabled={disabled}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) onUpload(file);
-            }}
-          />
+    <div
+      className={
+        caption ? `${styles.upload} ${styles.namedUpload}` : styles.upload
+      }
+      role={caption ? "group" : undefined}
+      aria-labelledby={caption ? captionId : undefined}
+    >
+      {caption ? (
+        <label className={styles.pictureTrigger} title={label}>
+          {preview}
+          <span className={styles.cameraBadge} aria-hidden="true">
+            <FontAwesomeIcon icon={faCamera} />
+          </span>
+          {input}
         </label>
+      ) : (
+        preview
+      )}
+      <div className={styles.controls}>
+        {caption ? (
+          <strong id={captionId}>{caption}</strong>
+        ) : (
+          <label>
+            {label}
+            {input}
+          </label>
+        )}
         <small id={hint}>
           PNG, JPEG, WebP or GIF, up to 5 MiB. Larger photos are resized to fit
           within 512 × 512 px.
@@ -79,6 +116,16 @@ export function AvatarUpload({
           </button>
         )}
       </div>
+      {photo && (
+        <AvatarCropModal
+          file={photo}
+          onCancel={() => setPhoto(undefined)}
+          onSave={(cropped) => {
+            setPhoto(undefined);
+            onUpload(cropped);
+          }}
+        />
+      )}
     </div>
   );
 }
