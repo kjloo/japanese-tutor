@@ -12,9 +12,8 @@ LLM_MODEL_NAME ?= $(or $(shell awk '/^[[:space:]]*(export[[:space:]]+)?LLM_MODEL
 	sub(/^["\047]/, ""); sub(/["\047]$$/, ""); model = $$0 \
 	} END { print model }' $(wildcard .env) </dev/null),mlx-community/Qwen3.5-9B-MLX-4bit)
 APP_USER ?= $(shell id -u):$(shell id -g)
-export DOCKER_TTS_REFERENCE_ROOT ?= $(CURDIR)/data/voices
 UVICORN := "$(VENV)/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app $(if $(wildcard .env),--env-file ../.env)
-COMPOSE := docker compose
+COMPOSE := PWD="$(CURDIR)" docker compose
 LOG_DIR := $(CURDIR)/logs
 
 # Stamp files let run/test/lint targets bootstrap their own setup only when
@@ -32,6 +31,7 @@ MLX_STAMP := $(MLX_VENV)/.setup-stamp
 help: ## 📖 Show developer commands
 	@printf '%s\n' 'Local: make setup && make dev (http://localhost:5173)' \
 		'Docker: make docker/run (http://localhost:8000)' \
+		'Chat + TTS (Apple Silicon): make sidecars/run, then make server/run LLM_PROVIDER=mlx in another terminal.' \
 		'Not sure where to start? Run make doctor.'
 	@awk '/^##@/ { printf "\n%s\n", substr($$0, 5); next } /^[a-zA-Z][a-zA-Z0-9_\/.-]*:.*## / { split($$0, a, "## "); sub(/:.*/, "", a[1]); printf "  %-24s %s\n", a[1], a[2] }' Makefile
 

@@ -62,6 +62,10 @@ See the [client feature spec](client/spec.md#components) for interaction details
     `mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16`
   `make sidecars/run` starts both sidecars in one foreground command;
   `make sidecar/run` and `make tts-sidecar/run` start them individually.
+  In a second terminal, `make server/run LLM_PROVIDER=mlx`,
+  `make dev LLM_PROVIDER=mlx`, or `make docker/run LLM_PROVIDER=mlx`
+  enables both API features. `/api/llm/status` and `/api/speech/status`
+  report provider connectivity, not whether inference will succeed.
 - **Infra**: MongoDB runs via Docker Compose on macOS and Linux
   (`make infra/up`). The API and UI share the same workflow on both
   platforms: `make dev` runs the API and Vite locally; `make docker/run`
@@ -85,8 +89,9 @@ See the [client feature spec](client/spec.md#components) for interaction details
   Make commands and `.env` variables. It ends with a checklist of launch
   mode and feature status (mining, Anki, each chat provider, TTS) for the
   selected `LLM_PROVIDER`, based on keys and default listening ports; custom
-  server URLs are reported as unchecked. Failed core or local requirements
-  exit nonzero; local-only failures do not block Docker mode.
+  server URLs are reported as unchecked for the corresponding launch mode,
+  without requiring a local sidecar for that endpoint. Failed core or local
+  requirements exit nonzero; local-only failures do not block Docker mode.
   `make processes` lists project-related app, sidecar, and Compose
   processes across checkouts; `make processes/stop` stops them.
   Optional direnv loads `.env` and activates the server
@@ -110,8 +115,10 @@ See the [client feature spec](client/spec.md#components) for interaction details
   `tts.voices_dir` overrides it) holds the local S3 objects: clone avatars
   and each mood's original and edited reference WAVs. MongoDB stores
   profile metadata and the keys that reference those objects. In Docker,
-  Make defaults `DOCKER_TTS_REFERENCE_ROOT` to the host checkout's `data/voices/` so the
-  sidecar can open the reference WAVs. Generated TTS MP3s land in
+  Compose defaults the reference root to the host checkout's `data/voices/`
+  when run from the checkout root. Set `DOCKER_TTS_REFERENCE_ROOT` in the
+  shell or root `.env` if the sidecar sees the WAVs at another path.
+  Generated TTS MP3s land in
   `server/output/tts/` and are served at `/api/speech/output/`. Mining outputs
   use separate source directories under `server/output/mine/`.
 

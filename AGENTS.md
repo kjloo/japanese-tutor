@@ -40,6 +40,16 @@ and services not yet started are advisory.
 
 ## Running the Project
 
+### Chat and TTS quickstart
+
+On Apple Silicon, from the checkout, run `make sidecars/run` in one terminal.
+In another, run `make server/run LLM_PROVIDER=mlx` for API only,
+`make dev LLM_PROVIDER=mlx` for API + Vite, or
+`make docker/run LLM_PROVIDER=mlx` for the bundled stack. Check
+`/api/llm/status` and `/api/speech/status` on port 8000 for connectivity.
+For Ollama/OpenRouter chat plus MLX audio or a Linux API using a remote Mac,
+see the [README quickstart](README.md#quickstart-with-chat--tts).
+
 ### Choosing an LLM mode
 
 After setup, use one of these local commands (substitute `make docker/run`
@@ -70,8 +80,7 @@ make docker/stop  # stop Compose, keeping MongoDB data
 
 In this repo, “native on Mac” means only the optional Apple Silicon MLX
 sidecars. The API and UI share the same local workflow on macOS and Linux,
-with MongoDB managed by Docker Compose. To use MLX, run
-`make dev LLM_PROVIDER=mlx` and `make sidecar/run` in separate terminals.
+with MongoDB managed by Docker Compose.
 See the [Apple Silicon setup](README.md#apple-silicon-mlx-setup) for TTS
 and for configuring the API and LLM sidecar with `LLM_MODEL_NAME`.
 

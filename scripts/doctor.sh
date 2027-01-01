@@ -161,6 +161,11 @@ probe_service() {
         state=$warn detail="not checked; $url_var points to a configured server"
         return
     fi
+    probe_listener "$port" "$hint"
+}
+
+probe_listener() {
+    local port=$1 hint=$2
     port_status "$port"
     case $? in
         0)
@@ -175,10 +180,38 @@ probe_service() {
     esac
 }
 
+sidecar_override() {
+    local url_var=$1 port=$2 mode=$3 url host
+    if [[ $mode == docker ]]; then
+        url_var=DOCKER_$url_var
+        host=host.docker.internal
+    else
+        host=localhost
+    fi
+    url=$(env_file_value "$url_var")
+    url=${url%/}
+    [[ -n $url && $url != "http://$host:$port/v1" ]] || return 1
+    [[ $mode != local || $url != "http://127.0.0.1:$port/v1" ]] || return 1
+    printf '%s\n' "$url_var"
+}
+
+report_sidecar_overrides() {
+    local label=$1 local_override=$2 docker_override=$3
+    if [[ -n $local_override ]]; then
+        report WARN "$label: configured endpoint for local API ($local_override)" 'Endpoint not checked.'
+    fi
+    if [[ -n $docker_override ]]; then
+        report WARN "$label: configured endpoint for Docker ($docker_override)" 'Endpoint not checked.'
+    fi
+}
+
 probe_sidecar() {
-    local url_var=$1 port=$2 target=$3 hint url_name=$1
-    if [[ $mode == docker ]]; then url_name=DOCKER_$url_var; fi
-    if [[ $mlx_platform_ok != true && -z $(env_file_value "$url_name") ]]; then
+    local url_var=$1 port=$2 target=$3 hint override
+    if override=$(sidecar_override "$url_var" "$port" "$mode"); then
+        state=$warn detail="not checked; $override points to a configured server"
+        return
+    fi
+    if [[ $mlx_platform_ok != true ]]; then
         state=$skip detail='the MLX sidecar needs an arm64 shell on Apple Silicon macOS'
         return
     fi
@@ -186,7 +219,7 @@ probe_sidecar() {
     if [[ $mlx_venv_ok != true ]]; then
         hint="run make sidecar/setup$python_arg, then make $target$python_arg"
     fi
-    probe_service "$url_var" "$port" "$hint"
+    probe_listener "$port" "$hint"
 }
 
 model_feature() {
@@ -330,32 +363,56 @@ case $ollama_port_status in
     1) report WARN 'Ollama: no listener on the default port :11434' 'Start the local Ollama app or run ollama serve; for a different server, see README.' ;;
     2) report SKIP 'Ollama: no listener tool' "Run $install lsof to check ports." ;;
 esac
-printf 'MLX (LLM_PROVIDER=mlx): run make sidecar/setup%s and make sidecar/run%s on Apple Silicon macOS.\n' "$python_arg" "$python_arg"
 mlx_platform_ok=false
 mlx_venv_ok=false
 mlx_chat_listening=false
+local_chat_override=$(sidecar_override LLM_SERVER_URL 8080 local)
+docker_chat_override=$(sidecar_override LLM_SERVER_URL 8080 docker)
+local_audio_override=$(sidecar_override TTS_SERVER_URL 8081 local)
+docker_audio_override=$(sidecar_override TTS_SERVER_URL 8081 docker)
+mlx_chat_uses_default=true
+mlx_audio_uses_default=true
+if [[ -n $local_chat_override && -n $docker_chat_override ]]; then
+    mlx_chat_uses_default=false
+fi
+if [[ -n $local_audio_override && -n $docker_audio_override ]]; then
+    mlx_audio_uses_default=false
+fi
+report_sidecar_overrides 'MLX chat' "$local_chat_override" "$docker_chat_override"
+if [[ $mlx_chat_uses_default == true ]]; then
+    printf 'MLX (LLM_PROVIDER=mlx): for a launch mode using the default URL, run make sidecar/setup%s and make sidecar/run%s on Apple Silicon macOS.\n' "$python_arg" "$python_arg"
+fi
 if [[ $platform == Darwin && $arch == arm64 ]]; then
     mlx_platform_ok=true
     report OK 'Apple Silicon macOS (arm64 shell)'
-    check WARN 'MLX venv is current with requirements-mlx.txt' "Run make sidecar/setup$python_arg." make_check _sidecar/ready
-    mlx_venv_ok=$last_check_passed
-    sidecar_port 'MLX chat' 8080 sidecar/run
-    mlx_chat_listening=$sidecar_port_passed
+    if [[ $mlx_chat_uses_default == true || $mlx_audio_uses_default == true ]]; then
+        check WARN 'MLX venv is current with requirements-mlx.txt' "Run make sidecar/setup$python_arg." make_check _sidecar/ready
+        mlx_venv_ok=$last_check_passed
+    fi
+    if [[ $mlx_chat_uses_default == true ]]; then
+        sidecar_port 'MLX chat' 8080 sidecar/run
+        mlx_chat_listening=$sidecar_port_passed
+    fi
 elif [[ $platform == Darwin && $(sysctl -n hw.optional.arm64 2>/dev/null) == 1 ]]; then
-    report WARN 'Apple Silicon detected; shell is not arm64' "Run arch -arm64 zsh, then make doctor$python_arg."
-else
+    if [[ $mlx_chat_uses_default == true ]]; then
+        report WARN 'Apple Silicon detected; shell is not arm64' "To run the sidecar here, run arch -arm64 zsh, then make doctor$python_arg."
+    fi
+elif [[ $mlx_chat_uses_default == true ]]; then
     report SKIP 'Apple Silicon MLX chat is not available on this platform'
 fi
 
 printf '\nTTS voice cloning (optional)\n'
-printf 'Requires an app launch with any provider other than none and the MLX audio sidecar on Apple Silicon macOS.\n'
-printf 'Run make sidecar/setup%s for the shared MLX venv, then make tts-sidecar/run%s on :8081.\n' "$python_arg" "$python_arg"
+printf 'Requires an app launch with any provider other than none and a reachable MLX audio sidecar.\n'
 mlx_audio_listening=false
-if [[ $platform == Darwin && $arch == arm64 ]]; then
-    sidecar_port 'MLX audio' 8081 tts-sidecar/run
-    mlx_audio_listening=$sidecar_port_passed
-else
-    report SKIP 'Apple Silicon MLX audio is not available in this shell'
+report_sidecar_overrides 'MLX audio' "$local_audio_override" "$docker_audio_override"
+if [[ $mlx_audio_uses_default == true ]]; then
+    printf 'For a launch mode using the default URL, run make sidecar/setup%s on Apple Silicon macOS, then make tts-sidecar/run%s on :8081.\n' "$python_arg" "$python_arg"
+    if [[ $mlx_platform_ok == true ]]; then
+        sidecar_port 'MLX audio' 8081 tts-sidecar/run
+        mlx_audio_listening=$sidecar_port_passed
+    else
+        report SKIP 'Apple Silicon MLX audio is not available in this shell'
+    fi
 fi
 voices_dir=${TTS_VOICES_DIR:-data/voices}
 if [[ -d $voices_dir ]]; then
@@ -467,41 +524,58 @@ printf '    4. Set OLLAMA_SERVER_URL in `.env` only if local Ollama is not at ht
 printf '    5. Restart with `make dev` or `make docker/run`.\n'
 
 printf '\nMLX chat\n'
-if [[ $mlx_platform_ok != true ]]; then
-    printf '  Missing now: an arm64 Apple Silicon shell.\n'
-elif [[ $mlx_venv_ok != true ]]; then
-    printf '  Missing now: the MLX virtual environment is absent or stale.\n'
-elif [[ $mlx_chat_listening != true ]]; then
-    printf '  Missing now: the MLX chat sidecar is not listening on :8080.\n'
-else
-    printf '  Detected: the MLX chat sidecar is listening on :8080.\n'
+if [[ -n $local_chat_override || -n $docker_chat_override ]]; then
+    printf '  Use the configured endpoint for its launch mode; no local chat sidecar is needed in that mode.\n'
+    printf '  Set LLM_PROVIDER=mlx and match LLM_MODEL_NAME to the model served by that endpoint.\n'
+    printf '  Restart the app, then check /api/llm/status.\n'
 fi
-printf '  To enable on Apple Silicon macOS:\n'
-printf '    1. Run `make sidecar/setup%s` if the MLX environment is absent or stale.\n' "$python_arg"
-printf '    2. Run `make sidecar/run%s` and keep that terminal open.\n' "$python_arg"
-printf '    3. Add or update these lines in `.env`:\n'
-printf '       LLM_PROVIDER=mlx\n'
-printf '       LLM_MODEL_NAME=mlx-community/Qwen3.5-9B-MLX-4bit\n'
-printf '    4. Change LLM_MODEL_NAME in `.env` if you want another MLX model.\n'
-printf '    5. Set LLM_SERVER_URL in `.env` only for a nondefault local sidecar; use DOCKER_LLM_SERVER_URL for Docker.\n'
-printf '    6. Restart the app with `make dev%s` or `make docker/run`.\n' "$python_arg"
+if [[ $mlx_chat_uses_default == true ]]; then
+    if [[ $mlx_platform_ok != true ]]; then
+        printf '  Missing now: an arm64 Apple Silicon shell.\n'
+    elif [[ $mlx_venv_ok != true ]]; then
+        printf '  Missing now: the MLX virtual environment is absent or stale.\n'
+    elif [[ $mlx_chat_listening != true ]]; then
+        printf '  Missing now: the MLX chat sidecar is not listening on :8080.\n'
+    else
+        printf '  Detected: the MLX chat sidecar is listening on :8080.\n'
+    fi
+    printf '  To enable on Apple Silicon macOS:\n'
+    printf '    1. Run `make sidecar/setup%s` if the MLX environment is absent or stale.\n' "$python_arg"
+    printf '    2. Run `make sidecar/run%s` and keep that terminal open.\n' "$python_arg"
+    printf '    3. Add or update these lines in `.env`:\n'
+    printf '       LLM_PROVIDER=mlx\n'
+    printf '       LLM_MODEL_NAME=mlx-community/Qwen3.5-9B-MLX-4bit\n'
+    printf '    4. Change LLM_MODEL_NAME in `.env` if you want another MLX model.\n'
+    printf '    5. Set LLM_SERVER_URL in `.env` for a custom sidecar endpoint; use DOCKER_LLM_SERVER_URL for Docker.\n'
+    printf '    6. Restart the app with `make dev%s` or `make docker/run`.\n' "$python_arg"
+fi
 
 printf '\nTTS voice cloning\n'
-if [[ $mlx_audio_listening != true ]]; then
-    printf '  Missing now: the MLX audio sidecar is not listening on :8081.\n'
-else
-    printf '  Detected: the MLX audio sidecar is listening on :8081.\n'
+if [[ -n $local_audio_override || -n $docker_audio_override ]]; then
+    printf '  Use the configured endpoint for its launch mode; no local audio sidecar is needed in that mode.\n'
+    printf '  For remote voice cloning, sync the WAVs to the sidecar host and set TTS_REFERENCE_ROOT or DOCKER_TTS_REFERENCE_ROOT for the launch mode.\n'
+fi
+if [[ $mlx_audio_uses_default == true ]]; then
+    if [[ $mlx_audio_listening != true ]]; then
+        printf '  Missing now: the MLX audio sidecar is not listening on :8081.\n'
+    else
+        printf '  Detected: the MLX audio sidecar is listening on :8081.\n'
+    fi
 fi
 if [[ -z $configured_provider || $configured_provider == none ]]; then
     printf '  Missing now: LLM_PROVIDER is unset or `none`, so the TTS and Chat APIs are disabled.\n'
 fi
 printf '  To enable:\n'
 printf '    1. Choose any chat provider other than `none` and set it in `.env`, for example `LLM_PROVIDER=openrouter` or `LLM_PROVIDER=mlx`.\n'
-printf '    2. Run `make sidecar/setup%s` if the shared MLX environment is absent or stale.\n' "$python_arg"
-printf '    3. Run `make tts-sidecar/run%s` and keep that terminal open.\n' "$python_arg"
-printf '    4. Set TTS_SERVER_URL in `.env` only for a nondefault local sidecar; use DOCKER_TTS_SERVER_URL for Docker.\n'
-printf '    5. Set TTS_VOICES_DIR in `.env` only if voice profiles live somewhere other than data/voices/.\n'
-printf '    6. Restart the app with `make dev%s` or `make docker/run`.\n' "$python_arg"
+if [[ $mlx_audio_uses_default == false ]]; then
+    printf '    2. Restart the app, then check /api/speech/status.\n'
+else
+    printf '    2. Run `make sidecar/setup%s` if the shared MLX environment is absent or stale.\n' "$python_arg"
+    printf '    3. Run `make tts-sidecar/run%s` and keep that terminal open.\n' "$python_arg"
+    printf '    4. Set TTS_SERVER_URL in `.env` for a custom sidecar endpoint; use DOCKER_TTS_SERVER_URL for Docker.\n'
+    printf '    5. Set TTS_VOICES_DIR in `.env` only if voice profiles live somewhere other than data/voices/.\n'
+    printf '    6. Restart the app with `make dev%s` or `make docker/run`.\n' "$python_arg"
+fi
 
 selected_provider=$(printf '%s' "${configured_provider:-none}" | tr '[:upper:]' '[:lower:]')
 startup_blocker=
