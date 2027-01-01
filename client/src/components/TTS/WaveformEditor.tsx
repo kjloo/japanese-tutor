@@ -506,7 +506,7 @@ export default function WaveformEditor({
                     Trim {edge} (s)
                     <input
                       key={value}
-                      defaultValue={Number(value.toFixed(6))}
+                      defaultValue={value}
                       type="number"
                       min="0"
                       max={duration}
@@ -518,9 +518,7 @@ export default function WaveformEditor({
                           !Number.isFinite(next)
                         )
                           trim(edge, next);
-                        event.currentTarget.value = String(
-                          Number(value.toFixed(6)),
-                        );
+                        event.currentTarget.value = String(value);
                       }}
                       onKeyDown={(event) => {
                         if (event.key === "Enter") {
