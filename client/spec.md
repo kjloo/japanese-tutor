@@ -171,8 +171,9 @@ it. Closing discards unsaved draft edits but leaves the generated clip
 available on the TTS page. The vocab word used to generate the clip seeds
 the mapped draft and the editable Update note search. The definition selected
 when generating the clip, including line breaks and numbering, seeds the
-mapped definition for that word; the
-learner still selects the exact note before saving. After a configuration
+mapped definition. If the lookup was still pending, the draft uses the
+completed selection only if it is for the clip's word. The learner still
+selects the exact note before saving. After a configuration
 loads, the exporter prepares suggestions only if the mapping needs them:
 furigana, translation, dictionary values, or word audio. Preparation uses
 the vocab word (or the first candidate when no word was provided) and

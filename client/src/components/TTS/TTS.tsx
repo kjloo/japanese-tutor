@@ -1072,7 +1072,12 @@ const TTS: FunctionComponent = () => {
             audioFilename={mp3Filename}
             sentence={generatedSpeech.text}
             initialWord={generatedSpeech.vocabWord}
-            initialWordDefinition={generatedSpeech.definition}
+            initialWordDefinition={
+              generatedSpeech.definition ??
+              (generatedSpeech.vocabWord === vocabWord
+                ? selectedDefinition
+                : undefined)
+            }
             wordAudioVoice={generatedSpeech.voice}
           />
         </dialog>

@@ -242,6 +242,58 @@ it("keeps the original sense numbers and preserves the selected lines in the Ank
   );
 });
 
+it.each([false, true])(
+  "exports a late definition only for the clip's word (changed word: %s)",
+  async (changedWord) => {
+    let finishDefinition!: (definitions: string[]) => void;
+    const preparedDefinition = "unusual occurrence; variation; mutation";
+    vi.mocked(fetchSentenceWords).mockResolvedValue(["変異", "犬"]);
+    vi.mocked(fetchDefinition).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishDefinition = resolve;
+      }),
+    );
+    vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([
+      {
+        ...exportConfig,
+        settings: { Word: "kanji", Definition: "definition" },
+      },
+    ]);
+    vi.mocked(prepareAnkiValues).mockResolvedValueOnce({
+      sentence_furigana: "",
+      translation: null,
+      selected_word: "変異",
+      words: [
+        {
+          word: "変異",
+          values: { kanji: "変異", definition: preparedDefinition },
+        },
+      ],
+      values: { kanji: "変異", definition: preparedDefinition },
+    });
+    await generateClip("変異が起きた。", "変異");
+    const preview = screen.getByLabelText("Definition");
+    expect(preview).toHaveValue("");
+    await act(async () =>
+      finishDefinition(["unusual occurrence", "variation", "mutation"]),
+    );
+    await waitFor(() => expect(preview).toHaveValue("unusual occurrence"));
+    if (changedWord) {
+      vi.mocked(fetchDefinition).mockResolvedValueOnce(["dog"]);
+      fireEvent.change(screen.getByLabelText("Vocab word"), {
+        target: { value: "犬" },
+      });
+      await waitFor(() => expect(preview).toHaveValue("dog"));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
+    const panel = within(screen.getByRole("dialog", { name: "Anki exporter" }));
+    await panel.findByRole("option", { name: "変異" });
+    expect(panel.getByLabelText("Word definition")).toHaveValue(
+      changedWord ? preparedDefinition : "unusual occurrence",
+    );
+  },
+);
+
 it.each(["clone", "generate"] as const)(
   "generates %s audio for a greeting after finding no vocabulary",
   async (mode) => {
