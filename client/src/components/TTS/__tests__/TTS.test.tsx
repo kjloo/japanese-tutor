@@ -182,7 +182,13 @@ it("keeps the original sense numbers and preserves the selected lines in the Ank
   expect(preview).toHaveValue("unusual occurrence");
   fireEvent.click(first);
   expect(preview).toHaveValue("");
-  fireEvent.click(third);
+  dropdown.focus();
+  const thirdLabelText = screen.getByText("3. mutation");
+  if (fireEvent.mouseDown(thirdLabelText)) dropdown.blur();
+  expect(thirdLabelText).toBeVisible();
+  fireEvent.click(thirdLabelText);
+  expect(third).toBeChecked();
+  expect(dropdown).toHaveAttribute("aria-expanded", "true");
   expect(preview).toHaveValue("mutation");
   fireEvent.click(first);
   expect(preview).toHaveValue(definition);
@@ -191,6 +197,9 @@ it("keeps the original sense numbers and preserves the selected lines in the Ank
   fireEvent.keyDown(third, { key: "Escape" });
   expect(dropdown).toHaveAttribute("aria-expanded", "false");
   expect(dropdown).toHaveFocus();
+  fireEvent.click(dropdown);
+  act(() => preview.focus());
+  expect(dropdown).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(dropdown);
   fireEvent.pointerDown(preview);
   expect(dropdown).toHaveAttribute("aria-expanded", "false");

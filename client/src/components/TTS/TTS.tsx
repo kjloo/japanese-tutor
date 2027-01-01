@@ -662,7 +662,14 @@ const TTS: FunctionComponent = () => {
                 hidden={!sensesOpen}
               >
                 {currentLookup.senses.map((sense, index) => (
-                  <label key={sense} className={styles.senseChoice}>
+                  <label
+                    key={sense}
+                    className={styles.senseChoice}
+                    onMouseDown={(event) => {
+                      if (!(event.target instanceof HTMLInputElement))
+                        event.preventDefault();
+                    }}
+                  >
                     <input
                       type="checkbox"
                       checked={currentLookup.selected.includes(index)}
