@@ -141,6 +141,19 @@ def test_disconnected_sid_cannot_register_next_prompt(
     update.assert_not_called()
 
 
+def test_disconnected_sid_cancels_word_check_with_no_entries(monkeypatch):
+    socket = word_service.socketio
+    emit = Mock()
+    monkeypatch.setattr(socket, "is_connected", lambda sid: sid != "departed")
+    monkeypatch.setattr(socket, "emit", emit)
+
+    with pytest.raises(word_service.WordCheckCancelledError):
+        word_service.ask_user({}, "departed")
+
+    assert word_service.ask_user({}, "active") == {}
+    emit.assert_not_called()
+
+
 def test_export_to_file_writes_canonical_ignore_list_file(monkeypatch, tmp_path):
     target = tmp_path / "server" / ".ignorelist.json"
     monkeypatch.setattr(word_service, "ignore_list", {"猫", "犬"})

@@ -77,6 +77,9 @@ def ask_user(entries: dict[str, WordEntry], sid: str) -> dict[str, WordEntry]:
     Asks user if they already know the word and waits for their response.
     Removes words with a True response from the entries and adds them to the ignore list.
     """
+    if not socketio.is_connected(sid):
+        raise WordCheckCancelledError
+
     for word in list(entries):
         logger.debug(f"Requesting user input for word: {word}")
         response: Queue[bool | _WordCheckSignal] = Queue(maxsize=1)
