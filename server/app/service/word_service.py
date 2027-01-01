@@ -1,4 +1,5 @@
 import json
+from enum import Enum, auto
 from pathlib import Path
 from queue import Queue
 from threading import Lock
@@ -10,7 +11,16 @@ from app.module.logging_module import logger
 from app.module.socket_module import socketio
 from app.service.anki import anki_service
 
-_pending_responses: dict[str, tuple[str, Queue[bool]]] = {}
+
+class WordCheckCancelledError(Exception):
+    pass
+
+
+class _WordCheckSignal(Enum):
+    CANCELLED = auto()
+
+
+_pending_responses: dict[str, tuple[str, Queue[bool | _WordCheckSignal]]] = {}
 _pending_lock = Lock()
 
 
@@ -54,22 +64,38 @@ def _handle_response(sid: str, response: dict) -> None:
         pending[1].put_nowait(response["answer"])
 
 
+@socketio.on("disconnect")
+def _handle_disconnect(sid: str, _reason: str) -> None:
+    with _pending_lock:
+        pending = _pending_responses.pop(sid, None)
+        if pending is not None:
+            pending[1].put_nowait(_WordCheckSignal.CANCELLED)
+
+
 def ask_user(entries: dict[str, WordEntry], sid: str) -> dict[str, WordEntry]:
     """
     Asks user if they already know the word and waits for their response.
     Removes words with a True response from the entries and adds them to the ignore list.
     """
+    if not socketio.is_connected(sid):
+        raise WordCheckCancelledError
+
     for word in list(entries):
         logger.debug(f"Requesting user input for word: {word}")
-        response: Queue[bool] = Queue(maxsize=1)
+        response: Queue[bool | _WordCheckSignal] = Queue(maxsize=1)
         with _pending_lock:
+            if not socketio.is_connected(sid):
+                raise WordCheckCancelledError
             if sid in _pending_responses:
                 raise RuntimeError("Word Check is already waiting for this socket.")
             _pending_responses[sid] = (word, response)
 
         try:
             socketio.emit("word_check", entries[word].to_word_check_dict(), to=sid)
-            if response.get():
+            answer = response.get()
+            if answer is _WordCheckSignal.CANCELLED:
+                raise WordCheckCancelledError
+            if answer is True:
                 entries.pop(word, None)
                 _update_ignore_list([word])
         finally:
