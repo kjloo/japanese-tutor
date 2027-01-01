@@ -4,6 +4,44 @@ Mine vocabulary from Japanese text and subtitled media, track words you know,
 and turn words into Anki cards. Chat and text-to-speech (TTS) are optional;
 you do not need a model, API key, or Apple Silicon for the core app.
 
+## Quickstart with Chat & TTS
+
+On an **Apple Silicon Mac (macOS 14+, native arm64 shell)**, install Git LFS,
+Make, Python 3.13, and Docker with Compose 2.24+. Install FFmpeg and C/C++
+build tools for a host API and Node.js 24 with npm for Vite. See
+[local prerequisites](#quickstart) for installation commands.
+
+```sh
+git lfs install
+git clone https://github.com/kjloo/japanese-tutor.git
+cd japanese-tutor
+git lfs pull
+```
+
+In **Terminal 1**, run `make sidecars/run`. Keep it open. In **Terminal 2**,
+from the checkout, choose one:
+
+| What to run | Command | Where to open it |
+| --- | --- | --- |
+| API only | `make server/run LLM_PROVIDER=mlx` | http://localhost:8000/docs |
+| API + Vite UI | `make dev LLM_PROVIDER=mlx` | http://localhost:5173 |
+| Docker (API + bundled UI) | `make docker/run LLM_PROVIDER=mlx` | http://localhost:8000 |
+
+No separate setup command or `.env` is needed with the defaults. Allow time
+for the first model downloads. Check [chat status](http://localhost:8000/api/llm/status)
+and [speech status](http://localhost:8000/api/speech/status) for provider
+connectivity. If you launched the UI, send a Chat message and try
+**TTS → Generate Voice** to verify inference. If the Docker app cannot
+reach the host sidecars, see [provider networking](#choosing-an-llm-mode).
+
+- **Ollama or OpenRouter for chat:** Run `make tts-sidecar/run` instead of
+  both sidecars and select `LLM_PROVIDER=ollama` or `LLM_PROVIDER=openrouter`
+  after [configuring the chat provider](#choosing-an-llm-mode).
+- **Linux API or Docker:** Start the sidecars on an Apple Silicon Mac with
+  `make sidecars/run MLX_HOST=<Mac-LAN-IP>` on a trusted network. Use the remote
+  MLX block in [`.env.example`](.env.example) to point the Linux app at the
+  Mac. For voice cloning, see [sharing reference WAVs](#voice-storage).
+
 ## Quickstart
 
 **Requirements:** Git with Git LFS and Make. Run `git lfs install` once
@@ -240,23 +278,12 @@ that the selected model will generate a reply.
 
 #### Apple Silicon MLX setup
 
-Only the optional MLX sidecars are Mac-native; MongoDB still runs in Docker
-Compose. Start with an Apple Silicon Mac (M1 or newer) on **macOS 14+**, a
-native shell (`uname -m` should print `arm64`, not `x86_64` under Rosetta),
-Docker running, and `make setup` completed.
-
-From the repo root:
-
-1. Run `make sidecar/setup` once to install `mlx-lm` and `mlx-audio` into
-   the shared `.direnv/mlx` environment.
-2. **Terminal 1:** Run `make sidecars/run` to start both the MLX LLM on port
-   `8080` and MLX audio on port `8081`. The default LLM is
-   `mlx-community/Qwen3.5-9B-MLX-4bit`. To run only one sidecar, use
-   `make sidecar/run` or `make tts-sidecar/run` instead.
-3. **Terminal 2:** Run `make dev LLM_PROVIDER=mlx` to start MongoDB via
-   Compose, the API on port `8000`, and the UI at **http://localhost:5173**.
-
-Keep the terminals running. Allow time for the first model downloads.
+Follow the [two-terminal Chat & TTS quickstart](#quickstart-with-chat--tts).
+Only the optional MLX sidecars are Mac-native; MongoDB still runs in
+Docker Compose. The sidecar targets install `mlx-lm` and `mlx-audio` into
+the shared `.direnv/mlx` environment when needed. Chat listens on port
+`8080`, audio on `8081`. To run only one sidecar, use `make sidecar/run`
+or `make tts-sidecar/run`.
 
 - **16 GB or more of unified memory:** Start with the default
   `mlx-community/Qwen3.5-9B-MLX-4bit` alongside the TTS sidecar.
@@ -369,7 +396,7 @@ profiles. To bring over profiles from an existing `voices.json`, see the
 | --- | --- | --- | --- |
 | `TTS_VOICES_DIR` | Local API (YAML `tts.voices_dir`) | `data/voices/` (relative paths start at the repo root) | You keep profiles elsewhere. Docker fixes it at `/data/voices`, bind-mounted from `./data/voices`. |
 | `TTS_REFERENCE_ROOT` | Local API | Unset: the sidecar gets the API's own WAV paths | The sidecar sees the voices directory at another path. |
-| `DOCKER_TTS_REFERENCE_ROOT` | API in Docker (passed as `TTS_REFERENCE_ROOT`) | The checkout's `data/voices/` (set by Make) | You run `docker compose` directly or the sidecar sees another path. |
+| `DOCKER_TTS_REFERENCE_ROOT` | API in Docker (passed as `TTS_REFERENCE_ROOT`) | The checkout's `data/voices/` | The sidecar sees another path. Set it in the root `.env` or shell. |
 
 **Legacy voices.** Current versions never read `my_dataset/`; it remains
 gitignored so archived recordings are not committed accidentally. To migrate
@@ -383,8 +410,8 @@ example after a container wrote it as root.
 
 **Docker.** `make docker/run` runs the container as your user, so files in
 `data/voices/` stay yours. The sidecar opens each WAV at its host path, so
-with plain `docker compose`, export `APP_USER=$(id -u):$(id -g)` and an
-absolute `DOCKER_TTS_REFERENCE_ROOT` yourself.
+run plain `docker compose` from the checkout root and export
+`APP_USER=$(id -u):$(id -g)` to preserve file ownership.
 
 **Remote sidecar.** The sidecar reads reference audio from its own disk.
 Copy the voices directory to the sidecar host with the same relative paths

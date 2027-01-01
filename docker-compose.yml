@@ -35,7 +35,7 @@ services:
       OPENROUTER_BASE_URL:
       TTS_SERVER_URL: ${DOCKER_TTS_SERVER_URL:-http://host.docker.internal:8081/v1}
       TTS_VOICES_DIR: /data/voices
-      TTS_REFERENCE_ROOT: ${DOCKER_TTS_REFERENCE_ROOT:-}
+      TTS_REFERENCE_ROOT: ${DOCKER_TTS_REFERENCE_ROOT:-${PWD}/data/voices}
     extra_hosts:
       - host.docker.internal:host-gateway
     volumes:

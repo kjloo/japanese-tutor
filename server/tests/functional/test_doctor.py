@@ -302,27 +302,99 @@ def test_doctor_warns_when_voice_profiles_are_not_writable(tmp_path):
     assert f"sudo chown -R {os.getuid()}:{os.getgid()} data/voices" in output
 
 
-def _docker_summary(tmp_path, *, platform="Linux", listening=(), env_file=None):
+def _ready_doctor(tmp_path, *, platform="Linux", listening=(), env_file=None):
     def setup(voices):
         (tmp_path / "dictionaries").mkdir()
         for filename in ("unidic-3.10.zip", "jmdict_english.zip"):
             (tmp_path / "dictionaries" / filename).write_bytes(b"PK")
+        for directory in ("server/input", "server/output"):
+            (tmp_path / directory).mkdir(parents=True)
+        (tmp_path / "server/.ignorelist.json").write_text("[]")
+        venv = tmp_path / ".direnv/python-3.13"
+        for directory, names in (
+            (venv / "bin", ("pip", "python", "uvicorn", "pytest", "ruff", "black")),
+            (
+                tmp_path / "client/node_modules/.bin",
+                ("vite", "vitest", "eslint", "prettier"),
+            ),
+        ):
+            directory.mkdir(parents=True)
+            for name in names:
+                binary = directory / name
+                binary.write_text(f"#!{venv}/bin/python\n")
+                binary.chmod(0o755)
+            (directory.parent / ".setup-stamp").touch()
         if env_file is not None:
             (tmp_path / ".env").write_text(env_file)
 
     ports = "".join(f'*":{port} "*|*":{port}") echo LISTEN ;; ' for port in listening)
-    output = _voice_doctor(
+    return _voice_doctor(
         tmp_path,
         setup,
         tool_bodies={
             "uname": f'if [ "$1" = -s ]; then echo {platform}; else echo arm64; fi',
             "ss": f'case "$*" in {ports}esac',
+            "node": "echo true",
+            "npm": "exit 0",
+            "ffmpeg": "exit 0",
         },
     )
+
+
+def _docker_summary(tmp_path, **kwargs):
+    output = _ready_doctor(tmp_path, **kwargs)
     summary = output[output.index("Summary") :]
     return summary[
         summary.index("Docker mode: ready") : summary.index("Local dev mode:")
     ]
+
+
+@pytest.mark.parametrize("prefix", ["", "DOCKER_"])
+@pytest.mark.parametrize("platform", ["Linux", "Darwin"])
+def test_doctor_guidance_for_configured_sidecars(tmp_path, prefix, platform):
+    output = _ready_doctor(
+        tmp_path,
+        platform=platform,
+        env_file=(
+            f"LLM_PROVIDER=mlx\n{prefix}LLM_SERVER_URL=http://models.test:8080/v1\n"
+            f"{prefix}TTS_SERVER_URL=http://models.test:8081/v1\n"
+        ),
+    )
+    details, summary = output.split("Summary", 1)
+    for text in (
+        "MLX audio is not available in this shell",
+        "MLX chat is not available on this platform",
+        "not listening on :8080",
+        "not listening on :8081",
+        "run make sidecar/run",
+        "run make tts-sidecar/run",
+    ):
+        assert text not in details
+    docker, local = summary.split("Local dev mode:", 1)
+    selected = docker if prefix else local
+    for feature, variable in (
+        ("MLX chat", "LLM_SERVER_URL"),
+        ("TTS voice generation and cloning", "TTS_SERVER_URL"),
+    ):
+        assert (
+            f"[WARN] {feature}: not checked; {prefix}{variable} "
+            "points to a configured server"
+        ) in selected
+
+
+def test_doctor_probes_default_sidecar_urls(tmp_path):
+    output = _ready_doctor(
+        tmp_path,
+        platform="Darwin",
+        listening=(8080, 8081),
+        env_file=(
+            "LLM_PROVIDER=mlx\nLLM_SERVER_URL=http://localhost:8080/v1\n"
+            "DOCKER_TTS_SERVER_URL=http://host.docker.internal:8081/v1\n"
+        ),
+    )
+    docker, local = output.split("Summary", 1)[1].split("Local dev mode:", 1)
+    assert "[OK] MLX chat: listening on :8080" in local
+    assert "[OK] TTS voice generation and cloning: listening on :8081" in docker
 
 
 @pytest.mark.parametrize(
