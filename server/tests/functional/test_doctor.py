@@ -349,15 +349,16 @@ def _docker_summary(tmp_path, **kwargs):
     ]
 
 
-@pytest.mark.parametrize("prefix", ["", "DOCKER_"])
 @pytest.mark.parametrize("platform", ["Linux", "Darwin"])
-def test_doctor_guidance_for_configured_sidecars(tmp_path, prefix, platform):
+def test_doctor_guidance_when_both_modes_have_configured_sidecars(tmp_path, platform):
     output = _ready_doctor(
         tmp_path,
         platform=platform,
         env_file=(
-            f"LLM_PROVIDER=mlx\n{prefix}LLM_SERVER_URL=http://models.test:8080/v1\n"
-            f"{prefix}TTS_SERVER_URL=http://models.test:8081/v1\n"
+            "LLM_PROVIDER=mlx\nLLM_SERVER_URL=http://models.test:8080/v1\n"
+            "TTS_SERVER_URL=http://models.test:8081/v1\n"
+            "DOCKER_LLM_SERVER_URL=http://models.test:8080/v1\n"
+            "DOCKER_TTS_SERVER_URL=http://models.test:8081/v1\n"
         ),
     )
     details, summary = output.split("Summary", 1)
@@ -371,15 +372,55 @@ def test_doctor_guidance_for_configured_sidecars(tmp_path, prefix, platform):
     ):
         assert text not in details
     docker, local = summary.split("Local dev mode:", 1)
-    selected = docker if prefix else local
-    for feature, variable in (
-        ("MLX chat", "LLM_SERVER_URL"),
-        ("TTS voice generation and cloning", "TTS_SERVER_URL"),
+    for prefix, section in (("DOCKER_", docker), ("", local)):
+        for feature, variable in (
+            ("MLX chat", "LLM_SERVER_URL"),
+            ("TTS voice generation and cloning", "TTS_SERVER_URL"),
+        ):
+            assert (
+                f"[WARN] {feature}: not checked; {prefix}{variable} "
+                "points to a configured server"
+            ) in section
+
+
+@pytest.mark.parametrize("prefix", ["", "DOCKER_"])
+def test_doctor_keeps_default_sidecar_guidance_for_the_other_mode(tmp_path, prefix):
+    output = _ready_doctor(
+        tmp_path,
+        platform="Darwin",
+        env_file=(
+            f"LLM_PROVIDER=mlx\n{prefix}LLM_SERVER_URL=http://models.test:8080/v1\n"
+            f"{prefix}TTS_SERVER_URL=http://models.test:8081/v1\n"
+        ),
+    )
+    details, summary = output.split("Summary", 1)
+    mode = "Docker" if prefix else "local API"
+    assert (
+        f"MLX chat: configured endpoint for {mode} ({prefix}LLM_SERVER_URL)" in details
+    )
+    assert (
+        f"MLX audio: configured endpoint for {mode} ({prefix}TTS_SERVER_URL)" in details
+    )
+    assert "MLX venv is current with requirements-mlx.txt" in details
+    docker, local = summary.split("Local dev mode:", 1)
+    configured, default = (docker, local) if prefix else (local, docker)
+    for label, feature, port, target, variable in (
+        ("MLX chat", "MLX chat", 8080, "sidecar/run", "LLM_SERVER_URL"),
+        (
+            "MLX audio",
+            "TTS voice generation and cloning",
+            8081,
+            "tts-sidecar/run",
+            "TTS_SERVER_URL",
+        ),
     ):
+        assert f"{label}: not listening on :{port}" in details
+        assert f"Run `make {target}`" in details
         assert (
-            f"[WARN] {feature}: not checked; {prefix}{variable} "
-            "points to a configured server"
-        ) in selected
+            f"{feature}: not checked; {prefix}{variable} points to a configured server"
+            in configured
+        )
+        assert f"{feature}: run make sidecar/setup, then make {target}" in default
 
 
 def test_doctor_probes_default_sidecar_urls(tmp_path):

@@ -196,16 +196,13 @@ sidecar_override() {
 }
 
 report_sidecar_overrides() {
-    local label=$1 url_var=$2 port=$3 local_override docker_override
-    local_override=$(sidecar_override "$url_var" "$port" local)
-    docker_override=$(sidecar_override "$url_var" "$port" docker)
+    local label=$1 local_override=$2 docker_override=$3
     if [[ -n $local_override ]]; then
         report WARN "$label: configured endpoint for local API ($local_override)" 'Endpoint not checked.'
     fi
     if [[ -n $docker_override ]]; then
         report WARN "$label: configured endpoint for Docker ($docker_override)" 'Endpoint not checked.'
     fi
-    [[ -n $local_override || -n $docker_override ]]
 }
 
 probe_sidecar() {
@@ -369,45 +366,47 @@ esac
 mlx_platform_ok=false
 mlx_venv_ok=false
 mlx_chat_listening=false
-mlx_chat_override=false
-mlx_audio_override=false
-if sidecar_override TTS_SERVER_URL 8081 local >/dev/null ||
-    sidecar_override TTS_SERVER_URL 8081 docker >/dev/null; then
-    mlx_audio_override=true
+local_chat_override=$(sidecar_override LLM_SERVER_URL 8080 local)
+docker_chat_override=$(sidecar_override LLM_SERVER_URL 8080 docker)
+local_audio_override=$(sidecar_override TTS_SERVER_URL 8081 local)
+docker_audio_override=$(sidecar_override TTS_SERVER_URL 8081 docker)
+mlx_chat_uses_default=true
+mlx_audio_uses_default=true
+if [[ -n $local_chat_override && -n $docker_chat_override ]]; then
+    mlx_chat_uses_default=false
 fi
-if report_sidecar_overrides 'MLX chat' LLM_SERVER_URL 8080; then
-    mlx_chat_override=true
-else
-    printf 'MLX (LLM_PROVIDER=mlx): run make sidecar/setup%s and make sidecar/run%s on Apple Silicon macOS.\n' "$python_arg" "$python_arg"
+if [[ -n $local_audio_override && -n $docker_audio_override ]]; then
+    mlx_audio_uses_default=false
+fi
+report_sidecar_overrides 'MLX chat' "$local_chat_override" "$docker_chat_override"
+if [[ $mlx_chat_uses_default == true ]]; then
+    printf 'MLX (LLM_PROVIDER=mlx): for a launch mode using the default URL, run make sidecar/setup%s and make sidecar/run%s on Apple Silicon macOS.\n' "$python_arg" "$python_arg"
 fi
 if [[ $platform == Darwin && $arch == arm64 ]]; then
     mlx_platform_ok=true
     report OK 'Apple Silicon macOS (arm64 shell)'
-    if [[ $mlx_chat_override == false || $mlx_audio_override == false ]]; then
+    if [[ $mlx_chat_uses_default == true || $mlx_audio_uses_default == true ]]; then
         check WARN 'MLX venv is current with requirements-mlx.txt' "Run make sidecar/setup$python_arg." make_check _sidecar/ready
         mlx_venv_ok=$last_check_passed
-    elif make_check _sidecar/ready >/dev/null 2>&1; then
-        mlx_venv_ok=true
     fi
-    if [[ $mlx_chat_override == false ]]; then
+    if [[ $mlx_chat_uses_default == true ]]; then
         sidecar_port 'MLX chat' 8080 sidecar/run
         mlx_chat_listening=$sidecar_port_passed
     fi
 elif [[ $platform == Darwin && $(sysctl -n hw.optional.arm64 2>/dev/null) == 1 ]]; then
-    if [[ $mlx_chat_override == false ]]; then
+    if [[ $mlx_chat_uses_default == true ]]; then
         report WARN 'Apple Silicon detected; shell is not arm64' "To run the sidecar here, run arch -arm64 zsh, then make doctor$python_arg."
     fi
-elif [[ $mlx_chat_override == false ]]; then
+elif [[ $mlx_chat_uses_default == true ]]; then
     report SKIP 'Apple Silicon MLX chat is not available on this platform'
 fi
 
 printf '\nTTS voice cloning (optional)\n'
 printf 'Requires an app launch with any provider other than none and a reachable MLX audio sidecar.\n'
 mlx_audio_listening=false
-if [[ $mlx_audio_override == true ]]; then
-    report_sidecar_overrides 'MLX audio' TTS_SERVER_URL 8081
-else
-    printf 'On Apple Silicon macOS, run make sidecar/setup%s for the shared MLX venv, then make tts-sidecar/run%s on :8081.\n' "$python_arg" "$python_arg"
+report_sidecar_overrides 'MLX audio' "$local_audio_override" "$docker_audio_override"
+if [[ $mlx_audio_uses_default == true ]]; then
+    printf 'For a launch mode using the default URL, run make sidecar/setup%s on Apple Silicon macOS, then make tts-sidecar/run%s on :8081.\n' "$python_arg" "$python_arg"
     if [[ $mlx_platform_ok == true ]]; then
         sidecar_port 'MLX audio' 8081 tts-sidecar/run
         mlx_audio_listening=$sidecar_port_passed
@@ -525,11 +524,12 @@ printf '    4. Set OLLAMA_SERVER_URL in `.env` only if local Ollama is not at ht
 printf '    5. Restart with `make dev` or `make docker/run`.\n'
 
 printf '\nMLX chat\n'
-if [[ $mlx_chat_override == true ]]; then
+if [[ -n $local_chat_override || -n $docker_chat_override ]]; then
     printf '  Use the configured endpoint for its launch mode; no local chat sidecar is needed in that mode.\n'
     printf '  Set LLM_PROVIDER=mlx and match LLM_MODEL_NAME to the model served by that endpoint.\n'
     printf '  Restart the app, then check /api/llm/status.\n'
-else
+fi
+if [[ $mlx_chat_uses_default == true ]]; then
     if [[ $mlx_platform_ok != true ]]; then
         printf '  Missing now: an arm64 Apple Silicon shell.\n'
     elif [[ $mlx_venv_ok != true ]]; then
@@ -551,21 +551,24 @@ else
 fi
 
 printf '\nTTS voice cloning\n'
-if [[ $mlx_audio_override == true ]]; then
+if [[ -n $local_audio_override || -n $docker_audio_override ]]; then
     printf '  Use the configured endpoint for its launch mode; no local audio sidecar is needed in that mode.\n'
-elif [[ $mlx_audio_listening != true ]]; then
-    printf '  Missing now: the MLX audio sidecar is not listening on :8081.\n'
-else
-    printf '  Detected: the MLX audio sidecar is listening on :8081.\n'
+    printf '  For remote voice cloning, sync the WAVs to the sidecar host and set TTS_REFERENCE_ROOT or DOCKER_TTS_REFERENCE_ROOT for the launch mode.\n'
+fi
+if [[ $mlx_audio_uses_default == true ]]; then
+    if [[ $mlx_audio_listening != true ]]; then
+        printf '  Missing now: the MLX audio sidecar is not listening on :8081.\n'
+    else
+        printf '  Detected: the MLX audio sidecar is listening on :8081.\n'
+    fi
 fi
 if [[ -z $configured_provider || $configured_provider == none ]]; then
     printf '  Missing now: LLM_PROVIDER is unset or `none`, so the TTS and Chat APIs are disabled.\n'
 fi
 printf '  To enable:\n'
 printf '    1. Choose any chat provider other than `none` and set it in `.env`, for example `LLM_PROVIDER=openrouter` or `LLM_PROVIDER=mlx`.\n'
-if [[ $mlx_audio_override == true ]]; then
-    printf '    2. For remote voice cloning, sync the WAVs to the sidecar host and set TTS_REFERENCE_ROOT or DOCKER_TTS_REFERENCE_ROOT for the launch mode.\n'
-    printf '    3. Restart the app, then check /api/speech/status.\n'
+if [[ $mlx_audio_uses_default == false ]]; then
+    printf '    2. Restart the app, then check /api/speech/status.\n'
 else
     printf '    2. Run `make sidecar/setup%s` if the shared MLX environment is absent or stale.\n' "$python_arg"
     printf '    3. Run `make tts-sidecar/run%s` and keep that terminal open.\n' "$python_arg"
