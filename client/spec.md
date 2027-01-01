@@ -38,10 +38,13 @@ and the `<video>` stream URL all use the app origin.
 `optionalFeatures` registry drives the main navigation links, landing-page
 buttons, and optional routes. `CapabilityGate` enables a registry entry only
 when its capability is true. The main navigation is available on every page,
-including while a route loads and on unknown or disabled routes. It always
-links to Home and Mine, shows only enabled optional features, and marks the
-matching link as the current page. Disabled features also have no landing-page
-button. Within the running SPA, a
+including while a route loads and on unknown or disabled routes. On desktop,
+the sidebar collapses to an icon rail. At widths of 768 px or less, the top
+bar opens a slide-out menu that closes on link selection, backdrop click,
+or Escape. The Japanese Tutor logo links to Home in both layouts.
+Navigation always links to Home and Mine, shows only enabled optional
+features, and marks the matching link as the current page. Disabled features
+also have no landing-page button. Within the running SPA, a
 gated route explains that the feature is not configured on the server and links to the
 registry entry's setup instructions (the README's **Choosing an LLM mode**
 section for Chat and TTS). Unknown routes still show "Page not found".
@@ -52,7 +55,7 @@ to FastAPI.
 ## Components
 | Component | Role | Server interaction |
 |-----------|------|--------------------|
-| `NavBar` | Shared navigation for Home, Mine, and enabled optional features, with a current-page indicator | — |
+| `NavBar` | Collapsible desktop sidebar and mobile slide-out menu for Home, Mine, and enabled optional features, with a current-page indicator | — |
 | `WelcomeCard` | Landing card linking into the app | — |
 | `MineMenu` | Switches between settings, Word Check, Anki, and playback with local state; when Word Check is enabled, waits for the connected socket ID before starting analysis | `POST /api/frequency/process`, Socket.IO `progress`, `word_check_complete` |
 | `ProcessSettings` | Lists inputs and submits the selected processing settings | `GET /api/io/inputs`, `GET /api/anki/configs` |
