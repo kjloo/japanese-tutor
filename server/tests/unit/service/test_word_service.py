@@ -1,6 +1,7 @@
 import asyncio
 import json
 from queue import Queue
+from threading import Thread
 from unittest.mock import Mock
 
 import pytest
@@ -15,6 +16,7 @@ from tests.fakes.fake_word_repository import FakeWordRepository
 
 def test_ask_user_keeps_unknown_words_and_ignores_known_words(monkeypatch):
     socket = word_service.socketio
+    monkeypatch.setattr(socket, "is_connected", lambda sid: sid == "client-sid")
     update_ignore_list = Mock()
     monkeypatch.setattr(word_service, "_update_ignore_list", update_ignore_list)
     cat = ShortDef("cat", "猫", "ねこ", "neko")
@@ -59,6 +61,84 @@ def test_ask_user_keeps_unknown_words_and_ignores_known_words(monkeypatch):
     ]
     send_response("client-sid", "unprompted", True)
     update_ignore_list.assert_called_once_with(["猫"])
+
+
+def test_disconnect_cancels_only_its_pending_prompt(monkeypatch):
+    socket = word_service.socketio
+    monkeypatch.setattr(socket, "is_connected", lambda sid: True)
+    monkeypatch.setattr(word_service, "_pending_responses", {})
+    update = Mock()
+    monkeypatch.setattr(word_service, "_update_ignore_list", update)
+    prompts = Queue()
+    monkeypatch.setattr(
+        socket, "emit", lambda event, payload, *, to: prompts.put_nowait(to)
+    )
+    entries = {word: WordEntry(word) for word in ("猫", "犬")}
+    outcomes = {}
+
+    def ask(sid, word):
+        try:
+            outcomes[sid] = word_service.ask_user({word: entries[word]}, sid)
+        except word_service.WordCheckCancelledError as error:
+            outcomes[sid] = error
+
+    abandoned = Thread(target=ask, args=("abandoned", "猫"), daemon=True)
+    active = Thread(target=ask, args=("active", "犬"), daemon=True)
+    abandoned.start()
+    active.start()
+    assert {prompts.get(timeout=2), prompts.get(timeout=2)} == {"abandoned", "active"}
+
+    try:
+        asyncio.run(
+            socket.server._trigger_event(
+                "disconnect", "/", "abandoned", "transport close"
+            )
+        )
+        abandoned.join(2)
+        assert not abandoned.is_alive()
+        assert isinstance(outcomes["abandoned"], word_service.WordCheckCancelledError)
+        assert active.is_alive()
+        assert set(word_service._pending_responses) == {"active"}
+        update.assert_not_called()
+    finally:
+        for sid, word in (("abandoned", "猫"), ("active", "犬")):
+            word_service._handle_response(sid, {"word": word, "answer": False})
+        abandoned.join(2)
+        active.join(2)
+
+    assert not active.is_alive()
+    assert outcomes["active"] == {"犬": entries["犬"]}
+    assert not word_service._pending_responses
+    update.assert_not_called()
+
+
+@pytest.mark.parametrize("connected_at_first_prompt", [False, True])
+def test_disconnected_sid_cannot_register_next_prompt(
+    monkeypatch, connected_at_first_prompt
+):
+    socket = word_service.socketio
+    connected = connected_at_first_prompt
+    monkeypatch.setattr(socket, "is_connected", lambda sid: connected)
+    update = Mock()
+    monkeypatch.setattr(word_service, "_update_ignore_list", update)
+    prompted = []
+
+    def respond(event, payload, *, to):
+        nonlocal connected
+        prompted.append(payload["word"])
+        connected = False
+        word_service._handle_response(to, {"word": payload["word"], "answer": False})
+
+    monkeypatch.setattr(socket, "emit", respond)
+    entries = {word: WordEntry(word) for word in ("猫", "犬")}
+
+    with pytest.raises(word_service.WordCheckCancelledError):
+        word_service.ask_user(entries, "departed")
+
+    assert prompted == (["猫"] if connected_at_first_prompt else [])
+    assert list(entries) == ["猫", "犬"]
+    assert "departed" not in word_service._pending_responses
+    update.assert_not_called()
 
 
 def test_export_to_file_writes_canonical_ignore_list_file(monkeypatch, tmp_path):

@@ -30,7 +30,13 @@ def process_words(
         logger.debug(f"Processing file: {sc.get_name()}")
         entries = _process_input(sc, process_settings)
         if word_check_sid is not None:
-            entries = word_service.ask_user(entries, word_check_sid)
+            try:
+                entries = word_service.ask_user(entries, word_check_sid)
+            except word_service.WordCheckCancelledError:
+                logger.info(
+                    f"Word Check cancelled for disconnected socket {word_check_sid}"
+                )
+                return
         if processed == len(pending_process):
             socketio.emit("word_check_complete", {})
         sc.download_media(entries.values())

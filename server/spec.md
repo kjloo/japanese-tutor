@@ -140,6 +140,11 @@ request still returns `started`, but no files or events are produced.
 - **Defaults**: `word_check=true`, `freq_min=2`, `requires_definition=false`,
   `min_word_length=1`. A nonempty `inputs` list is required.
 - **Word Check**: When enabled, the body must also include `word_check_sid`, the connected Socket.IO session ID that receives prompts and answers them.
+  If that socket disconnects while waiting for an answer or before the next
+  prompt can be registered, the run stops without treating the disconnect as
+  an answer, exporting the abandoned source, or broadcasting completion or
+  progress for it. Earlier exports and explicit answers are preserved, and
+  other sessions' prompts are unaffected.
 - **Response**: `{"status": "started"}`
 
 ### POST /api/word/ignore-list/export

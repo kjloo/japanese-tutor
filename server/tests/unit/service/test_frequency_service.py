@@ -155,6 +155,7 @@ def test_subtitle_response_and_media_export_keep_their_shapes(
 
 
 def test_word_check_keeps_prompt_shape_and_filters_known_word(monkeypatch):
+    monkeypatch.setattr(word_service.socketio, "is_connected", lambda sid: True)
     entry = WordEntry(
         "猫", ShortDef("cat", "猫", "ねこ", "neko"), [JapaneseContent("猫。")]
     )
@@ -183,6 +184,35 @@ def test_word_check_keeps_prompt_shape_and_filters_known_word(monkeypatch):
         to="client-sid",
     )
     update.assert_called_once_with(["猫"])
+
+
+def test_cancelled_word_check_stops_before_export_or_broadcast(monkeypatch):
+    sources = [Mock(get_name=Mock(return_value=name)) for name in ("abandoned", "next")]
+    storage = FakeMiningStorageGateway(sources)
+    entries = {"猫": WordEntry("猫")}
+    analyze = Mock(return_value=entries)
+    emit = Mock()
+    update = Mock()
+    monkeypatch.setattr(frequency_service, "_process_input", analyze)
+    monkeypatch.setattr(frequency_service.socketio, "emit", emit)
+    monkeypatch.setattr(word_service, "_update_ignore_list", update)
+
+    def cancel(entries, sid):
+        raise word_service.WordCheckCancelledError
+
+    ask = Mock(side_effect=cancel)
+    monkeypatch.setattr(word_service, "ask_user", ask)
+    settings = ProcessSettings.from_json({"inputs": ["abandoned", "next"]})
+
+    frequency_service.process_words(settings, "departed", storage=storage)
+
+    analyze.assert_called_once_with(sources[0], settings)
+    ask.assert_called_once_with(entries, "departed")
+    assert not storage.outputs
+    for source in sources:
+        source.download_media.assert_not_called()
+    emit.assert_not_called()
+    update.assert_not_called()
 
 
 def test_process_words_completes_word_check_after_all_inputs(monkeypatch):
