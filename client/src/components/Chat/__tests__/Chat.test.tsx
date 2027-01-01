@@ -1,6 +1,18 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { forwardRef, useImperativeHandle, useState } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  confirmAvatarCrop,
+  croppedAvatar,
+  mockAvatarCrop,
+} from "../../../../test/avatarCrop";
 import { ApiError } from "../../../api/client";
 import {
   ChatRole,
@@ -165,6 +177,12 @@ function submit(content: string) {
 }
 
 describe("Chat", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   beforeEach(() => {
     send.mockReset();
     explain.mockReset();
@@ -681,6 +699,7 @@ describe("Chat", () => {
   });
 
   it("shows the uploaded learner picture and saved clone picture beside messages", async () => {
+    mockAvatarCrop();
     const file = new File(["image"], "photo.webp", { type: "image/webp" });
     profiles.mockResolvedValue([
       {
@@ -698,10 +717,11 @@ describe("Chat", () => {
     const control = await screen.findByLabelText("Your profile picture");
     await vi.waitFor(() => expect(control).toBeEnabled());
     fireEvent.change(control, { target: { files: [file] } });
+    confirmAvatarCrop();
     expect(
       await screen.findByAltText("Your profile picture preview"),
     ).toHaveAttribute("src", "/api/speech/learner/avatar?revision=1");
-    expect(uploadLearnerAvatar).toHaveBeenCalledWith(file);
+    expect(uploadLearnerAvatar).toHaveBeenCalledWith(croppedAvatar());
     selectOption("Partner voice", "Saved clone profile");
     await screen.findByRole("option", { name: "Yui (ゆい)" });
     submit("名前は何？");
@@ -728,6 +748,7 @@ describe("Chat", () => {
   });
 
   it("keeps generated and learner avatars as badges when no photo is present", async () => {
+    mockAvatarCrop();
     vi.mocked(uploadLearnerAvatar).mockRejectedValue(
       new Error("Invalid image"),
     );
@@ -738,6 +759,7 @@ describe("Chat", () => {
     fireEvent.change(control, {
       target: { files: [new File(["bad"], "bad.png")] },
     });
+    confirmAvatarCrop();
     expect(await screen.findByText("Invalid image")).toBeInTheDocument();
     submit("こんばんは");
     await screen.findByText("こんにちは。");

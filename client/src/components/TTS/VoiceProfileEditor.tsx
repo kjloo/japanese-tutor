@@ -229,6 +229,36 @@ export default function VoiceProfileEditor({
               aria-labelledby="profile-details"
             >
               <h3 id="profile-details">Profile &amp; mood</h3>
+              {profile && (
+                <div className={styles.profilePicture}>
+                  <AvatarUpload
+                    label="Clone profile picture"
+                    caption={cloneProfileLabel(profile)}
+                    name={profile.japanese_name?.trim() || profile.name}
+                    src={
+                      profile.has_avatar
+                        ? voiceProfileAvatarUrl(profile.id, avatarRevision)
+                        : undefined
+                    }
+                    onUpload={(file) =>
+                      void run(async () => {
+                        const updated = await uploadVoiceProfileAvatar(
+                          profile.id,
+                          file,
+                        );
+                        setAvatarRevision((value) => value + 1);
+                        onSaved(updated, moodId);
+                      })
+                    }
+                    onRemove={() =>
+                      void run(async () => {
+                        await deleteVoiceProfileAvatar(profile.id);
+                        onSaved({ ...profile, has_avatar: false }, moodId);
+                      })
+                    }
+                  />
+                </div>
+              )}
               {profiles.length > 0 && (
                 <div className={styles.row}>
                   <label>
@@ -346,32 +376,6 @@ export default function VoiceProfileEditor({
                 >
                   Rename profile
                 </button>
-              )}
-              {profile && (
-                <AvatarUpload
-                  label="Clone profile picture"
-                  src={
-                    profile.has_avatar
-                      ? voiceProfileAvatarUrl(profile.id, avatarRevision)
-                      : undefined
-                  }
-                  onUpload={(file) =>
-                    void run(async () => {
-                      const updated = await uploadVoiceProfileAvatar(
-                        profile.id,
-                        file,
-                      );
-                      setAvatarRevision((value) => value + 1);
-                      onSaved(updated, moodId);
-                    })
-                  }
-                  onRemove={() =>
-                    void run(async () => {
-                      await deleteVoiceProfileAvatar(profile.id);
-                      onSaved({ ...profile, has_avatar: false }, moodId);
-                    })
-                  }
-                />
               )}
               {profile && (
                 <div className={styles.row}>

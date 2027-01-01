@@ -104,12 +104,16 @@ Japanese name in hiragana, katakana or kanji (e.g. きょうこ or 京子). Neit
 field accepts spaces, punctuation, numbers or symbols. Incomplete
 profiles cannot be used in Chat or clone generation. Voice Profiles opens
 them for repair with both examples and keeps their moods and recordings.
-Learners can upload, replace or remove their picture from Session setup and
-set a saved clone's picture in the voice profile editor. Chat shows the
+Learners can upload, replace or remove their picture from Session setup. In
+the voice profile editor, select the camera on the picture beside the clone's
+name to upload or replace it, or use the remove button. Chat shows the
 learner's picture beside their messages and the clone's picture beside its
-replies. Generated voices and missing pictures use initials. Uploads accept
-PNG, JPEG, WebP and GIF up to 5 MiB; larger photos are resized proportionally
-to fit within 512 × 512 pixels. Pictures are static, even for animated inputs.
+replies. Generated voices and missing pictures use initials. The clone picture
+preview uses the Japanese name when present, otherwise the English name.
+Choose a PNG, JPEG, WebP or GIF up to 5 MiB, then drag or use the arrow keys
+and zoom to frame it in a 1:1 circular preview. Cancel leaves the existing
+picture unchanged. Save crop uploads the visible square as a static PNG up
+to 512 × 512 pixels; the avatar displays it as a circle.
 
 When the `stt` capability is on, a compact microphone icon button sits inside
 the message box. Clicking it — or pressing `Alt+M` anywhere in Chat, or

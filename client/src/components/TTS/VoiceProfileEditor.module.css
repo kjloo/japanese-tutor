@@ -32,6 +32,10 @@
   background: #fff;
 }
 
+.profilePicture {
+  margin-block: 0.75rem;
+}
+
 .empty,
 .hint {
   font-size: 0.8rem;

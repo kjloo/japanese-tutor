@@ -7,6 +7,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect } from "react";
+import {
+  confirmAvatarCrop,
+  croppedAvatar,
+  mockAvatarCrop,
+} from "../../../../test/avatarCrop";
 import * as api from "../../../api/speech";
 import VoiceProfileEditor from "../VoiceProfileEditor";
 
@@ -48,6 +53,7 @@ describe("VoiceProfileEditor", () => {
   });
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -242,7 +248,13 @@ describe("VoiceProfileEditor", () => {
   });
 
   it("uploads, previews, and removes a saved clone picture", async () => {
-    const profile = { id: "profile", name: "Yui", moods: [] };
+    mockAvatarCrop();
+    const profile = {
+      id: "profile",
+      name: "Arima",
+      japanese_name: "有馬",
+      moods: [],
+    };
     const withAvatar = { ...profile, has_avatar: true };
     const file = new File(["image"], "photo.png", { type: "image/png" });
     const onSaved = vi.fn();
@@ -255,10 +267,21 @@ describe("VoiceProfileEditor", () => {
         onSaved={onSaved}
       />,
     );
+    expect(
+      screen.getByRole("img", { name: "Clone profile picture preview" }),
+    ).toHaveTextContent("有");
     const control = screen.getByLabelText("Clone profile picture");
+    expect(
+      screen.getByRole("group", { name: "Arima (有馬)" }),
+    ).toContainElement(control);
     fireEvent.change(control, { target: { files: [file] } });
+    expect(api.uploadVoiceProfileAvatar).not.toHaveBeenCalled();
+    confirmAvatarCrop();
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(withAvatar, ""));
-    expect(api.uploadVoiceProfileAvatar).toHaveBeenCalledWith("profile", file);
+    expect(api.uploadVoiceProfileAvatar).toHaveBeenCalledWith(
+      "profile",
+      croppedAvatar(),
+    );
     view.rerender(
       <VoiceProfileEditor
         profiles={[withAvatar]}
@@ -269,6 +292,10 @@ describe("VoiceProfileEditor", () => {
     expect(
       screen.getByAltText("Clone profile picture preview"),
     ).toHaveAttribute("src", "/api/speech/profiles/profile/avatar?revision=1");
+    fireEvent.error(screen.getByAltText("Clone profile picture preview"));
+    expect(
+      screen.getByRole("img", { name: "Clone profile picture preview" }),
+    ).toHaveTextContent("有");
     fireEvent.click(
       screen.getByRole("button", { name: "Remove clone profile picture" }),
     );
@@ -281,6 +308,7 @@ describe("VoiceProfileEditor", () => {
   });
 
   it("reports a clone picture upload error without saving the profile", async () => {
+    mockAvatarCrop();
     const profile = { id: "profile", name: "Yui", moods: [] };
     const onSaved = vi.fn();
     vi.mocked(api.uploadVoiceProfileAvatar).mockRejectedValue(
@@ -293,11 +321,15 @@ describe("VoiceProfileEditor", () => {
         onSaved={onSaved}
       />,
     );
+    expect(
+      screen.getByRole("img", { name: "Clone profile picture preview" }),
+    ).toHaveTextContent("Y");
     fireEvent.change(screen.getByLabelText("Clone profile picture"), {
       target: {
         files: [new File(["invalid"], "bad.png", { type: "image/png" })],
       },
     });
+    confirmAvatarCrop();
     expect(await screen.findByText("Invalid image")).toBeInTheDocument();
     expect(onSaved).not.toHaveBeenCalled();
   });
