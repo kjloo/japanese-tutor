@@ -9,8 +9,8 @@ from app.module.config.llm_config import LLMConfig
 @pytest.mark.parametrize("has_favicon", [True, False])
 def test_built_client_serves_public_favicon(tmp_path, monkeypatch, has_favicon):
     index = tmp_path / "index.html"
-    index.write_text('<link rel="icon" href="/jffav1.png">')
-    icon = tmp_path / "jffav1.png"
+    index.write_text('<link rel="icon" href="/japanese-tutor.svg">')
+    icon = tmp_path / "japanese-tutor.svg"
     if has_favicon:
         icon.write_bytes(b"favicon")
     monkeypatch.setattr(app_module, "INDEX_FILE", index)
@@ -18,10 +18,10 @@ def test_built_client_serves_public_favicon(tmp_path, monkeypatch, has_favicon):
     app_module.register_all_blueprints(app)
 
     with TestClient(app) as client:
-        response = client.get("/jffav1.png")
+        response = client.get("/japanese-tutor.svg")
         assert response.status_code == (200 if has_favicon else 404)
         if has_favicon:
-            assert response.headers["content-type"] == "image/png"
+            assert response.headers["content-type"] == "image/svg+xml"
             assert response.content == icon.read_bytes()
 
 

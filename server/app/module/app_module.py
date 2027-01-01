@@ -218,10 +218,10 @@ def register_all_blueprints(app: FastAPI):
         def home() -> FileResponse:
             return FileResponse(INDEX_FILE)
 
-        favicon = INDEX_FILE.with_name("jffav1.png")
+        favicon = INDEX_FILE.with_name("japanese-tutor.svg")
         if favicon.is_file():
 
-            @app.get("/jffav1.png", include_in_schema=False)
+            @app.get("/japanese-tutor.svg", include_in_schema=False)
             def serve_favicon() -> FileResponse:
                 return FileResponse(favicon)
 

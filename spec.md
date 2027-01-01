@@ -1,7 +1,7 @@
-# Japanese Freq Project Specification
+# Japanese Tutor Project Specification
 
 ## Overview
-Japanese Freq is a Japanese word-frequency analyzer: it analyzes plain text
+Japanese Tutor focuses exclusively on Japanese in the MVP. It analyzes plain text
 and media subtitles with MeCab, tracks known/unknown words (MongoDB ignore list +
 Anki sync), restyles subtitles around new words, and offers LLM chat for
 study help. It also includes a text-to-speech tab (Qwen3-TTS via MLX on
