@@ -114,6 +114,32 @@ describe("Avatar", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it.each([
+    { key: "+", ctrlKey: true },
+    { key: "-", metaKey: true },
+    { key: "+", altKey: true },
+  ])("leaves modified shortcut $key unhandled (%j)", (shortcut) => {
+    const { drawImage } = mockAvatarCrop();
+    render(
+      <AvatarUpload
+        label="Clone profile picture"
+        onUpload={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Clone profile picture"), {
+      target: {
+        files: [new File(["image"], "photo.png", { type: "image/png" })],
+      },
+    });
+    loadAvatarCrop();
+    const crop = screen.getByRole("group", { name: "Crop position" });
+    fireEvent.keyDown(crop, { key: "+" });
+    drawImage.mockClear();
+    expect(fireEvent.keyDown(crop, shortcut)).toBe(true);
+    expect(drawImage).not.toHaveBeenCalled();
+  });
+
   it("zooms with the wheel and pinches, then pans with the remaining pointer", () => {
     const { drawImage } = mockAvatarCrop();
     render(

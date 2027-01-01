@@ -261,7 +261,14 @@ export default function AvatarCropModal({
           pointers.current.delete(event.pointerId)
         }
         onKeyDown={(event) => {
-          if (!bounds || !crop) return;
+          if (
+            !bounds ||
+            !crop ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.altKey
+          )
+            return;
           const anchor = { x: 0.5, y: 0.5 };
           const to = { ...anchor };
           let factor = 1;
