@@ -94,13 +94,11 @@ class AnkiConnectGateway(AnkiGateway):
     def add_note(self, draft: AnkiNoteDraft) -> int:
         try:
             note_id = self._post("addNote", {"note": _encode_draft(draft)})
-        except ServiceError as exc:
-            if "duplicate" not in str(exc).casefold():
+        except AnkiConnectError as exc:
+            if "duplicate" not in exc.detail.casefold():
                 raise
             confirmed = (
-                isinstance(exc, AnkiConnectError)
-                and exc.detail.casefold()
-                == "cannot create note because it is a duplicate"
+                exc.detail.casefold() == "cannot create note because it is a duplicate"
             )
             raise AnkiDuplicateNoteError(str(exc), confirmed=confirmed) from exc
         if not note_id:
@@ -143,8 +141,11 @@ class AnkiConnectGateway(AnkiGateway):
                 )
             body = response.json()
         except requests.RequestException as e:
-            logger.error(f"Anki server request failed: {e}")
-            raise ServiceError("Could not confirm the result from AnkiConnect") from e
+            logger.error("Anki server request to %s failed: %s", self._server_url, e)
+            raise ServiceError(
+                "Could not confirm the result from AnkiConnect "
+                f"at {self._server_url}: {e}"
+            ) from e
         if not isinstance(body, dict) or not {"result", "error"} <= body.keys():
             raise ServiceError("Invalid response from AnkiConnect")
         if body["error"] is not None:

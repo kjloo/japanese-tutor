@@ -78,6 +78,18 @@ def test_transport_errors_do_not_confirm_duplicates(post):
         gateway.get_decks()
 
 
+def test_transport_errors_include_endpoint_and_underlying_reason(post):
+    post.side_effect = requests.ConnectionError("name resolution failed")
+
+    with pytest.raises(ServiceError) as exc:
+        AnkiConnectGateway(URL).get_decks()
+
+    message = str(exc.value)
+    assert "Could not confirm the result from AnkiConnect" in message
+    assert URL in message
+    assert "name resolution failed" in message
+
+
 def test_recognizes_confirmed_duplicate(post):
     rpc(post, error="cannot create note because it is a duplicate")
     with pytest.raises(AnkiDuplicateNoteError) as exc:

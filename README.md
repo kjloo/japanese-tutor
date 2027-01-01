@@ -242,7 +242,10 @@ Install AnkiConnect in the Anki desktop app and leave Anki running.
 The API defaults to `http://localhost:8765` locally and
 `http://host.docker.internal:8765` in Compose. Override with
 `ANKI_SERVER_URL` locally or `DOCKER_ANKI_SERVER_URL` for Compose.
-AnkiConnect must listen on an address reachable from the API.
+AnkiConnect must listen on an address reachable from the API. Because `ENV`
+defaults to `local`, an optional ignored `server/app/resources/config-local.yaml`
+replaces the default YAML when present; if AnkiConnect is running but the API
+cannot reach it, check that file for a stale `anki.host` override.
 
 ### Choosing an LLM mode
 

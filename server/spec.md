@@ -56,9 +56,12 @@ and `gateway_module` selects the adapter. `AnkiService` looks up collection
 data and `AnkiExporter` owns field mapping, audio and safe duplicate cleanup.
 The gateway exchanges provider-neutral `AnkiNoteDraft`, `AnkiNote`,
 `AnkiModel`, and `AnkiNotePreflight` records; only the adapter translates
-AnkiConnect payloads.
-The gateway signals whether a duplicate rejection was confirmed; the
-exporter only attempts cleanup of media known to belong to that export.
+AnkiConnect payloads. Transport failures include the configured endpoint and
+underlying reason in the raised `ServiceError`.
+The gateway signals whether a duplicate rejection was confirmed, deriving that
+outcome only from AnkiConnect application errors rather than transport
+failures; the exporter only attempts cleanup of media known to belong to that
+export.
 
 - [S3 media](app/gateway/s3/): `VoiceProfileRepository` uses `S3Gateway`
   for WAVs and avatars, with `LocalS3Gateway` storing objects under the
