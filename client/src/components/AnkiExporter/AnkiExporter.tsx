@@ -234,10 +234,16 @@ function AnkiExportPanel({
       if (!Object.prototype.hasOwnProperty.call(note.fields, destination))
         return false;
       const draft = values[key];
-      return draft?.trim()
-        ? draft !== note.fields[destination]
-        : Boolean(draftAudio(key));
+      if (!draft?.trim()) return Boolean(draftAudio(key));
+      const saved = note.fields[destination];
+      return key === "definition"
+        ? normalizeDefinitionBreaks(draft) !== normalizeDefinitionBreaks(saved)
+        : draft !== saved;
     });
+  }
+
+  function normalizeDefinitionBreaks(value: string) {
+    return value.replace(/\r\n?|<br\s*\/?>/gi, "\n");
   }
 
   function chooseNote(value: string) {
