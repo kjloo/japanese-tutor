@@ -140,13 +140,17 @@ status while pending or if unavailable. **Vocab word** lists the sentence's
 unique content words in order, keeps the current selection if it is still
 available, or defaults to the first word. Selecting a word looks up its
 ordered English dictionary senses from local JMdict and selects the first
-one by default. When there are multiple senses, use the checkboxes to choose
-which appear in the read-only **Definition** preview. One sense appears as
+one by default. Editing the sentence keeps the chosen senses if the selected
+word is still available. When there are multiple senses, open **Dictionary senses**
+to choose which appear in the read-only **Definition** preview below. The
+dropdown stays open while you check or uncheck senses. Close it with the
+trigger, a click outside, or Escape. One sense appears as
 plain text; multiple senses appear on separate lines in dictionary order,
 each followed by its original number in parentheses. Clearing
 the sentence also clears the translation, word options, selection, and
-definition. A translation or definition failure does not prevent generation
-when a word is selected.
+definition. A translation or definition failure does not prevent generation.
+Generation needs either a selected word or a completed search that found no
+vocab words.
 
 **Copy with furigana** beside **Text to speak** uses
 `POST /api/speech/furigana` to copy Japanese text with bracketed hiragana
@@ -157,17 +161,19 @@ reports success or failure beside the field.
 
 Generating a clip in either mode makes no additional translation or Anki
 requests. Clone audio is named using the voice profile, selected vocab word,
-and an instance counter.
+and an instance counter. If there is no vocab word, the filename uses the
+language instead.
 Open **Export to Anki** next to the download link to start a draft in a
 pop-out dialog. The draft shows the sentence audio filename only if
 `sentence_audio` is mapped, and an editable sentence only if `sentence`
 is mapped. Close it with the close button, Escape, or by clicking outside
 it. Closing discards unsaved draft edits but leaves the generated clip
 available on the TTS page. The vocab word used to generate the clip seeds
-the mapped draft and the editable Update note search. The selected definition
-text, including line breaks and numbering, seeds the mapped definition for
-that word; the
-learner still selects the exact note before saving. After a configuration
+the mapped draft and the editable Update note search. The definition selected
+when generating the clip, including line breaks and numbering, seeds the
+mapped definition. If the lookup was still pending, the draft uses the
+completed selection only if it is for the clip's word. The learner still
+selects the exact note before saving. After a configuration
 loads, the exporter prepares suggestions only if the mapping needs them:
 furigana, translation, dictionary values, or word audio. Preparation uses
 the vocab word (or the first candidate when no word was provided) and
@@ -209,7 +215,8 @@ new deck. Search includes the configured note type so the server filters
 before limiting results. Edit the query and use **Find notes** to narrow the
 search. Pick a specific note of the configured type; presets never remember
 a target. The exporter compares draft values against the note's full saved
-values and sends only filled fields whose values differ. With no changes,
+values and sends only filled fields whose values differ. HTML line breaks in
+saved definitions are equivalent to newlines in the draft. With no changes,
 Update is disabled. The exporter shows the selected note's ID and
 current fields alongside a before-and-after review of the fields to be
 updated. Blank and unchanged fields, untouched recordings, and review

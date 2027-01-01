@@ -10,6 +10,7 @@ import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCheck,
+  faChevronDown,
   faCopy,
   faDice,
   faDownload,
@@ -161,9 +162,25 @@ const TTS: FunctionComponent = () => {
     failed?: boolean;
   }>();
   const currentLookup = lookup?.word === vocabWord ? lookup : undefined;
+  const [sensesOpen, setSensesOpen] = useState(false);
+  const senseDropdown = useRef<HTMLDivElement>(null);
+  const senseTrigger = useRef<HTMLButtonElement>(null);
   const selectedDefinition = currentLookup?.senses.length
     ? formatDefinitions(currentLookup.senses, currentLookup.selected)
     : undefined;
+
+  useEffect(() => {
+    if (!sensesOpen) return;
+    function dismissOutside(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !senseDropdown.current?.contains(event.target)
+      )
+        setSensesOpen(false);
+    }
+    document.addEventListener("pointerdown", dismissOutside);
+    return () => document.removeEventListener("pointerdown", dismissOutside);
+  }, [sensesOpen]);
 
   useEffect(() => {
     if (!sentence) return;
@@ -196,14 +213,15 @@ const TTS: FunctionComponent = () => {
   }, [sentence]);
 
   useEffect(() => {
-    if (!vocabWord) return;
+    setLookup(undefined);
+    if (!selectedWord) return;
     let active = true;
     const timeout = window.setTimeout(() => {
-      fetchDefinition(vocabWord)
+      fetchDefinition(selectedWord)
         .then((senses) => {
           if (active)
             setLookup({
-              word: vocabWord,
+              word: selectedWord,
               senses,
               selected: senses.length ? [0] : [],
             });
@@ -211,7 +229,7 @@ const TTS: FunctionComponent = () => {
         .catch(() => {
           if (active)
             setLookup({
-              word: vocabWord,
+              word: selectedWord,
               senses: [],
               selected: [],
               failed: true,
@@ -222,7 +240,7 @@ const TTS: FunctionComponent = () => {
       active = false;
       window.clearTimeout(timeout);
     };
-  }, [vocabWord]);
+  }, [selectedWord]);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
   const [mp3Url, setMp3Url] = useState("");
@@ -403,7 +421,7 @@ const TTS: FunctionComponent = () => {
       const result = await generateSpeech({
         ...voice,
         text,
-        filename: vocabWord,
+        filename: vocabWord || "",
       });
       setMp3Url(result.url);
       setMp3Filename(result.filename);
@@ -439,7 +457,10 @@ const TTS: FunctionComponent = () => {
     ) && Number(maxTokens) > 0;
 
   const commonReady = Boolean(
-    text.trim() && vocabWord && selectedLang && !generating,
+    sentence &&
+    (vocabWord || wordResult?.length === 0) &&
+    selectedLang &&
+    !generating,
   );
   const modeReady = isVoiceClone
     ? Boolean(hasCloneNames(selectedProfile) && selectedMood)
@@ -532,7 +553,7 @@ const TTS: FunctionComponent = () => {
             if (nextText.trim() !== sentence) {
               setTranslation(undefined);
               setWordResult(undefined);
-              setLookup(undefined);
+              setSensesOpen(false);
               if (!nextText.trim()) setSelectedWord("");
             }
             setText(nextText);
@@ -585,7 +606,7 @@ const TTS: FunctionComponent = () => {
             value={vocabWord}
             disabled={!wordResult?.length}
             onChange={(event) => {
-              setLookup(undefined);
+              setSensesOpen(false);
               setSelectedWord(event.target.value);
             }}
           >
@@ -603,40 +624,79 @@ const TTS: FunctionComponent = () => {
           )}
         </div>
         <div className={styles.field}>
-          {currentLookup && currentLookup.senses.length > 1 && (
-            <fieldset className={styles.senseChoices}>
-              <legend className={styles.label}>Dictionary senses</legend>
-              {currentLookup.senses.map((sense, index) => (
-                <label key={sense} className={styles.senseChoice}>
-                  <input
-                    type="checkbox"
-                    checked={currentLookup.selected.includes(index)}
-                    onChange={(event) => {
-                      const { checked } = event.target;
-                      setLookup((current) =>
-                        current?.word === vocabWord
-                          ? {
-                              ...current,
-                              selected: checked
-                                ? [...current.selected, index]
-                                : current.selected.filter(
-                                    (item) => item !== index,
-                                  ),
-                            }
-                          : current,
-                      );
-                    }}
-                  />
-                  <span>
-                    {index + 1}. {sense}
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          )}
           <label htmlFor="vocab-definition" className={styles.label}>
             Definition
           </label>
+          {currentLookup && currentLookup.senses.length > 1 && (
+            <div
+              className={styles.senseDropdown}
+              ref={senseDropdown}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget))
+                  setSensesOpen(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || !sensesOpen) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setSensesOpen(false);
+                senseTrigger.current?.focus();
+              }}
+            >
+              <button
+                type="button"
+                className={`${styles.select} ${styles.senseTrigger}`}
+                ref={senseTrigger}
+                aria-expanded={sensesOpen}
+                aria-controls="tts-dictionary-senses"
+                onClick={() => setSensesOpen((open) => !open)}
+              >
+                Dictionary senses: {currentLookup.selected.length} of{" "}
+                {currentLookup.senses.length} selected
+                <FontAwesomeIcon icon={faChevronDown} aria-hidden="true" />
+              </button>
+              <fieldset
+                id="tts-dictionary-senses"
+                aria-label="Dictionary senses"
+                className={styles.senseChoices}
+                hidden={!sensesOpen}
+              >
+                {currentLookup.senses.map((sense, index) => (
+                  <label
+                    key={sense}
+                    className={styles.senseChoice}
+                    onMouseDown={(event) => {
+                      if (!(event.target instanceof HTMLInputElement))
+                        event.preventDefault();
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={currentLookup.selected.includes(index)}
+                      onChange={(event) => {
+                        const { checked } = event.target;
+                        setLookup((current) =>
+                          current?.word === vocabWord
+                            ? {
+                                ...current,
+                                selected: checked
+                                  ? [...current.selected, index]
+                                  : current.selected.filter(
+                                      (item) => item !== index,
+                                    ),
+                              }
+                            : current,
+                        );
+                      }}
+                    />
+                    <span>
+                      {index + 1}. {sense}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            </div>
+          )}
           <textarea
             id="vocab-definition"
             className={styles.readOnlyText}
@@ -1013,9 +1073,10 @@ const TTS: FunctionComponent = () => {
             sentence={generatedSpeech.text}
             initialWord={generatedSpeech.vocabWord}
             initialWordDefinition={
-              (vocabWord === generatedSpeech.vocabWord
+              generatedSpeech.definition ??
+              (generatedSpeech.vocabWord === vocabWord
                 ? selectedDefinition
-                : undefined) ?? generatedSpeech.definition
+                : undefined)
             }
             wordAudioVoice={generatedSpeech.voice}
           />

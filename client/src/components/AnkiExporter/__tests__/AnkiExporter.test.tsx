@@ -534,6 +534,40 @@ it.each([false, true])(
   },
 );
 
+it.each(["<br>", "<br/>", "<br />"])(
+  "does not mark a saved multiline definition with %s as changed",
+  async (lineBreak) => {
+    const first = "unusual occurrence (1)";
+    const third = "mutation (3)";
+    vi.mocked(fetchAnkiDeckNotes).mockResolvedValueOnce([
+      {
+        note_id: 123,
+        model_name: "Custom",
+        fields: { Front: "変異", Back: first + lineBreak + third },
+      },
+    ]);
+    render(
+      <AnkiExporter
+        source={AnkiSource.MINING}
+        initialValues={{ kanji: "変異", definition: first + "\n" + third }}
+      />,
+    );
+    await screen.findByRole("option", { name: config.name });
+    fireEvent.click(screen.getByLabelText("Update existing card"));
+    await screen.findByRole("option", { name: /#123/ });
+    fireEvent.change(screen.getByLabelText("Existing note"), {
+      target: { value: "123" },
+    });
+    const submit = screen.getByRole("button", { name: "Update card" });
+    expect(screen.getByText("No changes to save on note #123.")).toBeVisible();
+    expect(submit).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Word definition"), {
+      target: { value: first + "\nmutation (2)" },
+    });
+    expect(submit).toBeEnabled();
+  },
+);
+
 it("shows acknowledged definition, example, and stored audio without relying on a refresh", async () => {
   const settings = {
     Front: "kanji",

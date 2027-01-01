@@ -117,6 +117,9 @@ it("looks up the vocab locally, uses it to name the clip, and searches Anki by t
     expect(screen.getByLabelText("Definition")).toHaveValue("cat"),
   );
   expect(screen.getByLabelText("Definition")).toHaveAttribute("readonly");
+  expect(
+    screen.queryByRole("button", { name: /dictionary senses/i }),
+  ).not.toBeInTheDocument();
   expect(fetchDefinition).toHaveBeenCalledExactlyOnceWith("猫");
   expect(generateSpeech).toHaveBeenCalledWith(
     expect.objectContaining({ filename: "猫" }),
@@ -163,6 +166,14 @@ it("keeps the original sense numbers and preserves the selected lines in the Ank
   });
   await generateClip("変異が起きた。", "変異");
   const preview = screen.getByLabelText("Definition");
+  const dropdown = await screen.findByRole("button", {
+    name: /dictionary senses/i,
+  });
+  expect(dropdown).toHaveAttribute("aria-expanded", "false");
+  expect(
+    screen.queryByRole("checkbox", { name: "3. mutation" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(dropdown);
   const first = await screen.findByRole("checkbox", {
     name: "1. unusual occurrence",
   });
@@ -171,10 +182,52 @@ it("keeps the original sense numbers and preserves the selected lines in the Ank
   expect(preview).toHaveValue("unusual occurrence");
   fireEvent.click(first);
   expect(preview).toHaveValue("");
-  fireEvent.click(third);
+  dropdown.focus();
+  const thirdLabelText = screen.getByText("3. mutation");
+  if (fireEvent.mouseDown(thirdLabelText)) dropdown.blur();
+  expect(thirdLabelText).toBeVisible();
+  fireEvent.click(thirdLabelText);
+  expect(third).toBeChecked();
+  expect(dropdown).toHaveAttribute("aria-expanded", "true");
   expect(preview).toHaveValue("mutation");
   fireEvent.click(first);
   expect(preview).toHaveValue(definition);
+  expect(dropdown).toHaveAccessibleName("Dictionary senses: 2 of 3 selected");
+  expect(dropdown).toHaveAttribute("aria-expanded", "true");
+  fireEvent.keyDown(third, { key: "Escape" });
+  expect(dropdown).toHaveAttribute("aria-expanded", "false");
+  expect(dropdown).toHaveFocus();
+  fireEvent.click(dropdown);
+  act(() => preview.focus());
+  expect(dropdown).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(dropdown);
+  fireEvent.pointerDown(preview);
+  expect(dropdown).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(dropdown);
+  fireEvent.click(dropdown);
+  expect(dropdown).toHaveAttribute("aria-expanded", "false");
+  expect(preview).toHaveValue(definition);
+  vi.mocked(generateSpeech).mockResolvedValueOnce({
+    url: "/api/speech/output/revised.mp3",
+    filename: "revised.mp3",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Clone Voice" }));
+  await screen.findByRole("link", { name: "Download revised.mp3" });
+  fireEvent.change(screen.getByLabelText("Text to speak:"), {
+    target: { value: "変異が見つかった。" },
+  });
+  await screen.findByRole("option", { name: "変異" });
+  expect(preview).toHaveValue(definition);
+  expect(fetchDefinition).toHaveBeenCalledExactlyOnceWith("変異");
+  const laterDropdown = screen.getByRole("button", {
+    name: /dictionary senses/i,
+  });
+  fireEvent.click(laterDropdown);
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "1. unusual occurrence" }),
+  );
+  expect(preview).toHaveValue("mutation");
+  fireEvent.click(laterDropdown);
   fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
   const panel = within(screen.getByRole("dialog", { name: "Anki exporter" }));
   await panel.findByRole("option", { name: "起きる" });
@@ -184,7 +237,103 @@ it("keeps the original sense numbers and preserves the selected lines in the Ank
   expect(panel.getByLabelText("Word definition")).toHaveValue("to happen");
   fireEvent.change(word, { target: { value: "変異" } });
   expect(panel.getByLabelText("Word definition")).toHaveValue(definition);
+  expect(prepareAnkiValues).toHaveBeenCalledWith(
+    expect.objectContaining({ sentence: "変異が起きた。" }),
+  );
 });
+
+it.each([false, true])(
+  "exports a late definition only for the clip's word (changed word: %s)",
+  async (changedWord) => {
+    let finishDefinition!: (definitions: string[]) => void;
+    const preparedDefinition = "unusual occurrence; variation; mutation";
+    vi.mocked(fetchSentenceWords).mockResolvedValue(["変異", "犬"]);
+    vi.mocked(fetchDefinition).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishDefinition = resolve;
+      }),
+    );
+    vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([
+      {
+        ...exportConfig,
+        settings: { Word: "kanji", Definition: "definition" },
+      },
+    ]);
+    vi.mocked(prepareAnkiValues).mockResolvedValueOnce({
+      sentence_furigana: "",
+      translation: null,
+      selected_word: "変異",
+      words: [
+        {
+          word: "変異",
+          values: { kanji: "変異", definition: preparedDefinition },
+        },
+      ],
+      values: { kanji: "変異", definition: preparedDefinition },
+    });
+    await generateClip("変異が起きた。", "変異");
+    const preview = screen.getByLabelText("Definition");
+    expect(preview).toHaveValue("");
+    await act(async () =>
+      finishDefinition(["unusual occurrence", "variation", "mutation"]),
+    );
+    await waitFor(() => expect(preview).toHaveValue("unusual occurrence"));
+    if (changedWord) {
+      vi.mocked(fetchDefinition).mockResolvedValueOnce(["dog"]);
+      fireEvent.change(screen.getByLabelText("Vocab word"), {
+        target: { value: "犬" },
+      });
+      await waitFor(() => expect(preview).toHaveValue("dog"));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Export to Anki" }));
+    const panel = within(screen.getByRole("dialog", { name: "Anki exporter" }));
+    await panel.findByRole("option", { name: "変異" });
+    expect(panel.getByLabelText("Word definition")).toHaveValue(
+      changedWord ? preparedDefinition : "unusual occurrence",
+    );
+  },
+);
+
+it.each(["clone", "generate"] as const)(
+  "generates %s audio for a greeting after finding no vocabulary",
+  async (mode) => {
+    let finishWords!: (words: string[]) => void;
+    vi.mocked(fetchSentenceWords).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishWords = resolve;
+      }),
+    );
+    vi.mocked(fetchProfiles).mockResolvedValue([profile]);
+    vi.mocked(generateSpeech).mockResolvedValueOnce({
+      url: "/api/speech/output/fallback.mp3",
+      filename: "fallback.mp3",
+    });
+    render(<TTS />);
+    await screen.findByRole("option", { name: "Happy" });
+    if (mode === "generate") {
+      fireEvent.click(screen.getByRole("button", { name: "Generate Voice" }));
+      fireEvent.change(screen.getByLabelText("Voice description:"), {
+        target: { value: "Warm and clear" },
+      });
+    }
+    const generate = screen.getByRole("button", {
+      name: mode === "clone" ? "Clone Voice" : "Generate MP3",
+    });
+    expect(generate).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Text to speak:"), {
+      target: { value: "こんにちは。" },
+    });
+    await waitFor(() => expect(fetchSentenceWords).toHaveBeenCalled());
+    expect(generate).toBeDisabled();
+    await act(async () => finishWords([]));
+    expect(generate).toBeEnabled();
+    fireEvent.click(generate);
+    await screen.findByRole("link", { name: "Download fallback.mp3" });
+    expect(generateSpeech).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: "こんにちは。", filename: "", mode }),
+    );
+  },
+);
 
 it("ignores stale definitions and leaves lookup failures non-blocking", async () => {
   let resolveOld!: (definitions: string[]) => void;
@@ -206,6 +355,9 @@ it("ignores stale definitions and leaves lookup failures non-blocking", async ()
   expect(
     await screen.findByText("Definition lookup unavailable."),
   ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: /dictionary senses/i }),
+  ).not.toBeInTheDocument();
   await act(async () => resolveOld(["cat"]));
   expect(screen.getByLabelText("Definition")).toHaveValue("");
   fireEvent.change(sentence, { target: { value: "" } });
