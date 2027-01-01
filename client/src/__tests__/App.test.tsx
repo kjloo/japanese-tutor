@@ -1,4 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { httpClient } from "../api/client";
@@ -9,6 +15,13 @@ vi.mock("../components/Chat/Chat", () => ({
 vi.mock("../components/TTS/TTS", () => ({
   default: () => <div>TTS page</div>,
 }));
+vi.mock("../components/MineMenu/MineMenu", () => ({
+  default: () => <div>Mine page</div>,
+}));
+
+function mainNavigation() {
+  return within(screen.getByRole("navigation", { name: "Main navigation" }));
+}
 
 describe("configured features", () => {
   afterEach(() => {
@@ -59,6 +72,11 @@ describe("configured features", () => {
         "https://github.com/kjloo/japanese-tutor#choosing-an-llm-mode",
       );
       expect(screen.queryByText(page)).not.toBeInTheDocument();
+      const nav = mainNavigation();
+      expect(nav.getByRole("link", { name: "Home" })).toBeInTheDocument();
+      expect(nav.getByRole("link", { name: "Mine" })).toBeInTheDocument();
+      expect(nav.queryByRole("link", { name: "Chat" })).not.toBeInTheDocument();
+      expect(nav.queryByRole("link", { name: "TTS" })).not.toBeInTheDocument();
     },
   );
 
@@ -106,6 +124,11 @@ describe("configured features", () => {
       await screen.findByRole("link", { name: "Set up an LLM provider" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Chat page")).not.toBeInTheDocument();
+    const nav = mainNavigation();
+    expect(nav.getByRole("link", { name: "Home" })).toBeInTheDocument();
+    expect(nav.getByRole("link", { name: "Mine" })).toBeInTheDocument();
+    expect(nav.queryByRole("link", { name: "Chat" })).not.toBeInTheDocument();
+    expect(nav.queryByRole("link", { name: "TTS" })).not.toBeInTheDocument();
   });
 
   it("shows Page not found for unknown routes", () => {
@@ -113,5 +136,56 @@ describe("configured features", () => {
     window.history.replaceState({}, "", "/unknown");
     render(<App />);
     expect(screen.getByText("Page not found")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["/", "Home", "Welcome"],
+    ["/mine", "Mine", "Mine page"],
+    ["/chat", "Chat", "Chat page"],
+    ["/tts", "TTS", "TTS page"],
+    ["/unknown", null, "Page not found"],
+  ])(
+    "shows navigation and the current section at %s",
+    async (path, active, page) => {
+      vi.spyOn(httpClient, "get").mockResolvedValue({
+        data: { chat: true, tts: true },
+      });
+      window.history.replaceState({}, "", path);
+      render(<App />);
+
+      expect(await screen.findByText(page)).toBeInTheDocument();
+      const nav = mainNavigation();
+      for (const name of ["Home", "Mine", "Chat", "TTS"]) {
+        const link = await nav.findByRole("link", { name });
+        if (name === active) {
+          expect(link).toHaveAttribute("aria-current", "page");
+        } else {
+          expect(link).not.toHaveAttribute("aria-current");
+        }
+      }
+    },
+  );
+
+  it("switches from a feature to another feature and back to Home", async () => {
+    vi.spyOn(httpClient, "get").mockResolvedValue({
+      data: { chat: true, tts: true },
+    });
+    window.history.replaceState({}, "", "/mine");
+    render(<App />);
+
+    expect(await screen.findByText("Mine page")).toBeInTheDocument();
+    const nav = mainNavigation();
+    fireEvent.click(await nav.findByRole("link", { name: "Chat" }));
+    expect(await screen.findByText("Chat page")).toBeInTheDocument();
+    fireEvent.click(nav.getByRole("link", { name: "TTS" }));
+    expect(await screen.findByText("TTS page")).toBeInTheDocument();
+    fireEvent.click(nav.getByRole("link", { name: "Home" }));
+    expect(
+      await screen.findByRole("heading", { name: "Welcome" }),
+    ).toBeInTheDocument();
+    expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 });

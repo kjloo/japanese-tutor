@@ -1,13 +1,3 @@
-/* General container styling */
-.container {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100vh;
-  background-color: #e8f5e9;
-  padding: 2em;
-}
-
 /* Card styling (shared between WelcomeCard and InputSelector) */
 .card {
   position: relative;

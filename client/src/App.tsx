@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { BrowserRouter as Router, Route, Routes } from "react-router-dom";
 import { Capabilities, fetchCapabilities } from "./api/system";
+import NavBar from "./components/NavBar/NavBar";
 import WelcomeCard from "./components/WelcomeCard/WelcomeCard";
 import CapabilityGate from "./features/CapabilityGate";
 import { optionalFeatures } from "./features/optionalFeatures";
@@ -16,48 +17,47 @@ function App() {
   }, []);
 
   return (
-    <div className="app-container">
+    <div className={styles.app}>
       <Router>
-        <Suspense fallback={<div>Loading...</div>}>
-          <div className="content">
-            <div className="container">
-              <Routes>
-                <Route
-                  path="/"
-                  element={<WelcomeCard capabilities={capabilities} />}
-                />
-                <Route path="/mine" element={<MineMenu />} />
-                {optionalFeatures.map(
-                  ({ path, label, capability, setup, Page }) => (
-                    <Route
-                      key={path}
-                      path={path}
-                      element={
-                        <CapabilityGate
-                          capabilities={capabilities}
-                          required={capability}
-                          pending={<div>Loading...</div>}
-                          unavailable={
-                            <div className={styles.unavailable}>
-                              <p>
-                                {label} is not enabled because it has not been
-                                configured on the server.
-                              </p>
-                              <a href={setup.href}>{setup.label}</a>
-                            </div>
-                          }
-                        >
-                          <Page />
-                        </CapabilityGate>
-                      }
-                    />
-                  ),
-                )}
-                <Route path="*" element={<div>Page not found</div>} />
-              </Routes>
-            </div>
-          </div>
-        </Suspense>
+        <NavBar capabilities={capabilities} />
+        <main className={styles.container}>
+          <Suspense fallback={<div>Loading...</div>}>
+            <Routes>
+              <Route
+                path="/"
+                element={<WelcomeCard capabilities={capabilities} />}
+              />
+              <Route path="/mine" element={<MineMenu />} />
+              {optionalFeatures.map(
+                ({ path, label, capability, setup, Page }) => (
+                  <Route
+                    key={path}
+                    path={path}
+                    element={
+                      <CapabilityGate
+                        capabilities={capabilities}
+                        required={capability}
+                        pending={<div>Loading...</div>}
+                        unavailable={
+                          <div className={styles.unavailable}>
+                            <p>
+                              {label} is not enabled because it has not been
+                              configured on the server.
+                            </p>
+                            <a href={setup.href}>{setup.label}</a>
+                          </div>
+                        }
+                      >
+                        <Page />
+                      </CapabilityGate>
+                    }
+                  />
+                ),
+              )}
+              <Route path="*" element={<div>Page not found</div>} />
+            </Routes>
+          </Suspense>
+        </main>
       </Router>
     </div>
   );
