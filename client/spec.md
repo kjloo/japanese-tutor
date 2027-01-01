@@ -32,6 +32,8 @@ and the `<video>` stream URL all use the app origin.
 | `/mine` | `MineMenu` | Processing hub: pick inputs, run analysis, watch progress |
 | `/chat` | `Chat` | Japanese conversation with a separate Tutor study panel |
 | `/tts` | `TTS` | Text-to-speech: voice clone + voice design (`/api/speech/*`) |
+| `/settings` | `Settings` | Settings categories; opens My Profile by default on desktop |
+| `/settings/:section` | `Settings` | One category editor: `profile`, `voice-profiles`, or `anki` |
 | `*` | — | "Page not found" |
 
 `App` reads `GET /api/system/capabilities` at startup. The
@@ -42,20 +44,22 @@ including while a route loads and on unknown or disabled routes. On desktop,
 the sidebar collapses to an icon rail. At widths of 768 px or less, the top
 bar opens a slide-out menu that closes on link selection, backdrop click,
 or Escape. The Japanese Tutor logo links to Home in both layouts.
-Navigation always links to Home and Mine, shows only enabled optional
-features, and marks the matching link as the current page. Disabled features
+Navigation always links to Home, Mine, and Settings, shows only enabled
+optional features, and marks the matching link as the current page.
+Settings remains highlighted on its category routes. Disabled features
 also have no landing-page button. Within the running SPA, a
 gated route explains that the feature is not configured on the server and links to the
 registry entry's setup instructions (the README's **Choosing an LLM mode**
 section for Chat and TTS). Unknown routes still show "Page not found".
 If the capabilities request fails, the app treats all optional capabilities
-as unavailable. Mine remains available. See Production for direct URL requests
+as unavailable. Mine and Settings remain available. See Production for direct URL requests
 to FastAPI.
 
 ## Components
 | Component | Role | Server interaction |
 |-----------|------|--------------------|
-| `NavBar` | Collapsible desktop sidebar and mobile slide-out menu for Home, Mine, and enabled optional features, with a current-page indicator | — |
+| `NavBar` | Collapsible desktop sidebar and mobile slide-out menu for Home, Mine, Settings, and enabled optional features, with a current-page indicator | — |
+| `Settings` | Desktop category list beside one editor; at widths of 768 px or less, tap a category to open its editor and use the Settings back link to return | Learner avatar via Chat's `/api/speech/learner/avatar` endpoints; voice profiles via TTS's `VoiceProfileEditor`; Anki via the same `AnkiCard` used by Mine and the exporter |
 | `WelcomeCard` | Landing card linking into the app | — |
 | `MineMenu` | Switches between settings, Word Check, Anki, and playback with local state; when Word Check is enabled, waits for the connected socket ID before starting analysis | `POST /api/frequency/process`, Socket.IO `progress`, `word_check_complete` |
 | `ProcessSettings` | Lists inputs and submits the selected processing settings | `GET /api/io/inputs`, `GET /api/anki/configs` |
@@ -67,6 +71,14 @@ to FastAPI.
 | `TTS` | Enter the sentence first, review its translation, and select a vocab word to look up its definition. Both modes require text, a selected word, and a language. Clone also requires a profile and mood; Generate Voice requires a voice description and valid sampling inputs. The pencil and + icons open `VoiceProfileEditor` for the selected profile and mood or for a new profile. Generate, listen, download, or export from one Audio output section. | `POST /api/llm/translate`, `POST /api/speech/words`, `GET /api/speech/definition`, `GET /api/speech/languages`, `GET /api/speech/profiles`, `POST /api/speech/generate`, `POST /api/anki/decks/{id}/cards` |
 | `VoiceProfileEditor` | Creates a profile with its first mood, renames a profile, and adds or edits moods in one form: mood name, transcript and reference audio (a WAV is required for a new mood; **Replace WAV** resets its edits). Save stays disabled until the waveform edit is valid. Closing the dialog or switching profile or mood with unsaved changes asks to keep editing or discard. | `/api/speech/profiles/*` |
 | `WaveformEditor` | Shows the reference audio waveform from the original WAV. Trim handles can be dragged or moved with arrow keys (0.05 s, Shift 0.5 s); dragging across the waveform selects a middle section to play or remove, and removed sections can be restored. **Set exact times** has numeric trim and selection inputs; the untrimmed end uses the exact WAV duration, matching the input's maximum even for fractional durations. **Clip volume** ranges from -12 to +12 dB and warns when the edit would clip. One player switches between **Original** and **Edited**; Edited playback renders the recipe on the server when Play is clicked. **Undo** (Ctrl/Cmd+Z) and **Revert to saved** change only the audio edits. | `GET /api/speech/profiles/{profile_id}/moods/{mood_id}/audio`, `POST /api/speech/profiles/preview`, `POST /api/speech/profiles/{profile_id}/moods/{mood_id}/preview` |
+
+**Settings** offers **My Profile** (upload, crop, or remove the learner
+picture), **Voice Profiles** (manage clone profiles and moods), and **Anki**
+(configure exports for TTS, Mining, and Chat). Voice Profiles uses the TTS
+capability and shows the same setup instructions as TTS when unavailable.
+My Profile and Anki are not gated on Chat or TTS. The editors read the
+current data when opened and save to the same APIs as their inline
+counterparts; Settings does not maintain a separate copy.
 
 **Chat** displays a dynamic session title at the top reflecting the active
 settings (for example, `Casual Everyday · N5` or `Vocabulary: 忘れ物 · N4`)
@@ -282,6 +294,7 @@ the field. It does not generate audio or change clone voice profiles.
 ## Production
 `npm run build` type-checks with `tsc` and bundles to `dist/` with Vite.
 The Docker image copies it to `/app/static`. FastAPI serves bundles at
-`/assets` and `index.html` at `/` and `/mine`; it serves `/chat` and
-`/tts` only when model features are enabled. Direct requests for disabled
+`/assets` and `index.html` at `/`, `/mine`, `/settings`, and the three
+Settings category routes; it serves `/chat` and `/tts` only when model
+features are enabled. Direct requests for disabled
 optional routes and unknown paths return a server 404, not the SPA message.

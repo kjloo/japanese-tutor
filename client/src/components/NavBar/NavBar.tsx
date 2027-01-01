@@ -27,6 +27,8 @@ const icons: Record<string, string> = {
   "/chat":
     "M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z M8 9h8 M8 13h5",
   "/tts": "M3 9v6h4l5 4V5L7 9z M16 8a6 6 0 0 1 0 8 M19 5a10 10 0 0 1 0 14",
+  "/settings":
+    "M10 3h4l.6 2.5 1.5.9 2.5-.7 2 3.5-1.8 1.8v2l1.8 1.8-2 3.5-2.5-.7-1.5.9L14 21h-4l-.6-2.5-1.5-.9-2.5.7-2-3.5L5.2 13v-2L3.4 9.2l2-3.5 2.5.7 1.5-.9z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
   menu: "M4 6h16 M4 12h16 M4 18h16",
   close: "m6 6 12 12 M18 6 6 18",
   collapse: "m14 6-6 6 6 6 M19 5v14",
@@ -198,7 +200,7 @@ function Navigation({
     return (
       <NavLink
         to={path}
-        end
+        end={path !== "/settings"}
         className={styles.link}
         aria-label={label}
         title={compact ? label : undefined}
@@ -223,6 +225,7 @@ function Navigation({
           {renderLink(path, label)}
         </CapabilityGate>
       ))}
+      {renderLink("/settings", "Settings")}
     </nav>
   );
 }

@@ -165,6 +165,7 @@ def register_all_blueprints(app: FastAPI):
     from app.controller.io_controller import io_routes
     from app.controller.system_controller import system_routes
     from app.controller.video_controller import video_routes
+    from app.controller.voice_profile_controller import learner_routes
     from app.controller.word_controller import word_routes
 
     model_features_enabled = config.LLM_CONFIG.model_features_enabled
@@ -195,6 +196,7 @@ def register_all_blueprints(app: FastAPI):
     # Register all routers
     for router in routers:
         app.include_router(router)
+    app.include_router(learner_routes, prefix="/api/speech", tags=["speech"])
 
     if model_features_enabled:
         # Serve generated MP3s so the client can play and download them.
@@ -215,6 +217,10 @@ def register_all_blueprints(app: FastAPI):
 
         @app.get("/", include_in_schema=False)
         @app.get("/mine", include_in_schema=False)
+        @app.get("/settings", include_in_schema=False)
+        @app.get("/settings/profile", include_in_schema=False)
+        @app.get("/settings/voice-profiles", include_in_schema=False)
+        @app.get("/settings/anki", include_in_schema=False)
         def home() -> FileResponse:
             return FileResponse(INDEX_FILE)
 

@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.module import app_module
 from app.module.config.llm_config import LLMConfig
+from app.service.speech.voice_profile_repository import VoiceProfileRepository
 
 
 @pytest.mark.parametrize("has_favicon", [True, False])
@@ -44,7 +45,9 @@ def test_built_client_serves_known_browser_routes(tmp_path, monkeypatch):
         assert client.get("/api/missing").status_code == 404
 
 
-def test_none_mode_only_serves_mining(tmp_path, monkeypatch):
+def test_none_mode_serves_core_routes_without_model_features(
+    tmp_path, monkeypatch, png
+):
     index = tmp_path / "index.html"
     index.write_text("<html>Japanese Tutor</html>")
     (tmp_path / "clip.mp3").write_bytes(b"audio")
@@ -52,6 +55,11 @@ def test_none_mode_only_serves_mining(tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "OUTPUT_DIR", tmp_path)
     monkeypatch.delenv("LLM_PROVIDER")
     monkeypatch.setattr(app_module.config, "LLM_CONFIG", LLMConfig({}))
+    monkeypatch.setattr(
+        VoiceProfileRepository,
+        "configured",
+        lambda: VoiceProfileRepository(tmp_path),
+    )
     app = FastAPI()
     app_module.register_all_blueprints(app)
 
@@ -62,6 +70,24 @@ def test_none_mode_only_serves_mining(tmp_path, monkeypatch):
             "stt": False,
         }
         assert client.get("/mine").text == index.read_text()
+        for path in (
+            "/settings",
+            "/settings/profile",
+            "/settings/voice-profiles",
+            "/settings/anki",
+        ):
+            assert client.get(path).text == index.read_text()
+        assert client.get("/settings/unknown").status_code == 404
+        avatar = "/api/speech/learner/avatar"
+        assert client.get(f"{avatar}/status").json() == {"has_avatar": False}
+        assert client.get(avatar).status_code == 404
+        invalid = client.put(avatar, files={"file": ("avatar.png", b"bad")})
+        assert invalid.status_code == 400
+        saved = client.put(avatar, files={"file": ("avatar.png", png())})
+        assert saved.json() == {"has_avatar": True}
+        assert client.get(avatar).headers["content-type"] == "image/png"
+        assert client.delete(avatar).status_code == 204
+        assert client.get(f"{avatar}/status").json() == {"has_avatar": False}
         assert "/api/frequency" in client.get("/openapi.json").text
         for path in (
             "/chat",
