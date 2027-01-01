@@ -80,30 +80,92 @@ describe("Avatar", () => {
     expect(onUpload).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Save crop" })).toBeDisabled();
     const image = loadAvatarCrop();
-    fireEvent.change(screen.getByRole("slider", { name: "Zoom" }), {
-      target: { value: "2" },
-    });
-    fireEvent.keyDown(screen.getByRole("group", { name: "Crop position" }), {
-      key: "ArrowRight",
-    });
+    const crop = screen.getByRole("group", { name: "Crop position" });
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+    fireEvent.keyDown(crop, { key: "+" });
+    expect(drawImage.mock.lastCall?.[3]).toBeCloseTo(400 / 1.2);
+    fireEvent.keyDown(crop, { key: "-" });
+    expect(drawImage).toHaveBeenLastCalledWith(
+      image,
+      200,
+      0,
+      400,
+      400,
+      0,
+      0,
+      512,
+      512,
+    );
+    fireEvent.keyDown(crop, { key: "ArrowRight" });
     fireEvent.click(screen.getByRole("button", { name: "Save crop" }));
     expect(drawImage).toHaveBeenLastCalledWith(
       image,
-      290,
-      100,
-      200,
-      200,
+      180,
+      0,
+      400,
+      400,
       0,
       0,
-      200,
-      200,
+      400,
+      400,
     );
     expect(onUpload).toHaveBeenCalledWith(croppedAvatar());
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:avatar-crop");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it.each(["Cancel", "Escape"])(
+  it("zooms with the wheel and pinches, then pans with the remaining pointer", () => {
+    const { drawImage } = mockAvatarCrop();
+    render(
+      <AvatarUpload
+        label="Clone profile picture"
+        onUpload={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Clone profile picture"), {
+      target: {
+        files: [new File(["image"], "photo.png", { type: "image/png" })],
+      },
+    });
+    const crop = screen.getByRole("group", { name: "Crop position" });
+    vi.spyOn(crop, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 200, 200),
+    );
+    const wheel = () =>
+      fireEvent.wheel(crop, { clientX: 100, clientY: 100, deltaY: -80 });
+    expect(wheel()).toBe(true);
+    expect(drawImage).not.toHaveBeenCalled();
+    loadAvatarCrop();
+    expect(wheel()).toBe(false);
+    expect(drawImage.mock.lastCall?.[3]).toBeLessThan(400);
+    fireEvent.keyDown(crop, { key: "-" });
+    const capture = vi.fn();
+    crop.setPointerCapture = capture;
+    fireEvent.pointerDown(crop, {
+      pointerId: 1,
+      clientX: 50,
+      clientY: 100,
+      button: 0,
+    });
+    fireEvent.pointerDown(crop, {
+      pointerId: 2,
+      clientX: 150,
+      clientY: 100,
+      button: 0,
+    });
+    expect(capture.mock.calls).toEqual([[1], [2]]);
+    fireEvent.pointerMove(crop, { pointerId: 2, clientX: 200, clientY: 100 });
+    const [, x, y, size] = drawImage.mock.lastCall!;
+    expect(size).toBeCloseTo(400 / 1.5);
+    fireEvent.pointerUp(crop, { pointerId: 2 });
+    fireEvent.pointerMove(crop, { pointerId: 1, clientX: 70, clientY: 100 });
+    expect(drawImage.mock.lastCall?.[1]).toBeCloseTo(x - size / 10);
+    expect(drawImage.mock.lastCall?.[2]).toBeCloseTo(y);
+    expect(drawImage.mock.lastCall?.[3]).toBe(size);
+  });
+
+  it.each(["Cancel", "native cancel", "Escape keydown"])(
     "discards the crop with %s without uploading",
     (action) => {
       const { revokeObjectURL } = mockAvatarCrop();
@@ -123,7 +185,18 @@ describe("Avatar", () => {
       const dialog = screen.getByRole("dialog", {
         name: "Crop profile picture",
       });
-      if (action === "Escape")
+      if (action === "Escape keydown") {
+        const shortcut = vi.fn();
+        window.addEventListener("keydown", shortcut);
+        try {
+          expect(
+            fireEvent.keyDown(dialog, { key: "Escape", code: "Escape" }),
+          ).toBe(false);
+          expect(shortcut).not.toHaveBeenCalled();
+        } finally {
+          window.removeEventListener("keydown", shortcut);
+        }
+      } else if (action === "native cancel")
         fireEvent(dialog, new Event("cancel", { cancelable: true }));
       else fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       expect(onUpload).not.toHaveBeenCalled();

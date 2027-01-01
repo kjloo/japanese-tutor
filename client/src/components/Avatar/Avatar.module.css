@@ -144,22 +144,11 @@
   content: "";
 }
 
-.cropDialog .zoom {
-  display: block;
-  margin-block: 0.85rem;
-  font-weight: 600;
-}
-
-.zoom input {
-  display: block;
-  width: 100%;
-  accent-color: #24653b;
-}
-
 .cropActions {
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
+  margin-top: 0.85rem;
 }
 
 .cropActions button {

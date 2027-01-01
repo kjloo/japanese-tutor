@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import styles from "./Avatar.module.css";
 
 const MAX_CROP_SIDE = 512;
@@ -13,6 +6,15 @@ const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
 type Point = { x: number; y: number };
 type ImageSize = { width: number; height: number };
+type Framing = { zoom: number; center?: Point };
+
+function midpoint(a: Point, b: Point): Point {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+
+function distance(a: Point, b: Point) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
 
 function squareCrop(
   { width, height }: ImageSize,
@@ -32,6 +34,27 @@ function squareCrop(
 
 function cropCenter({ x, y, size }: ReturnType<typeof squareCrop>): Point {
   return { x: x + size / 2, y: y + size / 2 };
+}
+
+function moveFrame(
+  bounds: ImageSize,
+  frame: Framing,
+  from: Point,
+  to: Point,
+  factor: number,
+): Framing {
+  const previous = squareCrop(bounds, frame.zoom, frame.center);
+  const zoom = Math.min(3, Math.max(1, frame.zoom * factor));
+  const size = (previous.size * frame.zoom) / zoom;
+  return {
+    zoom,
+    center: cropCenter(
+      squareCrop(bounds, zoom, {
+        x: previous.x + from.x * previous.size + (0.5 - to.x) * size,
+        y: previous.y + from.y * previous.size + (0.5 - to.y) * size,
+      }),
+    ),
+  };
 }
 
 function drawCrop(
@@ -60,23 +83,15 @@ export default function AvatarCropModal({
   const dialog = useRef<HTMLDialogElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const preview = useRef<HTMLCanvasElement>(null);
-  const drag = useRef<{
-    id: number;
-    origin: Point;
-    center: Point;
-    sourcePerPixel: number;
-  } | null>(null);
+  const position = useRef<HTMLDivElement>(null);
+  const pointers = useRef(new Map<number, Point>());
   const [url, setUrl] = useState("");
   const [bounds, setBounds] = useState<ImageSize>();
-  const [center, setCenter] = useState<Point>();
-  const [zoom, setZoom] = useState(1);
+  const [frame, setFrame] = useState<Framing>({ zoom: 1 });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const oversize = file.size > MAX_PHOTO_BYTES;
-  const crop = useMemo(
-    () => bounds && squareCrop(bounds, zoom, center),
-    [bounds, center, zoom],
-  );
+  const crop = bounds && squareCrop(bounds, frame.zoom, frame.center);
 
   useLayoutEffect(() => {
     const modal = dialog.current;
@@ -86,6 +101,19 @@ export default function AvatarCropModal({
     };
   }, []);
 
+  useLayoutEffect(() => {
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.isComposing || !dialog.current?.open)
+        return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      dialog.current.close();
+      onCancel();
+    }
+    window.addEventListener("keydown", handleEscape, { capture: true });
+    return () => window.removeEventListener("keydown", handleEscape, true);
+  }, [onCancel]);
+
   useEffect(() => {
     if (oversize) return;
     const source = URL.createObjectURL(file);
@@ -94,10 +122,37 @@ export default function AvatarCropModal({
   }, [file, oversize]);
 
   useLayoutEffect(() => {
-    if (crop && preview.current && image.current) {
-      drawCrop(preview.current, image.current, crop);
+    if (bounds && preview.current && image.current) {
+      drawCrop(
+        preview.current,
+        image.current,
+        squareCrop(bounds, frame.zoom, frame.center),
+      );
     }
-  }, [crop]);
+  }, [bounds, frame]);
+
+  useEffect(() => {
+    const target = position.current;
+    if (!target || !bounds) return;
+    const imageBounds = bounds;
+    const handleWheel = (event: WheelEvent) => {
+      const { left, top, width } = target.getBoundingClientRect();
+      if (!width || !event.deltaY) return;
+      event.preventDefault();
+      const anchor = {
+        x: (event.clientX - left) / width,
+        y: (event.clientY - top) / width,
+      };
+      const unit =
+        event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? width : 1;
+      const factor = Math.exp((-event.deltaY * unit) / 500);
+      setFrame((current) =>
+        moveFrame(imageBounds, current, anchor, anchor, factor),
+      );
+    };
+    target.addEventListener("wheel", handleWheel, { passive: false });
+    return () => target.removeEventListener("wheel", handleWheel);
+  }, [bounds]);
 
   function close() {
     dialog.current?.close();
@@ -144,8 +199,8 @@ export default function AvatarCropModal({
     >
       <h2 id={title}>Crop profile picture</h2>
       <p id={instructions}>
-        Drag the photo or use the arrow keys to position it. Zoom to adjust what
-        appears inside the circle.
+        Drag to position the photo. Scroll or pinch over the circle to zoom.
+        With the crop focused, use arrow keys to move and + or − to zoom.
       </p>
       {url && (
         <img
@@ -163,62 +218,78 @@ export default function AvatarCropModal({
         />
       )}
       <div
+        ref={position}
         className={styles.cropPreview}
         role="group"
         aria-label="Crop position"
         tabIndex={crop ? 0 : undefined}
         onPointerDown={(event) => {
-          if (!crop || event.button !== 0 || drag.current) return;
-          drag.current = {
-            id: event.pointerId,
-            origin: { x: event.clientX, y: event.clientY },
-            center: cropCenter(crop),
-            sourcePerPixel:
-              crop.size / event.currentTarget.getBoundingClientRect().width,
-          };
+          if (!crop || event.button !== 0 || pointers.current.size === 2)
+            return;
+          pointers.current.set(event.pointerId, {
+            x: event.clientX,
+            y: event.clientY,
+          });
           event.currentTarget.setPointerCapture(event.pointerId);
         }}
         onPointerMove={(event) => {
-          const start = drag.current;
-          if (!bounds || start?.id !== event.pointerId) return;
-          setCenter(
-            cropCenter(
-              squareCrop(bounds, zoom, {
-                x:
-                  start.center.x -
-                  (event.clientX - start.origin.x) * start.sourcePerPixel,
-                y:
-                  start.center.y -
-                  (event.clientY - start.origin.y) * start.sourcePerPixel,
-              }),
-            ),
-          );
+          const previous = pointers.current.get(event.pointerId);
+          if (!bounds || !previous) return;
+          const { left, top, width } =
+            event.currentTarget.getBoundingClientRect();
+          if (!width) return;
+          const next = { x: event.clientX, y: event.clientY };
+          const other = [...pointers.current].find(
+            ([id]) => id !== event.pointerId,
+          )?.[1];
+          pointers.current.set(event.pointerId, next);
+          const relative = ({ x, y }: Point) => ({
+            x: (x - left) / width,
+            y: (y - top) / width,
+          });
+          const from = relative(other ? midpoint(previous, other) : previous);
+          const to = relative(other ? midpoint(next, other) : next);
+          const factor = other
+            ? Math.max(1, distance(next, other)) /
+              Math.max(1, distance(previous, other))
+            : 1;
+          setFrame((current) => moveFrame(bounds, current, from, to, factor));
         }}
-        onLostPointerCapture={(event) => {
-          if (drag.current?.id === event.pointerId) drag.current = null;
-        }}
+        onPointerUp={(event) => pointers.current.delete(event.pointerId)}
+        onPointerCancel={(event) => pointers.current.delete(event.pointerId)}
+        onLostPointerCapture={(event) =>
+          pointers.current.delete(event.pointerId)
+        }
         onKeyDown={(event) => {
           if (!bounds || !crop) return;
-          const step = crop.size / 20;
-          const position = cropCenter(crop);
+          const anchor = { x: 0.5, y: 0.5 };
+          const to = { ...anchor };
+          let factor = 1;
           switch (event.key) {
             case "ArrowLeft":
-              position.x += step;
+              to.x -= 0.05;
               break;
             case "ArrowRight":
-              position.x -= step;
+              to.x += 0.05;
               break;
             case "ArrowUp":
-              position.y += step;
+              to.y -= 0.05;
               break;
             case "ArrowDown":
-              position.y -= step;
+              to.y += 0.05;
+              break;
+            case "+":
+            case "=":
+              factor = 1.2;
+              break;
+            case "-":
+              factor = 1 / 1.2;
               break;
             default:
               return;
           }
           event.preventDefault();
-          setCenter(cropCenter(squareCrop(bounds, zoom, position)));
+          setFrame((current) => moveFrame(bounds, current, anchor, to, factor));
         }}
       >
         <canvas
@@ -228,23 +299,6 @@ export default function AvatarCropModal({
           aria-hidden="true"
         />
       </div>
-      <label className={styles.zoom}>
-        Zoom
-        <input
-          type="range"
-          min={1}
-          max={3}
-          step={0.01}
-          value={zoom}
-          disabled={!crop}
-          onChange={(event) => {
-            if (!bounds || !crop) return;
-            const next = Number(event.target.value);
-            setCenter(cropCenter(squareCrop(bounds, next, cropCenter(crop))));
-            setZoom(next);
-          }}
-        />
-      </label>
       {(oversize || error) && (
         <p role="alert">{oversize ? "Choose a photo up to 5 MiB." : error}</p>
       )}

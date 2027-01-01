@@ -118,8 +118,9 @@ name to upload or replace it, or use the remove button. Chat shows the
 learner's picture beside their messages and the clone's picture beside its
 replies. Generated voices and missing pictures use initials. The clone picture
 preview uses the Japanese name when present, otherwise the English name.
-Choose a PNG, JPEG, WebP or GIF up to 5 MiB, then drag or use the arrow keys
-and zoom to frame it in a 1:1 circular preview. Cancel leaves the existing
+Choose a PNG, JPEG, WebP or GIF up to 5 MiB, then drag to position the photo
+and scroll or pinch over the 1:1 circular preview to zoom. With the preview
+focused, arrow keys move the photo and + or − zoom. Cancel leaves the existing
 picture unchanged. Save crop uploads the visible square as a static PNG up
 to 512 × 512 pixels; the avatar displays it as a circle.
 
