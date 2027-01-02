@@ -229,12 +229,14 @@ function AnkiExportPanel({
         const text = values[key];
         const recording = draftAudio(key);
         const filled = Boolean(text?.trim() || recording);
-        const included = filled && !excludedFields.has(destination);
         const missing = !Object.prototype.hasOwnProperty.call(
           target.fields,
           destination,
         );
         const saved = target.fields[destination];
+        const protectedKey = key === "kanji" && Boolean(saved?.trim());
+        const included =
+          filled && !protectedKey && !excludedFields.has(destination);
         const changed =
           included &&
           !missing &&
@@ -244,7 +246,15 @@ function AnkiExportPanel({
                 normalizeDefinitionBreaks(saved)
               : text !== saved
             : Boolean(recording));
-        return { destination, key, filled, included, missing, changed };
+        return {
+          destination,
+          key,
+          filled,
+          included,
+          missing,
+          changed,
+          protectedKey,
+        };
       })
     : [];
   const changes = updateFields.filter(({ changed }) => changed);
@@ -974,7 +984,15 @@ function AnkiExportPanel({
             )}
             <div className={styles.changeList}>
               {updateFields.map(
-                ({ destination, key, filled, included, missing, changed }) => (
+                ({
+                  destination,
+                  key,
+                  filled,
+                  included,
+                  missing,
+                  changed,
+                  protectedKey,
+                }) => (
                   <div className={styles.change} key={destination}>
                     <h4
                       role={changed ? undefined : "presentation"}
@@ -985,7 +1003,7 @@ function AnkiExportPanel({
                         role="switch"
                         aria-label={`Update ${destination}`}
                         aria-checked={included}
-                        disabled={exporting || !filled}
+                        disabled={exporting || !filled || protectedKey}
                         className={
                           filled && !included
                             ? `${styles.changeTitle} ${styles.skippedTitle}`
@@ -1023,11 +1041,13 @@ function AnkiExportPanel({
                       <p className={styles.help}>
                         {!filled
                           ? "Blank draft"
-                          : !included
-                            ? "Keep current value"
-                            : missing
-                              ? "Missing on selected note"
-                              : "Already matches draft"}
+                          : protectedKey
+                            ? "Keep existing vocabulary key"
+                            : !included
+                              ? "Keep current value"
+                              : missing
+                                ? "Missing on selected note"
+                                : "Already matches draft"}
                       </p>
                     )}
                   </div>

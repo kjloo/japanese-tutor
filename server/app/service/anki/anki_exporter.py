@@ -121,6 +121,7 @@ class AnkiExporter:
             name: value
             for name, value in fields.items()
             if target.fields[name] != value
+            and not (req.settings[name] == "kanji" and target.fields[name].strip())
         }
         stored_names = self._upload_audio(self._plan_audio(audio_fields))
         fields.update(_audio_references(audio_fields, stored_names))

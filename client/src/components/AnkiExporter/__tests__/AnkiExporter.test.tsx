@@ -720,7 +720,7 @@ it.each([false, true])(
     const review = within(
       screen.getByRole("region", { name: "Review changes" }),
     );
-    expect(review.getByRole("switch", { name: "Update Front" })).toBeChecked();
+    expect(review.getByRole("switch", { name: "Update Front" })).toBeDisabled();
     const submit = screen.getByRole("button", { name: "Update card" });
     if (changed) {
       expect(review.getByText(current)).toBeVisible();
@@ -957,6 +957,53 @@ it("automatically searches the selected deck whenever the Update configuration c
   });
   expect(screen.getByRole("switch", { name: "Update Back" })).toBeChecked();
 });
+
+it.each(["呑む", ""])(
+  "updates the definition without replacing a populated key (saved: %s)",
+  async (savedKey) => {
+    vi.mocked(fetchAnkiDeckNotes).mockResolvedValueOnce([
+      {
+        note_id: 123,
+        model_name: config.model_name,
+        fields: { Front: savedKey, Back: "Old", Audio: "" },
+      },
+    ]);
+    const fields: Record<string, string> = { Back: "to drink" };
+    if (!savedKey) fields.Front = "飲む";
+    vi.mocked(updateAnkiDeckCard).mockResolvedValueOnce({ note: 123, fields });
+    render(
+      <AnkiExporter
+        source={AnkiSource.MINING}
+        initialValues={{ kanji: "飲む", definition: "to drink" }}
+      />,
+    );
+    await screen.findByRole("option", { name: config.name });
+    fireEvent.click(screen.getByLabelText("Update existing card"));
+    fireEvent.change(await screen.findByLabelText("Existing note"), {
+      target: { value: "123" },
+    });
+    const key = screen.getByRole("switch", { name: "Update Front" });
+    if (savedKey) {
+      expect(key).toBeDisabled();
+      expect(screen.getByText("Keep existing vocabulary key")).toBeVisible();
+    } else {
+      expect(key).toBeChecked();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Update card" }));
+    expect(await screen.findByText("Updated Anki note #123")).toBeVisible();
+    expect(updateAnkiDeckCard).toHaveBeenCalledExactlyOnceWith(1, 123, {
+      deck_name: config.deck_name,
+      model_id: config.model_id,
+      model_name: config.model_name,
+      settings: savedKey
+        ? { Back: "definition" }
+        : { Front: "kanji", Back: "definition" },
+      values: savedKey
+        ? { definition: "to drink" }
+        : { kanji: "飲む", definition: "to drink" },
+    });
+  },
+);
 
 it("shows a scoped Japanese note after its Anki note type is renamed", async () => {
   const currentModelName = "日本語単語";

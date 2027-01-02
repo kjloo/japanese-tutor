@@ -2,8 +2,6 @@ import re
 from unicodedata import normalize
 from uuid import uuid4
 
-from fugashi.fugashi import UnidicNode
-
 from app.form.speech.generate_form import GenerateForm
 from app.model.anki.anki_values import AnkiValues
 from app.module.dictionary_module import dictionary, wakati
@@ -33,8 +31,8 @@ def prepare(
     if selected is not None:
         if selected not in candidates:
             selected = (
-                _verb_base(selected, forms)
-                or _verb_base(
+                sentence_words_service.inflected_word_base(selected, forms)
+                or sentence_words_service.inflected_word_base(
                     selected, sentence_words_service.content_word_forms(selected)
                 )
                 or selected
@@ -73,17 +71,6 @@ def prepare(
         ),
         "values": values,
     }
-
-
-def _verb_base(word: str, forms: dict[str, tuple[UnidicNode, str]]) -> str | None:
-    return next(
-        (
-            base
-            for base, (node, written_form) in forms.items()
-            if node.feature.pos1 == "動詞" and normalize("NFKC", written_form) == word
-        ),
-        None,
-    )
 
 
 def _word_values(

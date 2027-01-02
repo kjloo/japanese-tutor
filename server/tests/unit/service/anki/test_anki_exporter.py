@@ -43,9 +43,10 @@ def test_creates_finds_and_updates_note_with_injected_gateway(tmp_path, gateway)
     req = AnkiCardRequest(
         1, "Study", "Basic", {"Front": "kanji"}, AnkiValues(kanji="犬"), model_id=3
     )
-    assert exporter.update_card(req, note_id) == {"Front": "犬"}
-    assert exporter.find_notes(1, "猫") == []
-    assert exporter.find_notes(1, "犬")[0]["fields"]["Clip"] == f"[sound:{filename}]"
+    assert exporter.update_card(req, note_id) == {}
+    assert all(call[0] != "update_note_fields" for call in gateway.calls)
+    assert exporter.find_notes(1, "犬") == []
+    assert exporter.find_notes(1, "猫")[0]["fields"]["Clip"] == f"[sound:{filename}]"
 
 
 def test_preflight_duplicate_does_not_upload(tmp_path, gateway):

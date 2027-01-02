@@ -193,11 +193,12 @@ a note. UniDic finds candidate content words in sentence order; the
 bundled dictionary supplies definition, kana, romaji without internal spaces,
 and comma-separated English part-of-speech labels from JMdict, when available. The
 first candidate is selected by default. An explicitly selected inflected
-verb resolves to its dictionary form, using the sentence or analyzing the
-supplied word on its own. The selected base word supplies the word fields,
-including the dictionary lookup when it is not a sentence candidate. The server
-generates furigana locally. Only `include_translation: true` sends the
-sentence to the configured LLM for an English translation. A word-only draft
+verb, i-adjective, or na-adjective resolves to its dictionary form, using the
+sentence or analyzing the supplied word on its own. The selected base word
+supplies the word fields, including the dictionary lookup when it is not a
+sentence candidate. The server generates furigana locally. Only
+`include_translation: true` sends the sentence to the configured LLM for an
+English translation. A word-only draft
 uses the dictionary and token features without generating sentence fields.
 The flag defaults
 to false. When translation is not requested or the provider is unavailable,
@@ -225,7 +226,10 @@ resolves the URL `deck_id` and body `model_id`, verifies that they match
 `deck_name` and `model_name`, and checks all mapped destination fields
 before writing anything. A stale mapping error names the missing fields.
 Each key in `settings` is an Anki field name and its value is one
-`AnkiValues` key.
+`AnkiValues` key. To write the prepared dictionary form without furigana as
+the note key, map the note type's key field to `kanji`. The exporter honors
+the configured mapping; map `sentence_furigana` and `conjugation` to separate
+fields if they should also be saved.
 Unknown and blank values are ignored. A draft without mapped text or audio
 is rejected with `400`; the exporter never substitutes sample content.
 Server callers can also supply typed values from a word entry and example.
@@ -275,8 +279,10 @@ Updates the specified Anki note using the same body as create. The server
 validates the destination and mappings as for Create, then checks the
 selected note's deck, type and fields before uploading audio. Only
 explicitly supplied, mapped, nonblank text that differs from the current
-value and explicitly requested mapped audio are applied. Unchanged values
-alone produce an empty update result without writing the note.
+value and explicitly requested mapped audio are applied. An existing nonblank
+field mapped to `kanji` is preserved even if the submitted word differs; a
+blank key can be filled. If no writable field changes, the exporter returns
+an empty update result without writing the note.
 Updates do not use sample data, clear omitted fields, or change review
 history. Existing media is never deleted by an update.
 

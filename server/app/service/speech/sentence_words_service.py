@@ -72,5 +72,19 @@ def content_word_forms(text: str) -> dict[str, tuple[UnidicNode, str]]:
     return words
 
 
+def inflected_word_base(
+    word: str, forms: dict[str, tuple[UnidicNode, str]]
+) -> str | None:
+    return next(
+        (
+            base
+            for base, (node, written_form) in forms.items()
+            if node.feature.pos1 in _INFLECTABLE_POS
+            and normalize("NFKC", written_form) == word
+        ),
+        None,
+    )
+
+
 def extract_words(text: str) -> list[str]:
     return list(_content_word_indexes(wakati(normalize("NFKC", text))))

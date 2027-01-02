@@ -1,3 +1,4 @@
+import re
 from unittest.mock import Mock
 
 import pytest
@@ -10,7 +11,7 @@ from app.model.anki.anki_values import AnkiValues
 from app.model.frequency.word_entry import WordEntry
 from app.module import gateway_module
 from app.module.dictionary_module import dictionary
-from app.service.anki import anki_exporter, anki_settings_service
+from app.service.anki import anki_exporter, anki_prepare_service, anki_settings_service
 from app.service.anki.directory_anki_media_resolver import DirectoryAnkiMediaResolver
 from app.util.exceptions import ServiceError
 from tests.fakes.fake_anki_gateway import FakeAnkiGateway
@@ -597,8 +598,47 @@ def test_find_japanese_update_targets_for_configured_deck_and_model(
 
 
 @pytest.mark.parametrize(
-    ("sentence", "inflected", "word", "reading", "entries"),
+    ("sentence", "written", "word", "reading", "entries"),
     [
+        (
+            "今日、水を飲んだ。",
+            "水",
+            "水",
+            "みず",
+            [
+                ("水[みず]", ""),
+                ("水", "みず"),
+                ("水", ""),
+                ("水[すい]", ""),
+                ("水", "すい"),
+            ],
+        ),
+        (
+            "この本は高かった。",
+            "高かった",
+            "高い",
+            "たかい",
+            [
+                ("高い[たかい]", ""),
+                ("高い", "たかい"),
+                ("高い", ""),
+                ("高い[こうい]", ""),
+                ("高い", "こうい"),
+            ],
+        ),
+        (
+            "図書館は静かだった。",
+            "静かだった",
+            "静か",
+            "しずか",
+            [
+                ("静か[しずか]", ""),
+                ("静か", "しずか"),
+                ("静か", ""),
+                ("静か[せいか]", ""),
+                ("静か", "せいか"),
+            ],
+        ),
         (
             "今日、水を飲んだ。",
             "飲んだ",
@@ -612,6 +652,7 @@ def test_find_japanese_update_targets_for_configured_deck_and_model(
                 ("水を飲む", "のむ"),
                 ("飲む", ""),
                 ("飲む", "のむ・いんむ"),
+                ("飲む[のむ]", ""),
             ],
         ),
         (
@@ -630,16 +671,57 @@ def test_find_japanese_update_targets_for_configured_deck_and_model(
             ],
         ),
     ],
+    ids=["noun", "i-adjective", "na-adjective", "godan", "ichidan"],
 )
-def test_lookup_for_inflected_verb_returns_only_the_exact_base_word_reading(
-    client, monkeypatch, create_transport, sentence, inflected, word, reading, entries
+@pytest.mark.parametrize("select_written", [False, True], ids=["base", "written"])
+def test_prepare_and_lookup_use_the_exact_base_word_reading(
+    client,
+    monkeypatch,
+    create_transport,
+    sentence,
+    written,
+    word,
+    reading,
+    entries,
+    select_written,
 ):
-    prepared = client.post(
+    draft = client.post("/api/anki/prepare", json={"sentence": sentence})
+    assert draft.status_code == 200
+    candidate = next(item for item in draft.json()["words"] if item["word"] == word)
+    assert candidate["values"]["conjugation"] == written
+
+    generate = Mock(
+        side_effect=lambda form: {"filename": f"Yui_{form['filename']}_01.mp3"}
+    )
+    monkeypatch.setattr(anki_prepare_service.tts_service, "generate_speech", generate)
+    response = client.post(
         "/api/anki/prepare",
-        json={"sentence": sentence, "word": inflected},
-    ).json()
+        json={
+            "sentence": sentence,
+            "word": written if select_written else candidate["word"],
+            "include_word_audio": True,
+            "word_audio_voice": {
+                "mode": "clone",
+                "lang": "Japanese",
+                "name": "Yui",
+                "ref": "Calm",
+            },
+        },
+    )
+    assert response.status_code == 200
+    prepared = response.json()
     assert prepared["selected_word"] == word
+    assert prepared["values"]["kanji"] == word
     assert prepared["values"]["hiragana"] == reading
+    assert prepared["values"]["sentence"] == sentence
+    assert prepared["values"]["conjugation"] == written
+    generate.assert_called_once()
+    audio_request = generate.call_args.args[0]
+    assert audio_request["text"] == word
+    assert re.fullmatch(
+        rf"anki-word-{re.escape(word)}-[0-9a-f]{{32}}", audio_request["filename"]
+    )
+    assert prepared["word_audio_filename"] == f"Yui_{audio_request['filename']}_01.mp3"
 
     notes = [
         {
@@ -655,15 +737,87 @@ def test_lookup_for_inflected_verb_returns_only_the_exact_base_word_reading(
     monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
 
     response = client.get(
-        "/api/anki/decks/1/notes", params={"query": word, "reading": reading}
+        "/api/anki/decks/1/notes",
+        params={
+            "query": prepared["selected_word"],
+            "reading": prepared["values"]["hiragana"],
+        },
     )
 
     assert response.status_code == 200
-    assert [note["note_id"] for note in response.json()["notes"]] == [1, 2]
+    expected_ids = [1, 2, 8] if word == "飲む" else [1, 2]
+    assert [note["note_id"] for note in response.json()["notes"]] == expected_ids
     action, params = post.call_args_list[0].args
     assert action == "findNotes"
     assert f'"{word}"' in params["query"]
-    assert inflected not in params["query"]
+    if written != word:
+        assert written not in params["query"]
+
+
+@pytest.mark.parametrize(
+    ("sentence", "written", "base", "existing_key"),
+    [
+        ("今日、水を飲んだ。", "飲んだ", "飲む", "呑む"),
+        ("今日、ご飯を食べた。", "食べた", "食べる", "食べる"),
+        ("今日、ご飯を食べた。", "食べた", "食べる", ""),
+    ],
+    ids=["different-plain-key", "same-plain-key", "blank-key"],
+)
+def test_create_writes_and_update_preserves_nonblank_note_keys(
+    client, monkeypatch, create_transport, sentence, written, base, existing_key
+):
+    prepared = client.post(
+        "/api/anki/prepare", json={"sentence": sentence, "word": written}
+    )
+    assert prepared.status_code == 200
+    values = prepared.json()["values"]
+    mapping = {
+        "Front": "kanji",
+        "Sentence": "sentence",
+        "Sentence Furigana": "sentence_furigana",
+        "Conjugation": "conjugation",
+        "Gloss": "definition",
+    }
+    monkeypatch.setattr(
+        gateway_module.anki_gateway, "get_model_fields", lambda _: list(mapping)
+    )
+    target = {
+        **NOTE,
+        "fields": {field: {"value": ""} for field in mapping}
+        | {"Front": {"value": existing_key}},
+    }
+    post = Mock(side_effect=[124, None, [target], {"Japanese": [321]}, None])
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
+    definition = "Revised definition"
+    payload = card_payload(
+        settings=mapping, values={**values, "definition": definition}
+    )
+    sentence_fields = {
+        "Sentence": sentence,
+        "Sentence Furigana": values["sentence_furigana"],
+        "Conjugation": written,
+    }
+    assert "[" in sentence_fields["Sentence Furigana"]
+    assert sentence_fields["Sentence Furigana"] != sentence
+    create_fields = {"Front": base, "Gloss": definition, **sentence_fields}
+
+    created = client.post("/api/anki/decks/1/cards", json=payload)
+    assert created.status_code == 200
+    assert created.json() == {"note": 124}
+    action, params = post.call_args_list[0].args
+    assert action == "addNote"
+    assert params["note"]["fields"] == create_fields
+
+    updated = client.put("/api/anki/decks/1/cards/123", json=payload)
+    assert updated.status_code == 200
+    updated_fields = dict(create_fields)
+    if existing_key:
+        del updated_fields["Front"]
+    assert updated.json() == {"note": 123, "fields": updated_fields}
+    assert post.call_args_list[-1].args == (
+        "updateNoteFields",
+        {"note": {"id": 123, "fields": updated_fields}},
+    )
 
 
 @pytest.mark.parametrize(

@@ -259,7 +259,9 @@ updates use the selected note's current type name. Edit the query and use
 search. Pick a specific note of the configured type; presets never remember
 a target. In **Review changes**, click or tap a mapped Anki field's name to
 include or skip it. Bold names are included; crossed-out names are skipped.
-Filled drafts, including attached recordings, start included. Blank drafts
+Filled drafts, including attached recordings, start included unless they
+would replace a nonblank field mapped to the vocabulary word (`kanji`).
+Those fields are locked on Update; a blank key can be filled. Blank drafts
 are muted and cannot be selected until filled. Skipping a field preserves
 its saved value, even when another field uses the same draft value. Skip
 choices survive draft edits but reset when choosing another note or
