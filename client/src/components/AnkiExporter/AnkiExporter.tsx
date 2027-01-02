@@ -189,6 +189,7 @@ function AnkiExportPanel({
   const [excludedFields, setExcludedFields] = useState<Set<string>>(new Set());
   const searchRevision = useRef(0);
   const preparationRevision = useRef(0);
+  const sentenceEdited = useRef(false);
   const editedFields = useRef(new Set<string>());
   const config = configs.find((item) => item._id === selectedId);
   const sources = Object.values(config?.settings ?? {});
@@ -210,6 +211,9 @@ function AnkiExportPanel({
     ? ""
     : selectedWord || initialWord || values.kanji || "";
   const searchQuery = search ?? defaultSearchQuery;
+  const selectedReading = words.find(
+    (candidate) => candidate.word === selectedWord,
+  )?.values.hiragana;
   const target = notes?.find((note) => note.note_id === noteId);
   const recordings: Record<string, string | undefined> = {
     sentence_audio: audioFilename,
@@ -348,13 +352,16 @@ function AnkiExportPanel({
     }
   }
   const prepareDraft = useEffectEvent(
-    (text: string, includeTranslation: boolean, requested: number) =>
+    (text: string, includeTranslation: boolean, requested: number) => {
+      const word = (!sentenceEdited.current && selectedWord) || initialWord;
+      sentenceEdited.current = false;
       void prepareFields(
         text,
         includeTranslation,
         requested,
-        selectedWord || initialWord || undefined,
-      ),
+        word || undefined,
+      );
+    },
   );
 
   useEffect(() => {
@@ -390,6 +397,7 @@ function AnkiExportPanel({
     const choice = words.find((item) => item.word === word);
     if (!choice) return;
     setSelectedWord(word);
+    setSearch(null);
     const entries = wordFields
       .filter((field) => !editedFields.current.has(field))
       .map((field) => [field, suggestedValue(field, choice.values, word)]);
@@ -462,11 +470,12 @@ function AnkiExportPanel({
     setError("");
     setStatus("");
     try {
-      const matches = await fetchAnkiDeckNotes(
-        config.deck_id,
-        query.trim(),
-        config.model_id,
-      );
+      const word = query.trim();
+      const lookup = [config.deck_id, word, config.model_id] as const;
+      const matches =
+        word === selectedWord && selectedReading
+          ? await fetchAnkiDeckNotes(...lookup, selectedReading)
+          : await fetchAnkiDeckNotes(...lookup);
       if (requested === searchRevision.current) setNotes(matches);
     } catch (err) {
       if (requested === searchRevision.current)
@@ -483,7 +492,14 @@ function AnkiExportPanel({
 
   useEffect(() => {
     if (isUpdate && config && !loading) autoFindNotes();
-  }, [isUpdate, config, loading, selectedWord, unresolvedWord]);
+  }, [
+    isUpdate,
+    config,
+    loading,
+    selectedWord,
+    selectedReading,
+    unresolvedWord,
+  ]);
 
   function findDuplicateMatches(query: string) {
     const lookup = selectedWord || initialWord ? null : query;
@@ -878,12 +894,15 @@ function AnkiExportPanel({
                     const value = event.target.value;
                     if (key === "sentence") {
                       preparationRevision.current += 1;
-                      setPreparing(
-                        (hasSuggestions || isUpdate) &&
-                          Boolean(value.trim() || initialWord.trim()),
+                      sentenceEdited.current = true;
+                      const hasDraft = Boolean(
+                        value.trim() || initialWord.trim(),
                       );
-                      setWords([]);
-                      setSelectedWord(undefined);
+                      setPreparing((hasSuggestions || isUpdate) && hasDraft);
+                      if (!hasDraft) {
+                        setWords([]);
+                        setSelectedWord(undefined);
+                      }
                       setWordAudioFilename(undefined);
                       setPrepareError("");
                       const cleared = Object.fromEntries(

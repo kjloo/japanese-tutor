@@ -1,5 +1,8 @@
+import re
 from dataclasses import replace
+from html import unescape
 from pathlib import Path
+from unicodedata import normalize
 from uuid import uuid4
 
 from app.gateway.anki.anki_card_request import AnkiCardRequest
@@ -15,8 +18,28 @@ from app.service.anki.anki_media_resolver import AnkiMediaResolver
 from app.service.anki.anki_note_not_found_error import AnkiNoteNotFoundError
 from app.service.anki.directory_anki_media_resolver import default_media_resolver
 from app.service.anki.duplicate_anki_note_error import DuplicateAnkiNoteError
-from app.service.speech.furigana_service import add_furigana
+from app.service.speech.furigana_service import KANJI, KATAKANA, add_furigana
 from app.util.exceptions import ServiceError
+
+_ANKI_HTML_TAG = re.compile(r"<[^>]+>")
+_FURIGANA_SPAN = re.compile(rf"\s*({KANJI.pattern})\[([ぁ-ゖゝゞァ-ヺヽヾー]+)\]")
+
+
+def _matches_word_reading(note: AnkiNote, word: str, reading: str) -> bool:
+    fields = {
+        normalize("NFKC", unescape(_ANKI_HTML_TAG.sub("", field))).strip()
+        for field in note.fields.values()
+    }
+    annotated = [
+        _FURIGANA_SPAN.sub(r"\2", value).translate(KATAKANA)
+        for value in fields
+        if value != word and _FURIGANA_SPAN.sub(r"\1", value) == word
+    ]
+    if annotated:
+        return reading in annotated
+    return word in fields and any(
+        field.translate(KATAKANA) == reading for field in fields
+    )
 
 
 class AnkiExporter:
@@ -102,8 +125,16 @@ class AnkiExporter:
         return fields
 
     def find_notes(
-        self, deck_id: int, query: str = "", model_id: int | None = None
+        self,
+        deck_id: int,
+        query: str = "",
+        model_id: int | None = None,
+        reading: str = "",
     ) -> list[dict]:
+        word = normalize("NFKC", query.strip())
+        reading = normalize("NFKC", reading.strip()).translate(KATAKANA)
+        if reading and not word:
+            raise ValueError("An exact reading requires a word")
         deck_name = self._deck_name(deck_id)
         model_name = self._model_name(model_id) if model_id is not None else None
         note_ids = self.gateway.find_notes(deck_name, query)
@@ -116,7 +147,8 @@ class AnkiExporter:
                     [
                         note
                         for note in batch
-                        if model_name is None or note.model_name == model_name
+                        if (model_name is None or note.model_name == model_name)
+                        and (not reading or _matches_word_reading(note, word, reading))
                     ],
                     deck_name,
                 )
@@ -277,6 +309,6 @@ def update_card(req: AnkiCardRequest, note_id: int) -> dict[str, str]:
 
 
 def find_notes(
-    deck_id: int, query: str = "", model_id: int | None = None
+    deck_id: int, query: str = "", model_id: int | None = None, reading: str = ""
 ) -> list[dict]:
-    return _default_exporter.find_notes(deck_id, query, model_id)
+    return _default_exporter.find_notes(deck_id, query, model_id, reading)

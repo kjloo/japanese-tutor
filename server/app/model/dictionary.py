@@ -94,7 +94,9 @@ class Dictionary:
             return None
         readings = list(dict.fromkeys(d[1] or d[0] for d in definitions))
         katsu = _get_katsu()
-        romanizations = [katsu.romaji(reading).lower() for reading in readings]
+        romanizations = [
+            katsu.romaji(reading).lower().replace(" ", "") for reading in readings
+        ]
         return ShortDef(
             definition=_format_values(self.lookup_senses(word)),
             kanji=_format_values(d[0] for d in definitions),

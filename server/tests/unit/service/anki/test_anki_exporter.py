@@ -81,6 +81,27 @@ def test_search_pages_past_subdecks_and_other_note_types(gateway):
     assert [note["note_id"] for note in results] == [target]
 
 
+def test_exact_reading_search_paginates_past_other_readings(gateway):
+    for index in range(51):
+        gateway.add_note(
+            AnkiNoteDraft(
+                "Study",
+                "Basic",
+                {"Front": str(index), "Word": "飲む", "Back": "いんむ"},
+                [],
+            )
+        )
+    target = gateway.add_note(
+        AnkiNoteDraft("Study", "Basic", {"Front": "飲む", "Back": "のむ"}, [])
+    )
+    exporter = AnkiExporter(gateway)
+    results = exporter.find_notes(1, "飲む", reading="のむ")
+    assert [note["note_id"] for note in results] == [target]
+    assert exporter.find_notes(1, "飲む", reading="よむ") == []
+    with pytest.raises(ValueError, match="requires a word"):
+        exporter.find_notes(1, reading="のむ")
+
+
 @pytest.mark.parametrize("update", [False, True])
 @pytest.mark.parametrize(
     ("deck_name", "model_id", "model_name", "field", "error"),

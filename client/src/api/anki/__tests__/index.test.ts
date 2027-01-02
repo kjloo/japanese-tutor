@@ -56,6 +56,16 @@ describe("api/anki", () => {
     );
   });
 
+  it("sends the exact reading when looking up a prepared word", async () => {
+    const get = vi
+      .spyOn(httpClient, "get")
+      .mockResolvedValue({ data: { notes: [] } });
+    expect(await fetchAnkiDeckNotes(10, "飲む", 20, "のむ")).toEqual([]);
+    expect(get).toHaveBeenCalledWith("/api/anki/decks/10/notes", {
+      params: { query: "飲む", model_id: 20, reading: "のむ" },
+    });
+  });
+
   it("prepares editable fields for a sentence and an exact word", async () => {
     const data = {
       sentence_furigana: "猫[ねこ]がいる",

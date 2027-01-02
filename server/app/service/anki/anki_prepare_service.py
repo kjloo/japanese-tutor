@@ -44,7 +44,15 @@ def prepare(
         else:
             nodes = wakati(selected)
             feature = nodes[0].feature if len(nodes) == 1 else None
-            selected_values = _word_values(selected, feature)
+            selected_values = _word_values(
+                selected,
+                feature,
+                written_form=(
+                    selected
+                    if feature and not _feature_value(feature, "cType")
+                    else None
+                ),
+            )
 
     furigana = add_furigana(sentence) if sentence else ""
     translation = _translate(sentence) if include_translation and sentence else None

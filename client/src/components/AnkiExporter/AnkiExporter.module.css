@@ -83,6 +83,7 @@
 
 .exportPanel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
   margin-top: 1.5rem;
   padding: clamp(0.65rem, 2vw, 1.25rem);
@@ -91,6 +92,7 @@
   background: #f1f8f3;
   color: #203d2a;
   font-family: system-ui, sans-serif;
+  overflow-wrap: anywhere;
   text-align: left;
 }
 
@@ -407,6 +409,10 @@
 }
 
 @media (max-width: 28rem) {
+  .draftGrid textarea[rows="1"] {
+    field-sizing: content;
+  }
+
   .ankiDialog {
     scroll-padding: 7rem 0 4.5rem;
   }

@@ -213,7 +213,8 @@ is mapped. Editing a nonblank sentence debounces preparation without
 regenerating the sentence audio. **Word from sentence** changes untouched
 dictionary values to those of the chosen word. An inflected verb selection
 uses the base form for word fields and generated word audio, while the
-sentence and Conjugation retain the written form.
+sentence and Conjugation retain the written form. Standalone
+non-conjugating words such as nouns use their unchanged spelling in Conjugation.
 Preparation preserves manual edits and deliberate blanks. Mapped text values
 remain editable, including when translation or lookup is unavailable.
 Conjugation and pitch accent are filled from UniDic when present. Choose a
@@ -228,7 +229,9 @@ An explicitly chosen preset stays selected while it remains available,
 including after refreshing settings or reopening the same exporter.
 The popup centers its title, keeps the description and form labels left-aligned,
 and places the configuration picker and its settings gear below the description.
-The close icon stays in the upper-right corner in every mode.
+The close icon stays in the upper-right corner in every mode. Long text such
+as error URLs wraps within the dialog without pushing either control out of
+view. On narrow screens, single-row draft fields expand when their values wrap.
 Mining's Process Settings also ask the learner to choose if there is no default.
 Video Mining drafts from the active
 subtitle. Word Check provides the selected word and its dictionary values
@@ -243,8 +246,12 @@ non-blank mapped value from the draft. It keeps all
 draft edits and leaves the note selection empty, even for one match.
 The exporter displays the full target deck from the mapping. Choosing
 **Update existing card** automatically searches that deck once the base vocab
-word or other search term is available. Choosing another vocabulary word
-searches with that word; switching mappings searches the new deck. Search
+word or other search term is available. When the prepared word has a
+reading, lookup only shows notes with that exact reading. Choosing
+another vocabulary word replaces any manually entered search and
+searches with the new word; switching mappings searches the new deck.
+Sentence edits keep the selected note and skipped fields when the
+prepared word and reading stay the same. Search
 includes the configured note-type ID so the server filters before limiting
 results. A note-type rename in Anki does not hide matches for that ID;
 updates use the selected note's current type name. Edit the query and use

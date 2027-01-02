@@ -680,7 +680,9 @@ it("reports export failure without losing the draft", async () => {
   );
   const panel = within(await openExport());
   await panel.findByRole("option", { name: exportConfig.name });
-  fireEvent.click(panel.getByRole("button", { name: "Create card" }));
+  const create = panel.getByRole("button", { name: "Create card" });
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
   expect(await panel.findByRole("alert")).toHaveTextContent("Anki is offline");
   expect(panel.getByLabelText("Sentence")).toHaveValue("猫が寝る");
 });

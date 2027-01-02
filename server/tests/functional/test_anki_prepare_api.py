@@ -27,6 +27,20 @@ def test_prepare_omits_part_of_speech_when_word_is_not_in_dictionary(client):
 
     assert response.status_code == 200
     assert "part_of_speech" not in response.json()["values"]
+    assert "romaji" not in response.json()["values"]
+
+
+@pytest.mark.parametrize(
+    ("word", "hiragana", "romaji"),
+    [("段階", "だんかい", "dankai"), ("団体", "だんたい", "dantai")],
+)
+def test_prepare_supplies_romaji_without_mora_spaces(client, word, hiragana, romaji):
+    response = client.post("/api/anki/prepare", json={"word": word})
+
+    assert response.status_code == 200
+    values = response.json()["values"]
+    assert values["hiragana"] == hiragana
+    assert values["romaji"] == romaji
 
 
 def test_prepare_supplies_word_fields_without_a_sentence(client, monkeypatch):
@@ -63,7 +77,7 @@ def test_prepare_uses_configured_translation_and_local_dictionary(client, monkey
     assert data["selected_word"] == "猫"
     assert data["values"]["kanji"] == "猫"
     assert data["values"]["hiragana"] == "ねこ"
-    assert data["values"]["romaji"] == "ne ko"
+    assert data["values"]["romaji"] == "neko"
     assert data["values"]["part_of_speech"] == "Noun"
     assert "cat" in data["values"]["definition"]
     assert data["values"]["pitch_accent"] == "1"
@@ -155,7 +169,7 @@ def test_prepare_uses_exact_word_and_retains_lookup_when_translation_fails(
     assert data["translation"] is None
     assert data["selected_word"] == "犬"
     assert "dog" in data["values"]["definition"]
-    assert "conjugation" not in data["values"]
+    assert data["values"]["conjugation"] == "犬"
     assert "translation" not in data["values"]
 
 

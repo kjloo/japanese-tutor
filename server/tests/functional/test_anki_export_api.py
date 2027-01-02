@@ -596,6 +596,50 @@ def test_find_japanese_update_targets_for_configured_deck_and_model(
     assert post.call_args_list[4].args == ("getDecks", {"cards": [321, 654]})
 
 
+def test_lookup_for_inflected_verb_returns_only_the_exact_base_word_reading(
+    client, monkeypatch, create_transport
+):
+    prepared = client.post(
+        "/api/anki/prepare",
+        json={"sentence": "今日、水を飲んだ。", "word": "飲んだ"},
+    ).json()
+    word, reading = prepared["selected_word"], prepared["values"]["hiragana"]
+    assert (word, reading) == ("飲む", "のむ")
+
+    entries = [
+        ("飲む", "のむ"),
+        ("<b>飲[の]む</b>", ""),
+        ("飲む", "いんむ"),
+        ("飲[いん]む", ""),
+        ("水を飲む", "のむ"),
+        ("飲む", ""),
+        ("飲む", "のむ・いんむ"),
+    ]
+    notes = [
+        {
+            **NOTE,
+            "noteId": index,
+            "cards": [index],
+            "fields": {"Expression": {"value": written}, "Reading": {"value": kana}},
+        }
+        for index, (written, kana) in enumerate(entries, start=1)
+    ]
+    ids = list(range(1, len(notes) + 1))
+    post = Mock(side_effect=[ids, notes, {"Japanese": ids}])
+    monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
+
+    response = client.get(
+        "/api/anki/decks/1/notes", params={"query": word, "reading": reading}
+    )
+
+    assert response.status_code == 200
+    assert [note["note_id"] for note in response.json()["notes"]] == [1, 2]
+    action, params = post.call_args_list[0].args
+    assert action == "findNotes"
+    assert '"飲む"' in params["query"]
+    assert "飲んだ" not in params["query"]
+
+
 @pytest.mark.parametrize(
     ("notes", "decks", "status"),
     [
