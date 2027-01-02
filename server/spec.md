@@ -311,6 +311,9 @@ Names are unique; responses serialize MongoDB IDs as string `_id` fields
 Creates or updates an Anki card configuration.
 
 - **Body**: `{"name": string, "deck_id": int, "deck_name": string, "model_id": int, "model_name": string, "settings": {...}, "id"?: string, "source"?: "tts" | "mining" | "chat"}`. The default source is `mining`.
+- **Mapping**: `settings` must be a nonempty mapping from nonblank Anki field
+  names to nonblank source field names listed by `GET /api/anki/configs/fields`
+  for the selected source.
 - **Default**: Optional boolean `is_default` (defaults to `false`). Setting it
   to `true` selects this preset as the default for its source only. The preset
   and its field mapping are saved to MongoDB before the source's default
@@ -320,6 +323,8 @@ Creates or updates an Anki card configuration.
   missing or mismatched targets are not treated as defaults. Configurations
   store a field mapping, not a target note.
 - **Response**: `{"message": "Anki configuration saved successfully.", "config": AnkiSettings}`
+- **Errors**: `400` for an invalid mapping; `409` when the configuration name
+  or source default conflicts with an existing configuration.
 
 ### GET /api/video/stream/{source}
 Streams the video for a named input source. Seeking uses byte ranges with an

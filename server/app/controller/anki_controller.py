@@ -4,18 +4,24 @@ from fastapi.responses import JSONResponse
 from app.form.anki.anki_card_form import AnkiCardForm
 from app.form.anki.anki_prepare_form import AnkiPrepareForm
 from app.form.anki.anki_settings_form import AnkiSettingsForm
-from app.model.anki.anki_settings import AnkiSource
+from app.model.anki.anki_settings import AnkiSettings, AnkiSource
 from app.module.config_module import config
 from app.module.logging_module import logger
+from app.repository.anki.anki_config_conflict_error import AnkiConfigConflictError
 from app.service.anki import (
-    anki_exporter,
     anki_prepare_service,
     anki_service,
     anki_settings_service,
 )
+from app.service.anki.anki_note_not_found_error import AnkiNoteNotFoundError
+from app.service.anki.duplicate_anki_note_error import DuplicateAnkiNoteError
 from app.util.exceptions import ServiceError
 
 anki_routes = APIRouter(prefix="/api/anki", tags=["anki"])
+
+
+def _serialize_anki_config(settings: AnkiSettings) -> dict:
+    return {"_id": settings.id, **settings.model_dump(mode="json", exclude={"id"})}
 
 
 @anki_routes.post("/prepare")
@@ -59,7 +65,7 @@ def create_card_in_deck(deck_id: int, payload: dict):
     try:
         form = AnkiCardForm(deck_id, payload)
         resp = anki_service.create_card_in_deck(form.to_req())
-    except anki_exporter.DuplicateAnkiNoteError as exc:
+    except DuplicateAnkiNoteError as exc:
         return JSONResponse({"error": str(exc)}, status_code=409)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
@@ -73,8 +79,8 @@ def get_update_targets(
     deck_id: int, query: str = "", model_id: int | None = None, reading: str = ""
 ):
     try:
-        return {"notes": anki_exporter.find_notes(deck_id, query, model_id, reading)}
-    except anki_exporter.AnkiNoteNotFoundError as exc:
+        return {"notes": anki_service.find_notes(deck_id, query, model_id, reading)}
+    except AnkiNoteNotFoundError as exc:
         return JSONResponse({"error": str(exc)}, status_code=404)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
@@ -86,9 +92,9 @@ def get_update_targets(
 def update_card(deck_id: int, note_id: int, payload: dict):
     try:
         form = AnkiCardForm(deck_id, payload)
-        fields = anki_exporter.update_card(form.to_req(), note_id)
+        fields = anki_service.update_card(form.to_req(), note_id)
         return {"note": note_id, "fields": fields}
-    except anki_exporter.AnkiNoteNotFoundError as exc:
+    except AnkiNoteNotFoundError as exc:
         return JSONResponse({"error": str(exc)}, status_code=404)
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
@@ -110,7 +116,7 @@ def get_anki_configs(source: str | None = None) -> dict:
     configs = anki_settings_service.get_anki_configs(
         AnkiSource(source) if source is not None else None
     )
-    return {"configs": [config.to_dict() for config in configs]}
+    return {"configs": [_serialize_anki_config(config) for config in configs]}
 
 
 @anki_routes.get("/configs/{config_id}")
@@ -118,14 +124,17 @@ def get_anki_config(config_id: str):
     anki_config = anki_settings_service.get_anki_config(config_id)
     if not anki_config:
         return JSONResponse({"error": "Configuration not found"}, status_code=404)
-    return {"config": anki_config.to_dict()}
+    return {"config": _serialize_anki_config(anki_config)}
 
 
-@anki_routes.post("/configs")
-def save_anki_config(payload: dict) -> dict:
+@anki_routes.post("/configs", response_model=dict)
+def save_anki_config(payload: dict) -> dict | JSONResponse:
     form = AnkiSettingsForm(payload)
-    saved = anki_settings_service.save_anki_config(form.to_model())
+    try:
+        saved = anki_settings_service.save_anki_config(form.to_model())
+    except AnkiConfigConflictError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=409)
     return {
         "message": "Anki configuration saved successfully.",
-        "config": saved.to_dict(),
+        "config": _serialize_anki_config(saved),
     }

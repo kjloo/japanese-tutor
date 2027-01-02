@@ -22,6 +22,18 @@ class AnkiService:
     def create_card_in_deck(self, card: AnkiCardRequest) -> int:
         return self._exporter.create_card(card, card.values or AnkiValues())
 
+    def find_notes(
+        self,
+        deck_id: int,
+        query: str = "",
+        model_id: int | None = None,
+        reading: str = "",
+    ) -> list[dict]:
+        return self._exporter.find_notes(deck_id, query, model_id, reading)
+
+    def update_card(self, card: AnkiCardRequest, note_id: int) -> dict[str, str]:
+        return self._exporter.update_card(card, note_id)
+
     def get_deck_names(self) -> dict[str, int]:
         decks = self.gateway.get_decks()
         if not decks:
@@ -44,9 +56,10 @@ class AnkiService:
 
     def get_model_fields(self, model_id: int) -> list[str]:
         models = self.gateway.find_models_by_ids([model_id])
-        if not models:
+        model = next((model for model in models if model.model_id == model_id), None)
+        if model is None:
             raise ValueError(f"No models found for IDs: {[model_id]}")
-        model_name = models[0].name
+        model_name = model.name
         fields = self.gateway.get_model_fields(model_name)
         if not fields:
             raise ValueError(f"No fields found for model '{model_name}'")
@@ -82,6 +95,16 @@ _default_service = AnkiService()
 
 def create_card_in_deck(card: AnkiCardRequest) -> int:
     return _default_service.create_card_in_deck(card)
+
+
+def find_notes(
+    deck_id: int, query: str = "", model_id: int | None = None, reading: str = ""
+) -> list[dict]:
+    return _default_service.find_notes(deck_id, query, model_id, reading)
+
+
+def update_card(card: AnkiCardRequest, note_id: int) -> dict[str, str]:
+    return _default_service.update_card(card, note_id)
 
 
 def get_deck_names() -> dict[str, int]:

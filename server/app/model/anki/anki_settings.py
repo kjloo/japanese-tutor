@@ -15,6 +15,3 @@ class AnkiSettings(BaseModel):
     source: AnkiSource = AnkiSource.MINING
     settings: dict[str, object] = Field(default_factory=dict)
     is_default: bool = False
-
-    def to_dict(self) -> dict:
-        return {"_id": self.id, **self.model_dump(mode="json", exclude={"id"})}
