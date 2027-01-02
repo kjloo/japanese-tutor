@@ -44,7 +44,7 @@ def test_analyze_content_ranks_counts_and_filters(monkeypatch):
     monkeypatch.setattr(frequency_service.subtitle_service, "get_base_words", words.get)
     definition = ShortDef("cat", "猫", "ねこ", "neko")
     lookup = Mock(side_effect={"猫": definition, "犬": None, "子猫": None}.get)
-    monkeypatch.setattr(frequency_service.dictionary, "short_lookup", lookup)
+    monkeypatch.setattr(frequency_service.definitions, "lookup_short", lookup)
 
     settings = ProcessSettings(["input"], False, 2, False, 1)
     entries = frequency_service._analyze_content([first, second], {"の"}, settings)
@@ -81,7 +81,7 @@ def _local_storage(tmp_path, files):
 def test_text_export_keeps_legacy_sentence_keys(tmp_path, monkeypatch):
     storage, output_dir, _ = _local_storage(tmp_path, {"source.txt": "猫。猫。犬。"})
     monkeypatch.setattr(word_service, "get_ignore_list", set)
-    monkeypatch.setattr(frequency_service.dictionary, "short_lookup", lambda _: None)
+    monkeypatch.setattr(frequency_service.definitions, "lookup_short", lambda _: None)
 
     frequency_service.process_words(
         ProcessSettings(["sample"], False, 1, False, 1), None, storage=storage
@@ -112,7 +112,7 @@ def test_subtitle_response_and_media_export_keep_their_shapes(
         },
     )
     monkeypatch.setattr(word_service, "get_ignore_list", set)
-    monkeypatch.setattr(frequency_service.dictionary, "short_lookup", lambda _: None)
+    monkeypatch.setattr(frequency_service.definitions, "lookup_short", lambda _: None)
     emit = Mock()
     monkeypatch.setattr(frequency_service.socketio, "emit", emit)
     monkeypatch.setitem(

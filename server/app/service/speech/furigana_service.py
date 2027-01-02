@@ -1,6 +1,8 @@
 import re
 
-from app.module.dictionary_module import wakati
+from app.gateway.morphology.morphology_gateway import MorphologyGateway
+from app.model.morphology.morph_token import MorphToken
+from app.module import gateway_module
 
 KANJI = re.compile(r"[々〆〇㐀-䶿一-鿿豈-﫿\U00020000-\U000323AF]+")
 KATAKANA = str.maketrans(
@@ -41,20 +43,17 @@ def _annotate(surface: str, reading: str) -> str:
     return "".join(parts)
 
 
-def _reading(node) -> str:
-    feature = node.feature
-    kana = feature.kana
-    if not kana or kana == "*":
-        kana = feature.pron or ""
-    return kana.translate(KATAKANA)
+def _reading(node: MorphToken) -> str:
+    return (node.reading or node.pronunciation or "").translate(KATAKANA)
 
 
-def add_furigana(text: str, tagger=wakati) -> str:
+def add_furigana(text: str, *, gateway: MorphologyGateway | None = None) -> str:
     compact = "".join(text.split())
     if not compact:
         return ""
 
-    nodes = tagger(compact)
+    gateway = gateway if gateway is not None else gateway_module.morphology_gateway
+    nodes = gateway.tokenize(compact)
     parts = []
     index = 0
     while index < len(nodes):
@@ -68,7 +67,7 @@ def add_furigana(text: str, tagger=wakati) -> str:
         reading = _reading(node)
         if (
             KANJI.fullmatch(surface)
-            and node.feature.pos1 == "接頭辞"
+            and node.part_of_speech == "接頭辞"
             and HIRAGANA.fullmatch(reading)
             and index < len(nodes)
             and KANJI.fullmatch(nodes[index].surface)
@@ -81,13 +80,13 @@ def add_furigana(text: str, tagger=wakati) -> str:
 
         # Keep vowel-stem passive forms together across UniDic auxiliary tokens.
         if (
-            (node.feature.cType or "").startswith(("上一段", "下一段"))
+            (node.inflection_type or "").startswith(("上一段", "下一段"))
             and index < len(nodes)
-            and nodes[index].feature.cType == "助動詞-レル"
+            and nodes[index].inflection_type == "助動詞-レル"
             and nodes[index].surface.startswith("られ")
             and HIRAGANA.fullmatch(reading)
         ):
-            while index < len(nodes) and nodes[index].feature.pos1 == "助動詞":
+            while index < len(nodes) and nodes[index].part_of_speech == "助動詞":
                 auxiliary = nodes[index]
                 auxiliary_reading = _reading(auxiliary)
                 if not HIRAGANA.fullmatch(auxiliary_reading):

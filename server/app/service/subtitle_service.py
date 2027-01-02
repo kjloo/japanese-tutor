@@ -1,10 +1,11 @@
 from collections.abc import Generator
 
-from fugashi.fugashi import UnidicNode
-
-from app.module.dictionary_module import IGNORE_POS, wakati
+from app.model.morphology.morph_token import MorphToken
+from app.module import gateway_module
 from app.module.logging_module import logger
 from app.service import word_service
+
+_IGNORE_POS = {"助動詞", "補助記号", "助詞"}
 
 
 def style_subtitles(subtitles: list[str]) -> list[str]:
@@ -31,32 +32,29 @@ def style_subtitles(subtitles: list[str]) -> list[str]:
 
 
 def _style_subtitle(line: str) -> str:
-    for word_content in _get_subtitle_words(line):
+    for word_content in gateway_module.morphology_gateway.tokenize(line):
         if _filter_word(word_content):
             continue
-        if word_content.feature.orth is None:
+        spelling = word_content.spelling
+        if spelling is None:
             logger.warning(f"Word content has no orth: {word_content}")
             continue
         line = line.replace(
-            word_content.feature.orth,
-            f"<span class='new-word'>{word_content.feature.orth}</span>",
+            spelling,
+            f"<span class='new-word'>{spelling}</span>",
         )
     return line
 
 
-def get_base_words(sentence: str) -> Generator[str, None, None]:
-    for word_content in _get_subtitle_words(sentence):
+def get_base_words(sentence: str) -> Generator[str | None, None, None]:
+    for word_content in gateway_module.morphology_gateway.tokenize(sentence):
         if _filter_word(word_content):
             continue
-        yield word_content.feature.orthBase
+        yield word_content.base_form
 
 
-def _get_subtitle_words(sentence: str) -> Generator[UnidicNode, None, None]:
-    yield from wakati(sentence)
-
-
-def _filter_word(word_content: UnidicNode) -> bool:
+def _filter_word(word_content: MorphToken) -> bool:
     ignore_list: set[str] = word_service.get_ignore_list()
-    if word_content.feature.orthBase in ignore_list:
+    if word_content.base_form in ignore_list:
         return True
-    return word_content.feature.pos1 in IGNORE_POS
+    return word_content.part_of_speech in _IGNORE_POS

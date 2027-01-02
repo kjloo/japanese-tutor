@@ -9,9 +9,9 @@ from app.model.anki.anki_settings import AnkiSettings
 from app.model.anki.anki_values import AnkiValues
 from app.model.frequency.word_entry import WordEntry
 from app.module import gateway_module
-from app.module.dictionary_module import dictionary
 from app.service.anki import anki_exporter, anki_settings_service
 from app.service.anki.directory_anki_media_resolver import DirectoryAnkiMediaResolver
+from app.service.dictionary.definition_service import DefinitionService
 from app.util.exceptions import ServiceError
 from tests.fakes.fake_anki_gateway import FakeAnkiGateway
 from tests.fakes.fake_anki_repository import FakeAnkiRepository
@@ -71,7 +71,9 @@ def test_word_check_exports_unique_fields_and_preserves_distinct_readings(
 ):
     post = Mock(side_effect=[123, None])
     monkeypatch.setattr(gateway_module.anki_gateway, "_post", post)
-    prompt = WordEntry("図書", dictionary.short_lookup("図書")).to_word_check_dict()
+    prompt = WordEntry(
+        "図書", DefinitionService().lookup_short("図書")
+    ).to_word_check_dict()
 
     response = client.post(
         "/api/anki/decks/1/cards",
