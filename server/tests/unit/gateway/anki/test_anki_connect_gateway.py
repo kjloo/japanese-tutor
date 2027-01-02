@@ -109,6 +109,22 @@ def test_transport_errors_redact_url_credentials(post, caplog):
         assert sensitive not in exposed
 
 
+def test_transport_errors_redact_trimmed_urls_with_quoted_credentials(post, caplog):
+    raw_url = "  http://us'er:secret@anki.test:invalid/anki?access_token=query"
+    trimmed_url = raw_url.strip()
+    post.side_effect = requests.ConnectionError(
+        f"Invalid URL '{trimmed_url}': invalid port"
+    )
+    caplog.set_level(logging.ERROR)
+
+    with pytest.raises(ServiceError) as exc:
+        AnkiConnectGateway(raw_url).get_decks()
+
+    exposed = str(exc.value) + caplog.text
+    for sensitive in ("us'er", "secret", "access_token=query"):
+        assert sensitive not in exposed
+
+
 def test_recognizes_confirmed_duplicate(post):
     rpc(post, error="cannot create note because it is a duplicate")
     with pytest.raises(AnkiDuplicateNoteError) as exc:

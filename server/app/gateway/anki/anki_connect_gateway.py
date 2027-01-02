@@ -1,7 +1,7 @@
 import re
 from base64 import b64encode
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, unquote_plus, urlsplit, urlunsplit
 
 import requests
 
@@ -168,12 +168,38 @@ def _safe_server_url(url: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
 
-_URL_PATTERN = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'`<>]+")
+_URL_PATTERN = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://\S+")
 
 
 def _sanitize_transport_detail(detail: str, raw_url: str, safe_url: str) -> str:
     sanitized = detail.replace(raw_url, safe_url)
-    return _URL_PATTERN.sub(lambda match: _safe_server_url(match.group(0)), sanitized)
+    trimmed_url = raw_url.strip()
+    if trimmed_url:
+        sanitized = sanitized.replace(trimmed_url, safe_url)
+    sanitized = _URL_PATTERN.sub(
+        lambda match: _safe_server_url(match.group(0)), sanitized
+    )
+    for secret in sorted(_sensitive_url_values(raw_url), key=len, reverse=True):
+        sanitized = sanitized.replace(secret, "<redacted>")
+    return sanitized
+
+
+def _sensitive_url_values(url: str) -> set[str]:
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return set()
+    values = set()
+    if "@" in parts.netloc:
+        userinfo = parts.netloc.rsplit("@", 1)[0]
+        for value in userinfo.split(":", 1):
+            values.update((value, unquote(value)))
+    for pair in parts.query.split("&"):
+        if not pair:
+            continue
+        value = pair.split("=", 1)[1] if "=" in pair else pair
+        values.update((value, unquote_plus(value)))
+    return {value for value in values if value}
 
 
 def _encode_draft(draft: AnkiNoteDraft) -> dict:
