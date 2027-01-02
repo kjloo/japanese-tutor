@@ -15,7 +15,7 @@ const WelcomeCard: FunctionComponent<{ capabilities: Capabilities | null }> = ({
 
   return (
     <div className="card">
-      <h1 className="title">Welcome</h1>
+      <h1 className="title">Japanese Tutor</h1>
       <p className="text">Get started by clicking the button below</p>
 
       <button className="start-button" onClick={handleMineClick}>

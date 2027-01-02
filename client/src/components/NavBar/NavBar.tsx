@@ -66,21 +66,7 @@ function Brand({
       title={compact ? "Japanese Tutor home" : undefined}
       onClick={onClick}
     >
-      <svg
-        className={styles.mark}
-        aria-hidden="true"
-        viewBox="0 0 36 36"
-        fill="none"
-      >
-        <rect width="36" height="36" rx="10" fill="#274638" />
-        <circle cx="18" cy="11" r="3" fill="#9ce6b4" />
-        <path
-          d="M8 17h20M10 21h16m-13-4v11m10-11v11"
-          stroke="#b7f4cb"
-          strokeWidth="2"
-          strokeLinecap="round"
-        />
-      </svg>
+      <img className={styles.mark} src="/japanese-tutor.svg" alt="" />
       {!compact && <span>Japanese Tutor</span>}
     </Link>
   );

@@ -48,6 +48,10 @@ describe("NavBar", () => {
     );
     const logo = screen.getByRole("link", { name: "Japanese Tutor home" });
     expect(logo).toHaveAttribute("href", "/");
+    expect(logo.querySelector("img")).toHaveAttribute(
+      "src",
+      "/japanese-tutor.svg",
+    );
     fireEvent.click(logo);
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute(
       "aria-current",
@@ -85,6 +89,14 @@ describe("NavBar", () => {
     });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    const headerLogo = screen.getByRole("link", {
+      name: "Japanese Tutor home",
+    });
+    expect(headerLogo).toHaveTextContent("Japanese Tutor");
+    expect(headerLogo.querySelector("img")).toHaveAttribute(
+      "src",
+      "/japanese-tutor.svg",
+    );
 
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
