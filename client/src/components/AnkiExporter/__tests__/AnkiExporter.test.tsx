@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
@@ -10,6 +12,7 @@ import {
 import { ApiError } from "../../../api/client";
 import { AnkiSource } from "../../../types/AnkiTypes";
 import AnkiExporter from "../AnkiExporter";
+import styles from "../AnkiExporter.module.css";
 
 vi.mock("../../../api/anki");
 vi.mock("../../AnkiCard/AnkiCard", () => ({
@@ -396,6 +399,103 @@ it.each([
     expect(screen.getByRole("button", { name: "Create card" })).toBeDisabled();
   },
 );
+
+it("lets long Anki errors wrap without setting the export panel's minimum width", async () => {
+  const url =
+    "https://anki-connect.internal.example.invalid/remote/ankiconnect-proxy";
+  vi.mocked(fetchAnkiConfigs).mockRejectedValueOnce(new Error(url));
+  render(<AnkiExporter source={AnkiSource.TTS} onClose={vi.fn()} />);
+
+  const alert = await screen.findByRole("alert");
+  const panel = screen.getByRole("region", { name: "Export to Anki" });
+  expect(panel).toContainElement(alert);
+  expect(alert).toHaveTextContent(url);
+  expect(panel).toHaveClass(styles.exportPanel);
+
+  const stylesheet = document.createElement("style");
+  stylesheet.textContent = readFileSync(
+    resolve(__dirname, "../AnkiExporter.module.css"),
+    "utf8",
+  );
+  document.head.append(stylesheet);
+  try {
+    const panelRule = Array.from(stylesheet.sheet?.cssRules ?? []).find(
+      (rule): rule is CSSStyleRule =>
+        rule instanceof CSSStyleRule && rule.selectorText === ".exportPanel",
+    );
+    expect(panelRule?.style.getPropertyValue("overflow-wrap")).toBe("anywhere");
+    expect(panelRule?.style.getPropertyValue("grid-template-columns")).toBe(
+      "minmax(0, 1fr)",
+    );
+  } finally {
+    stylesheet.remove();
+  }
+});
+
+it("allows a populated Mining part of speech to grow when it wraps on mobile", async () => {
+  const values = {
+    sentence: "布で覆った。",
+    kanji: "覆う",
+    part_of_speech: "Godan verb with 'u' ending, Transitive verb",
+    conjugation: "覆った",
+  };
+  vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([
+    {
+      ...config,
+      name: "Japanese vocabulary",
+      settings: {
+        Sentence: "sentence",
+        Kanji: "kanji",
+        "Part of Speech": "part_of_speech",
+        Conjugation: "conjugation",
+      },
+    },
+  ]);
+  vi.mocked(prepareAnkiValues).mockResolvedValueOnce({
+    sentence_furigana: "",
+    translation: null,
+    selected_word: "覆う",
+    words: [{ word: "覆う", values }],
+    values,
+  });
+  render(
+    <AnkiExporter
+      source={AnkiSource.MINING}
+      sentence={values.sentence}
+      onClose={vi.fn()}
+    />,
+  );
+
+  const partOfSpeech = await screen.findByDisplayValue(values.part_of_speech);
+  expect(partOfSpeech).toHaveAttribute("rows", "1");
+  expect(partOfSpeech.closest(`.${styles.draftGrid}`)).not.toBeNull();
+  expect(screen.getByLabelText("Word from sentence")).toHaveValue("覆う");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  const stylesheet = document.createElement("style");
+  stylesheet.textContent = readFileSync(
+    resolve(__dirname, "../AnkiExporter.module.css"),
+    "utf8",
+  );
+  document.head.append(stylesheet);
+  try {
+    const mobileRules = Array.from(stylesheet.sheet?.cssRules ?? []).find(
+      (rule): rule is CSSMediaRule =>
+        rule instanceof CSSMediaRule &&
+        rule.conditionText === "(max-width: 28rem)",
+    );
+    const textareaRule = Array.from(mobileRules?.cssRules ?? []).find(
+      (rule): rule is CSSStyleRule =>
+        rule instanceof CSSStyleRule &&
+        rule.selectorText === '.draftGrid textarea[rows="1"]',
+    );
+    expect(textareaRule?.style.getPropertyValue("field-sizing")).toBe(
+      "content",
+    );
+  } finally {
+    stylesheet.remove();
+  }
+});
 
 it("names a missing mapped field instead of attempting an update", async () => {
   vi.mocked(fetchAnkiDeckNotes).mockResolvedValueOnce([
@@ -894,7 +994,7 @@ it("shows a scoped Japanese note after its Anki note type is renamed", async () 
       deck_name: config.deck_name,
       model_id: config.model_id,
       model_name: currentModelName,
-      settings: config.settings,
+      settings: { Back: "definition" },
       values: { definition: "to cover" },
     },
   );

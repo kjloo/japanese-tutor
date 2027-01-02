@@ -225,7 +225,9 @@ An explicitly chosen preset stays selected while it remains available,
 including after refreshing settings or reopening the same exporter.
 The popup centers its title, keeps the description and form labels left-aligned,
 and places the configuration picker and its settings gear below the description.
-The close icon stays in the upper-right corner in every mode.
+The close icon stays in the upper-right corner in every mode. Long text such
+as error URLs wraps within the dialog without pushing either control out of
+view. On narrow screens, single-row draft fields expand when their values wrap.
 Mining's Process Settings also ask the learner to choose if there is no default.
 Video Mining drafts from the active
 subtitle. Word Check provides the selected word and its dictionary values
