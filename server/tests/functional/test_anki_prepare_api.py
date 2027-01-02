@@ -6,6 +6,29 @@ from app.service.anki import anki_prepare_service
 from app.service.llm import translation_service
 
 
+@pytest.mark.parametrize("sentence", ["", "布で覆った。"])
+def test_prepare_uses_english_jmdict_part_of_speech(client, sentence):
+    response = client.post(
+        "/api/anki/prepare", json={"sentence": sentence, "word": "覆う"}
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    expected = "Godan verb with 'u' ending, Transitive verb"
+    assert data["selected_word"] == "覆う"
+    assert data["values"]["part_of_speech"] == expected
+    if sentence:
+        candidate = next(item for item in data["words"] if item["word"] == "覆う")
+        assert candidate["values"]["part_of_speech"] == expected
+
+
+def test_prepare_omits_part_of_speech_when_word_is_not_in_dictionary(client):
+    response = client.post("/api/anki/prepare", json={"word": "ぴゃぴゃぴゃぴゃ"})
+
+    assert response.status_code == 200
+    assert "part_of_speech" not in response.json()["values"]
+
+
 def test_prepare_supplies_word_fields_without_a_sentence(client, monkeypatch):
     translate = Mock()
     monkeypatch.setattr(translation_service.llm_gateway, "chat", translate)
@@ -41,7 +64,7 @@ def test_prepare_uses_configured_translation_and_local_dictionary(client, monkey
     assert data["values"]["kanji"] == "猫"
     assert data["values"]["hiragana"] == "ねこ"
     assert data["values"]["romaji"] == "ne ko"
-    assert data["values"]["part_of_speech"] == "名詞"
+    assert data["values"]["part_of_speech"] == "Noun"
     assert "cat" in data["values"]["definition"]
     assert data["values"]["pitch_accent"] == "1"
     assert data["values"]["conjugation"] == "猫"
