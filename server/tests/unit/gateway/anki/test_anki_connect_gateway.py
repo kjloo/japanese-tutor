@@ -93,7 +93,10 @@ def test_transport_errors_include_endpoint_and_underlying_reason(post):
 
 def test_transport_errors_redact_url_credentials(post, caplog):
     raw_url = "http://user:secret@anki.test:8765/anki?access_token=query"
-    post.side_effect = requests.ConnectionError(f"connection to {raw_url} failed")
+    normalized_url = raw_url.replace("user", "%75ser").replace("secret", "s%65cret")
+    post.side_effect = requests.ConnectionError(
+        f"connection to {normalized_url} failed"
+    )
     caplog.set_level(logging.ERROR)
 
     with pytest.raises(ServiceError) as exc:

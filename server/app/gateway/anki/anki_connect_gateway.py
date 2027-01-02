@@ -1,3 +1,4 @@
+import re
 from base64 import b64encode
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -167,20 +168,12 @@ def _safe_server_url(url: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
 
+_URL_PATTERN = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'`<>]+")
+
+
 def _sanitize_transport_detail(detail: str, raw_url: str, safe_url: str) -> str:
     sanitized = detail.replace(raw_url, safe_url)
-    try:
-        netloc = urlsplit(raw_url).netloc
-    except ValueError:
-        return sanitized
-    if "@" not in netloc:
-        return sanitized
-    userinfo = netloc.rsplit("@", 1)[0]
-    sanitized = sanitized.replace(f"{userinfo}@", "<redacted>@")
-    for secret in userinfo.split(":", 1):
-        if secret:
-            sanitized = sanitized.replace(secret, "<redacted>")
-    return sanitized
+    return _URL_PATTERN.sub(lambda match: _safe_server_url(match.group(0)), sanitized)
 
 
 def _encode_draft(draft: AnkiNoteDraft) -> dict:
