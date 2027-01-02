@@ -617,6 +617,7 @@ describe("Chat", () => {
       });
       submit("名前は何？");
       await screen.findByText("私だよ。");
+      await screen.findByRole("link", { name: "Download audio" });
       submit("本当？");
       await screen.findByText("そうだよ。");
       expect(send.mock.calls.map(([payload]) => payload.partner_name)).toEqual([

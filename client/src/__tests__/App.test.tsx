@@ -139,7 +139,7 @@ describe("configured features", () => {
   });
 
   it.each([
-    ["/", "Home", "Welcome"],
+    ["/", "Home", "Japanese Tutor"],
     ["/mine", "Mine", "Mine page"],
     ["/chat", "Chat", "Chat page"],
     ["/tts", "TTS", "TTS page"],
@@ -153,7 +153,8 @@ describe("configured features", () => {
       window.history.replaceState({}, "", path);
       render(<App />);
 
-      expect(await screen.findByText(page)).toBeInTheDocument();
+      const content = within(screen.getByRole("main"));
+      expect(await content.findByText(page)).toBeInTheDocument();
       const nav = mainNavigation();
       for (const name of ["Home", "Mine", "Chat", "TTS"]) {
         const link = await nav.findByRole("link", { name });
@@ -181,7 +182,7 @@ describe("configured features", () => {
     expect(await screen.findByText("TTS page")).toBeInTheDocument();
     fireEvent.click(nav.getByRole("link", { name: "Home" }));
     expect(
-      await screen.findByRole("heading", { name: "Welcome" }),
+      await screen.findByRole("heading", { name: "Japanese Tutor", level: 1 }),
     ).toBeInTheDocument();
     expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute(
       "aria-current",

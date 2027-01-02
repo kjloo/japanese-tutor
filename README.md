@@ -4,6 +4,9 @@ Mine vocabulary from Japanese text and subtitled media, track words you know,
 and turn words into Anki cards. Chat and text-to-speech (TTS) are optional;
 you do not need a model, API key, or Apple Silicon for the core app.
 
+The MVP focuses exclusively on learning Japanese. We may expand to other
+languages in the future.
+
 ## Quickstart with Chat & TTS
 
 On an **Apple Silicon Mac (macOS 14+, native arm64 shell)**, install Git LFS,

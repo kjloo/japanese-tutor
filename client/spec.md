@@ -1,4 +1,4 @@
-# Japanese Freq Client Specification
+# Japanese Tutor Client Specification
 
 ## Overview
 The client is a React 18 + TypeScript single-page application built with Vite.
@@ -28,7 +28,7 @@ and the `<video>` stream URL all use the app origin.
 ## Routes
 | Path | Component | Purpose |
 |------|-----------|---------|
-| `/` | `WelcomeCard` | Landing page |
+| `/` | `WelcomeCard` | Landing page headed Japanese Tutor |
 | `/mine` | `MineMenu` | Processing hub: pick inputs, run analysis, watch progress |
 | `/chat` | `Chat` | Japanese conversation with a separate Tutor study panel |
 | `/tts` | `TTS` | Text-to-speech: voice clone + voice design (`/api/speech/*`) |
@@ -41,7 +41,9 @@ when its capability is true. The main navigation is available on every page,
 including while a route loads and on unknown or disabled routes. On desktop,
 the sidebar collapses to an icon rail. At widths of 768 px or less, the top
 bar opens a slide-out menu that closes on link selection, backdrop click,
-or Escape. The Japanese Tutor logo links to Home in both layouts.
+or Escape. The Japanese Tutor logo links to Home in both layouts. The browser
+tab title is Japanese Tutor, and its favicon uses the same SVG as the
+navigation logo.
 Navigation always links to Home and Mine, shows only enabled optional
 features, and marks the matching link as the current page. Disabled features
 also have no landing-page button. Within the running SPA, a

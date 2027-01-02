@@ -110,7 +110,8 @@ Health check.
 ### GET /
 In Docker, FastAPI serves the built client's `index.html` at `/` and
 `/mine`, and at `/chat` and `/tts` only when model features are enabled.
-Bundles are mounted at `/assets`. There is no catch-all HTML route.
+Bundles are mounted at `/assets`, and the branding SVG is served at
+`/japanese-tutor.svg`. There is no catch-all HTML route.
 Local development uses the Vite server on `:5173`.
 
 ### GET /api/io/inputs
