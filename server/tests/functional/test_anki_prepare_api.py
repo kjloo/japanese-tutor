@@ -44,14 +44,40 @@ def test_prepare_uses_configured_translation_and_local_dictionary(client, monkey
     assert data["values"]["part_of_speech"] == "名詞"
     assert "cat" in data["values"]["definition"]
     assert data["values"]["pitch_accent"] == "1"
-    assert "conjugation" not in data["values"]
+    assert data["values"]["conjugation"] == "猫"
     verb = data["words"][-1]["values"]
-    assert verb["conjugation"] == "五段-ラ行 (連用形-促音便)"
+    assert verb["conjugation"] == "走った"
     assert data["values"]["translation"] == data["translation"]
     assert translate.call_args.args[0][-1] == {
         "role": "user",
         "content": "猫と犬が走った。",
     }
+
+
+@pytest.mark.parametrize(
+    ("sentence", "word", "written_form"),
+    [
+        ("今日、走った。", "走る", "走った"),
+        ("牧場に行ったついでに、新鮮なソフトクリームも食べてきたよ！", "牧場", "牧場"),
+        ("昨日は走らなかった。今日は走る。", "走る", "走らなかった"),
+        ("静かに走って、休んだ。", "走る", "走って"),
+        ("ﾊﾟﾝを食べた。", "パン", "ﾊﾟﾝ"),
+    ],
+)
+def test_prepare_uses_the_selected_words_written_form(
+    client, sentence, word, written_form
+):
+    response = client.post(
+        "/api/anki/prepare", json={"sentence": sentence, "word": word}
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["selected_word"] == word
+    assert data["values"]["kanji"] == word
+    assert data["values"]["conjugation"] == written_form
+    candidate = next(item for item in data["words"] if item["word"] == word)
+    assert candidate["values"]["conjugation"] == written_form
 
 
 def test_prepare_uses_exact_word_and_retains_lookup_when_translation_fails(
@@ -71,6 +97,7 @@ def test_prepare_uses_exact_word_and_retains_lookup_when_translation_fails(
     assert data["translation"] is None
     assert data["selected_word"] == "犬"
     assert "dog" in data["values"]["definition"]
+    assert "conjugation" not in data["values"]
     assert "translation" not in data["values"]
 
 

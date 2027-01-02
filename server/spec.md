@@ -200,7 +200,10 @@ uses the dictionary and token features without generating sentence fields.
 The flag defaults
 to false. When translation is not requested or the provider is unavailable,
 translation is null and dictionary values and furigana are still returned.
-Conjugation and pitch accent come from UniDic token features when available.
+Conjugation is the selected word's first written occurrence in the sentence,
+including inflection endings or the unchanged spelling. It is omitted
+when the selected word is not a sentence candidate. Pitch accent comes
+from UniDic token features when available.
 The `include_word_audio` flag also defaults to false. When it is true and
 `word_audio_voice` supplies TTS voice parameters, the selected word is
 synthesized as its own clip. The filename is null if audio is not requested

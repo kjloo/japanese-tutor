@@ -19,10 +19,12 @@ def prepare(
     word_audio_voice: dict | None = None,
 ) -> dict:
     candidates = {}
-    for base, node in sentence_words_service.content_word_nodes(sentence).items():
+    for base, (node, written_form) in sentence_words_service.content_word_forms(
+        sentence
+    ).items():
         feature = node.feature
         lemma = (feature.lemma or base).partition("-")[0]
-        candidates[base] = _word_values(base, feature, lemma)
+        candidates[base] = _word_values(base, feature, lemma, written_form=written_form)
 
     selected = normalize("NFKC", word) if word else next(iter(candidates), None)
     selected_values = candidates.get(selected)
@@ -52,13 +54,17 @@ def prepare(
     }
 
 
-def _word_values(word: str, feature, lemma: str | None = None) -> dict[str, str]:
+def _word_values(
+    word: str,
+    feature,
+    lemma: str | None = None,
+    *,
+    written_form: str | None = None,
+) -> dict[str, str]:
     lookup = dictionary.short_lookup(word)
     if lookup is None and lemma and lemma != word:
         lookup = dictionary.short_lookup(lemma)
     kana = (feature.kanaBase or feature.kana) if feature else None
-    conjugation_type = _feature_value(feature, "cType")
-    conjugation_form = _feature_value(feature, "cForm")
     return AnkiValues(
         kanji=word,
         hiragana=(
@@ -69,11 +75,7 @@ def _word_values(word: str, feature, lemma: str | None = None) -> dict[str, str]
         romaji=lookup.romaji if lookup else None,
         definition=lookup.definition if lookup else None,
         part_of_speech=feature.pos1 if feature else None,
-        conjugation=(
-            f"{conjugation_type} ({conjugation_form})"
-            if conjugation_type and conjugation_form
-            else None
-        ),
+        conjugation=written_form,
         pitch_accent=_feature_value(feature, "aType"),
     ).to_dict()
 
