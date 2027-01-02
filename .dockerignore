@@ -8,4 +8,5 @@ client/.env*
 !server/
 !server/app/
 !server/app/**
+server/app/resources/config-local.yaml
 **/__pycache__

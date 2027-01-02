@@ -148,7 +148,9 @@ the app image.
 - Put overrides in a gitignored root `.env` (see [`.env.example`](.env.example)).
   Local Make targets load it into the API; Compose passes it to the app
   container and uses it for Compose settings. Restart the local API or run
-  `make docker/run` again after changing it.
+  `make docker/run` again after changing it. The optional
+  `server/app/resources/config-local.yaml` is also machine-local: it is
+  gitignored and excluded from Docker build contexts.
 - Compose binds its app and MongoDB ports to loopback by default. Set
   `SERVER_PORT` to change the published Docker app port. To change MongoDB
   credentials, set both `MONGO_USER` and `MONGO_PASSWORD` before creating
@@ -435,8 +437,11 @@ make server/test
 make client/test
 ```
 
-The full server suite uses Docker for integration tests; see
-[server/tests/README.md](server/tests/README.md) for smaller suites.
+The full server suite uses ephemeral Testcontainers Docker instances for
+MongoDB integration tests, not the Compose data volume. Pytest forces
+`ENV=testing`, so a machine-local `config-local.yaml` is not used by local
+or CI test runs. See [server/tests/README.md](server/tests/README.md) for
+smaller suites.
 Optionally, install `pre-commit` and run `make hooks/install`. Hooks run
 Ruff, Black, ESLint, and Prettier on matching staged files; re-stage any
 auto-fixes. `make quality` runs those hooks against all tracked files.

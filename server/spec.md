@@ -32,10 +32,13 @@ via the mlx-audio TTS sidecar.
   python-socketio and all other traffic falls through to FastAPI.
 
 Configuration loads `app/resources/config-<ENV>.yaml` when present and
-otherwise uses `config.yaml`; `ENV` defaults to `local`. See the
-[README](../README.md#choosing-an-llm-mode) for LLM and TTS overrides.
-Use `ANKI_SERVER_URL` for AnkiConnect and `MONGO_HOST`, `MONGO_PORT`,
-`MONGO_USER`, and `MONGO_PASSWORD` for MongoDB connection overrides.
+otherwise uses `config.yaml`; `ENV` defaults to `local`. Pytest forces
+`ENV=testing`, and the ignored machine-local `config-local.yaml` is excluded
+from Docker build contexts, so it cannot affect test runs, CI, or Compose
+images. See the [README](../README.md#choosing-an-llm-mode) for LLM and TTS
+overrides. Use `ANKI_SERVER_URL` for AnkiConnect and `MONGO_HOST`,
+`MONGO_PORT`, `MONGO_USER`, and `MONGO_PASSWORD` for MongoDB connection
+overrides.
 MongoEngine stores known words in `word_list`, card configs in
 `anki_settings`, and saved voice clone profiles in `voice_profiles`.
 
