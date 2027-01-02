@@ -86,6 +86,19 @@ it("switches sources and reports when settings cannot load", async () => {
   expect(fetchAnkiConfigs).toHaveBeenCalledWith(AnkiSource.CHAT);
 });
 
+it("hides Cancel when embedded and calls onCancel when supplied", async () => {
+  const { rerender } = render(<AnkiCard />);
+  await screen.findByRole("textbox", { name: "Configuration Name" });
+  expect(
+    screen.queryByRole("button", { name: "Cancel" }),
+  ).not.toBeInTheDocument();
+
+  const onCancel = vi.fn();
+  rerender(<AnkiCard onCancel={onCancel} />);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onCancel).toHaveBeenCalledOnce();
+});
+
 it("keeps the mapping form open when save fails", async () => {
   vi.mocked(saveAnkiConfig).mockRejectedValue(new Error("Name already exists"));
   render(<AnkiCard onCancel={vi.fn()} />);

@@ -59,6 +59,17 @@ describe("NavBar", () => {
     );
   });
 
+  it("always links to Settings and keeps it active on category pages", () => {
+    render(
+      <MemoryRouter initialEntries={["/settings/voice-profiles"]}>
+        <NavBar capabilities={{ chat: false, tts: false }} />
+      </MemoryRouter>,
+    );
+    const settings = screen.getByRole("link", { name: "Settings" });
+    expect(settings).toHaveAttribute("href", "/settings");
+    expect(settings).toHaveAttribute("aria-current", "page");
+  });
+
   it("opens the mobile drawer and closes it on selection, backdrop, or Escape", () => {
     useMobileViewport();
     const { container } = render(

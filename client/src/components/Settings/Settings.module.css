@@ -1,0 +1,104 @@
+.settings {
+  --tts-action-bg: #edf7ef;
+  --tts-action-border: #c5dfca;
+  --tts-action-hover-bg: #dcefe0;
+  width: min(100%, 76rem);
+  align-self: flex-start;
+  color: #173c29;
+}
+
+.heading {
+  margin: 0 0 1rem;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.categories,
+.detail {
+  background: #fff;
+  border: 1px solid #d6e7d9;
+  border-radius: 0.75rem;
+}
+
+.categories {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.5rem;
+}
+
+.categories a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.categories small {
+  display: block;
+  margin-top: 0.2rem;
+  color: #42634c;
+}
+
+.categories a:hover,
+.categories a[aria-current="page"] {
+  background: #e8f5e9;
+}
+
+.categories a[aria-current="page"] {
+  box-shadow: inset 3px 0 #388e3c;
+}
+
+.detail {
+  min-width: 0;
+  padding: clamp(0.75rem, 2vw, 1.5rem);
+}
+
+.detail h2 {
+  margin: 0 0 1rem;
+}
+
+.detail > :global(.card) {
+  max-width: none;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+  text-align: left;
+}
+
+.detail > :global(.card) > :global(.title) {
+  margin: 0 0 1rem;
+}
+
+.back {
+  display: inline-block;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0;
+  color: #21583b;
+  font-weight: 700;
+}
+
+@media (max-width: 768px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .chevron {
+    font-size: 1.5rem;
+    line-height: 1;
+  }
+}
+
+@media (min-width: 769px) {
+  .chevron {
+    display: none;
+  }
+}

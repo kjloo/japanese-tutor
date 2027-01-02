@@ -156,7 +156,7 @@ describe("configured features", () => {
       const content = within(screen.getByRole("main"));
       expect(await content.findByText(page)).toBeInTheDocument();
       const nav = mainNavigation();
-      for (const name of ["Home", "Mine", "Chat", "TTS"]) {
+      for (const name of ["Home", "Mine", "Chat", "TTS", "Settings"]) {
         const link = await nav.findByRole("link", { name });
         if (name === active) {
           expect(link).toHaveAttribute("aria-current", "page");
@@ -164,6 +164,27 @@ describe("configured features", () => {
           expect(link).not.toHaveAttribute("aria-current");
         }
       }
+    },
+  );
+
+  it.each([
+    ["/settings", "My Profile"],
+    ["/settings/voice-profiles", "Voice Profiles"],
+  ])(
+    "routes %s to Settings with optional features disabled",
+    async (path, heading) => {
+      vi.spyOn(httpClient, "get").mockResolvedValue({
+        data: { chat: false, tts: false, has_avatar: false },
+      });
+      window.history.replaceState({}, "", path);
+      render(<App />);
+
+      expect(
+        await screen.findByRole("heading", { name: heading }),
+      ).toBeInTheDocument();
+      expect(
+        mainNavigation().getByRole("link", { name: "Settings" }),
+      ).toHaveAttribute("aria-current", "page");
     },
   );
 

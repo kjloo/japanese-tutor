@@ -108,8 +108,9 @@ Health check.
 - **Status**: `200 OK`
 
 ### GET /
-In Docker, FastAPI serves the built client's `index.html` at `/` and
-`/mine`, and at `/chat` and `/tts` only when model features are enabled.
+In Docker, FastAPI serves the built client's `index.html` at `/`, `/mine`,
+`/settings`, `/settings/profile`, `/settings/voice-profiles`, and
+`/settings/anki`, and at `/chat` and `/tts` only when model features are enabled.
 Bundles are mounted at `/assets`, and the branding SVG is served at
 `/japanese-tutor.svg`. There is no catch-all HTML route.
 Local development uses the Vite server on `:5173`.
@@ -652,6 +653,9 @@ Neither the API nor this importer reads `my_dataset/`; see the README for
 the separate legacy dataset importer.
 
 ### Learner picture (`/api/speech/learner/avatar`)
+
+The same endpoints serve My Profile in Settings and the Chat session setup.
+They remain available when model features are disabled.
 
 Use `GET /status` to read `{"has_avatar": boolean}`, `PUT` with multipart
 `file` to save or replace the learner picture, `GET` to read it as PNG

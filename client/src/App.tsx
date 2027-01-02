@@ -8,6 +8,7 @@ import { optionalFeatures } from "./features/optionalFeatures";
 import styles from "./App.module.css";
 
 const MineMenu = lazy(() => import("./components/MineMenu/MineMenu"));
+const Settings = lazy(() => import("./components/Settings/Settings"));
 
 function App() {
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
@@ -28,6 +29,10 @@ function App() {
                 element={<WelcomeCard capabilities={capabilities} />}
               />
               <Route path="/mine" element={<MineMenu />} />
+              <Route
+                path="/settings/:section?"
+                element={<Settings capabilities={capabilities} />}
+              />
               {optionalFeatures.map(
                 ({ path, label, capability, setup, Page }) => (
                   <Route

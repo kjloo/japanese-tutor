@@ -12,7 +12,7 @@ import { AnkiConfig, AnkiSource, ankiFieldLabels } from "../../types/AnkiTypes";
 import commonStyles from "../CommonConfigs.module.css";
 
 interface AnkiCardProps {
-  onCancel: () => void;
+  onCancel?: () => void;
   defaultSource?: AnkiSource;
   onSaved?: (config?: AnkiConfig) => void;
 }
@@ -407,9 +407,11 @@ const AnkiCard: FunctionComponent<AnkiCardProps> = ({
           </button>
         </>
       )}
-      <button type="button" disabled={saving} onClick={onCancel}>
-        Cancel
-      </button>
+      {onCancel && (
+        <button type="button" disabled={saving} onClick={onCancel}>
+          Cancel
+        </button>
+      )}
       {(choicesError || error) && <p role="alert">{choicesError || error}</p>}
       {status && <p role="status">{status}</p>}
     </div>

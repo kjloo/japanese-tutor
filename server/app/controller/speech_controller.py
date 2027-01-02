@@ -3,7 +3,7 @@ from unicodedata import normalize
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from app.controller.voice_profile_controller import learner_routes, profile_routes
+from app.controller.voice_profile_controller import profile_routes
 from app.form.speech.generate_form import GenerateForm
 from app.form.speech.sentence_words_form import SentenceWordsForm
 from app.form.speech.session_voice_form import SessionVoiceForm
@@ -17,7 +17,6 @@ from app.util.exceptions import ServiceError
 
 speech_routes = APIRouter(prefix="/api/speech", tags=["speech"])
 speech_routes.include_router(profile_routes)
-speech_routes.include_router(learner_routes)
 
 
 @speech_routes.get("/definition")
