@@ -29,11 +29,12 @@ def _format_values(values: Iterable[str]) -> str:
 
 class Dictionary:
     def __init__(self, input_file: str):
-        self.dictionary = self._load_dictionary(input_file)
+        with zipfile.ZipFile(input_file) as archive:
+            self.dictionary = self._load_dictionary(archive)
+            self._parts_of_speech = self._load_parts_of_speech(archive)
 
-    def _load_dictionary(self, input_file: str) -> dict:
+    def _load_dictionary(self, archive: zipfile.ZipFile) -> dict:
         output_map = {}
-        archive = zipfile.ZipFile(input_file, "r")
 
         result = []
         for file in archive.namelist():
@@ -56,6 +57,29 @@ class Dictionary:
                 output_map[entry[1]] = [entry]
 
         return output_map
+
+    def _load_parts_of_speech(self, archive: zipfile.ZipFile) -> dict[str, str]:
+        labels = {}
+        for file in archive.namelist():
+            if not file.startswith("tag_bank_"):
+                continue
+            with archive.open(file) as tags:
+                for code, category, _, label, _ in json.load(tags):
+                    if label and (category == "partOfSpeech" or code == "exp"):
+                        labels[code] = (
+                            "Noun" if code == "n" else label[0].upper() + label[1:]
+                        )
+        return labels
+
+    def lookup_parts_of_speech(self, word: str) -> list[str]:
+        return list(
+            dict.fromkeys(
+                self._parts_of_speech[code]
+                for entry in self.dictionary.get(word, [])
+                for code in entry[2].split()
+                if code in self._parts_of_speech
+            )
+        )
 
     def lookup_senses(self, word: str) -> list[str]:
         return list(

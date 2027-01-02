@@ -274,7 +274,7 @@
   border: 1px solid #c7dfcc;
 }
 
-.box button:hover:not(:disabled) {
+.box button:hover:not(:disabled, .changeTitle) {
   background: #d8eddf;
 }
 
@@ -324,7 +324,50 @@
 }
 
 .change h4 {
-  margin: 0 0 0.35rem;
+  margin: 0;
+  font: inherit;
+}
+
+.box .changeTitle {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.35rem 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+  .box .changeTitle:hover:not(:disabled) {
+    background: #e3efe7;
+  }
+}
+
+.box .changeTitle:disabled {
+  opacity: 1;
+}
+
+.box .changeTitle:focus-visible {
+  outline: 2px solid #277045;
+  outline-offset: 2px;
+}
+
+.change:has(.changeTitle[aria-checked="false"]) {
+  background: #f3f4f3;
+}
+
+.box .changeTitle[aria-checked="false"] {
+  color: #56635b;
+  font-weight: 400;
+}
+
+.skippedTitle {
+  text-decoration: line-through;
 }
 
 .comparison > div:last-child {

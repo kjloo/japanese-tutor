@@ -243,19 +243,28 @@ draft edits and leaves the note selection empty, even for one match.
 The exporter displays the full target deck from the mapping. Choosing
 **Update existing card** automatically searches that deck if a vocab word
 or other search term is available, and switching mappings searches the
-new deck. Search includes the configured note type so the server filters
-before limiting results. Edit the query and use **Find notes** to narrow the
+new deck. Search includes the configured note-type ID so the server filters
+before limiting results. A note-type rename in Anki does not hide matches
+for that ID; updates use the selected note's current type name. Edit the
+query and use **Find notes** to narrow the
 search. Pick a specific note of the configured type; presets never remember
-a target. The exporter compares draft values against the note's full saved
-values and sends only filled fields whose values differ. HTML line breaks in
-saved definitions are equivalent to newlines in the draft. With no changes,
-Update is disabled. The exporter shows the selected note's ID and
-current fields alongside a before-and-after review of the fields to be
-updated. Blank and unchanged fields, untouched recordings, and review
-history are preserved. An attached recording replaces any existing reference
-in its mapped field; **Clear draft audio** leaves that field blank without
-deleting the source clip. After a successful update, the preview shows the
-saved values without another search, and an uploaded recording is cleared
+a target. In **Review changes**, click or tap a mapped Anki field's name to
+include or skip it. Bold names are included; crossed-out names are skipped.
+Filled drafts, including attached recordings, start included. Blank drafts
+are muted and cannot be selected until filled. Skipping a field preserves
+its saved value, even when another field uses the same draft value. Skip
+choices survive draft edits but reset when choosing another note or
+configuration. The exporter compares
+draft values against the note's full saved values and sends only enabled,
+filled fields whose values differ. HTML line breaks in saved definitions are
+equivalent to newlines in the draft. With no changes, Update is disabled.
+The exporter shows the selected note's ID and current fields alongside a
+before-and-after review of the fields to be updated. Blank and unchanged
+fields, untouched recordings, and review history are preserved. An enabled
+recording replaces any existing reference in its mapped field; **Clear draft
+audio** leaves that field blank without deleting the source clip. After a
+successful update, the preview shows the saved values without another
+search, and an uploaded recording is cleared
 from the draft to prevent re-upload. The note stays selected. Export reports
 the note ID or an error. Sentence audio is the original clip. If word audio
 is mapped, TTS generates a separate clip for the selected word using the

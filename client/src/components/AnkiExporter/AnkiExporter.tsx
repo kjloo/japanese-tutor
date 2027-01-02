@@ -186,6 +186,7 @@ function AnkiExportPanel({
   const [searching, setSearching] = useState(false);
   const [notes, setNotes] = useState<AnkiNotePreview[] | null>(null);
   const [noteId, setNoteId] = useState<number | null>(null);
+  const [excludedFields, setExcludedFields] = useState<Set<string>>(new Set());
   const searchRevision = useRef(0);
   const preparationRevision = useRef(0);
   const editedFields = useRef(new Set(Object.keys(initialValues)));
@@ -211,16 +212,33 @@ function AnkiExportPanel({
   const mapping = Object.entries(config?.settings ?? {});
   const mappedDestinations = (key: string) =>
     mapping.filter(([, source]) => source === key).map(([field]) => field);
-  const changes = target ? patchesFor(target) : [];
-  const missingFields = target
-    ? mapping
-        .filter(
-          ([destination, key]) =>
-            !Object.prototype.hasOwnProperty.call(target.fields, destination) &&
-            Boolean(values[key]?.trim() || draftAudio(key)),
-        )
-        .map(([destination]) => destination)
+  const updateFields = target
+    ? mapping.map(([destination, key]) => {
+        const text = values[key];
+        const recording = draftAudio(key);
+        const filled = Boolean(text?.trim() || recording);
+        const included = filled && !excludedFields.has(destination);
+        const missing = !Object.prototype.hasOwnProperty.call(
+          target.fields,
+          destination,
+        );
+        const saved = target.fields[destination];
+        const changed =
+          included &&
+          !missing &&
+          (text?.trim()
+            ? key === "definition"
+              ? normalizeDefinitionBreaks(text) !==
+                normalizeDefinitionBreaks(saved)
+              : text !== saved
+            : Boolean(recording));
+        return { destination, key, filled, included, missing, changed };
+      })
     : [];
+  const changes = updateFields.filter(({ changed }) => changed);
+  const missingFields = updateFields.filter(
+    ({ included, missing }) => included && missing,
+  );
   const fields = [...new Set([...preferredFields, ...sources])].filter(
     (key) =>
       key &&
@@ -229,19 +247,6 @@ function AnkiExportPanel({
       sources.includes(key),
   );
 
-  function patchesFor(note: AnkiNotePreview) {
-    return mapping.filter(([destination, key]) => {
-      if (!Object.prototype.hasOwnProperty.call(note.fields, destination))
-        return false;
-      const draft = values[key];
-      if (!draft?.trim()) return Boolean(draftAudio(key));
-      const saved = note.fields[destination];
-      return key === "definition"
-        ? normalizeDefinitionBreaks(draft) !== normalizeDefinitionBreaks(saved)
-        : draft !== saved;
-    });
-  }
-
   function normalizeDefinitionBreaks(value: string) {
     return value.replace(/\r\n?|<br\s*\/?>/gi, "\n");
   }
@@ -249,6 +254,7 @@ function AnkiExportPanel({
   function chooseNote(value: string) {
     const note = notes?.find((item) => String(item.note_id) === value);
     setNoteId(note?.note_id ?? null);
+    setExcludedFields(new Set());
     setStatus("");
     setError("");
   }
@@ -428,6 +434,7 @@ function AnkiExportPanel({
     setSearching(false);
     setNotes(null);
     setNoteId(null);
+    setExcludedFields(new Set());
   }
 
   async function findNotes(query = searchQuery) {
@@ -443,10 +450,7 @@ function AnkiExportPanel({
         query.trim(),
         config.model_id,
       );
-      if (requested === searchRevision.current)
-        setNotes(
-          matches.filter((note) => note.model_name === config.model_name),
-        );
+      if (requested === searchRevision.current) setNotes(matches);
     } catch (err) {
       if (requested === searchRevision.current)
         setError("Could not find Anki notes: " + toApiError(err).message);
@@ -481,7 +485,11 @@ function AnkiExportPanel({
     setError("");
     setStatus("");
     try {
-      const settings = isUpdate ? Object.fromEntries(changes) : config.settings;
+      const settings = isUpdate
+        ? Object.fromEntries(
+            changes.map(({ destination, key }) => [destination, key]),
+          )
+        : config.settings;
       const mappedSources = Object.values(settings);
       const sentenceRecording =
         mappedSources.includes("sentence_audio") &&
@@ -492,7 +500,7 @@ function AnkiExportPanel({
         deck_name: config.deck_name,
         model_id: config.model_id,
         model_name: config.model_name,
-        settings: config.settings,
+        settings,
         values: Object.fromEntries(
           (isUpdate ? [...new Set(Object.values(settings))] : fields)
             .filter(
@@ -511,7 +519,7 @@ function AnkiExportPanel({
         const result = await updateAnkiDeckCard(
           config.deck_id,
           target.note_id,
-          payload,
+          { ...payload, model_name: target.model_name },
         );
         setNotes(
           (current) =>
@@ -903,37 +911,78 @@ function AnkiExportPanel({
           >
             <h3 id={id + "-review"}>Review changes</h3>
             <p className={styles.help}>
-              Filled draft values replace the fields shown below. Blank and
-              unchanged fields, and review history, stay as they are.
+              Select a field name to include or skip it. Blank and unchanged
+              fields, and review history, stay as they are.
             </p>
-            {changes.some(([field, key]) =>
-              replacesRecording(key, target.fields[field]),
+            {changes.some(({ destination, key }) =>
+              replacesRecording(key, target.fields[destination]),
             ) && (
               <p className={styles.help}>
-                This replaces existing audio. Leave that draft field blank to
-                keep the existing recording.
+                This replaces existing audio. Turn off that field to keep the
+                existing recording.
               </p>
             )}
             <div className={styles.changeList}>
-              {changes.map(([destination, key]) => (
-                <div className={styles.change} key={destination}>
-                  <h4>{destination}</h4>
-                  <div className={styles.comparison}>
-                    <div>
-                      <span>Before</span>
-                      <p>{target.fields[destination] || "—"}</p>
-                    </div>
-                    <div>
-                      <span>After</span>
-                      <p>
-                        {draftAudio(key) && !values[key]?.trim()
-                          ? `New recording: ${draftAudio(key)}`
-                          : values[key]}
+              {updateFields.map(
+                ({ destination, key, filled, included, missing, changed }) => (
+                  <div className={styles.change} key={destination}>
+                    <h4
+                      role={changed ? undefined : "presentation"}
+                      aria-label={changed ? destination : undefined}
+                    >
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-label={`Update ${destination}`}
+                        aria-checked={included}
+                        disabled={exporting || !filled}
+                        className={
+                          filled && !included
+                            ? `${styles.changeTitle} ${styles.skippedTitle}`
+                            : styles.changeTitle
+                        }
+                        onClick={() => {
+                          setExcludedFields((current) => {
+                            const next = new Set(current);
+                            if (next.has(destination)) next.delete(destination);
+                            else next.add(destination);
+                            return next;
+                          });
+                          setStatus("");
+                        }}
+                      >
+                        {destination}
+                      </button>
+                    </h4>
+                    {changed ? (
+                      <div className={styles.comparison}>
+                        <div>
+                          <span>Before</span>
+                          <p>{target.fields[destination] || "—"}</p>
+                        </div>
+                        <div>
+                          <span>After</span>
+                          <p>
+                            {draftAudio(key) && !values[key]?.trim()
+                              ? `New recording: ${draftAudio(key)}`
+                              : values[key]}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className={styles.help}>
+                        {!filled
+                          ? "Blank draft"
+                          : !included
+                            ? "Keep current value"
+                            : missing
+                              ? "Missing on selected note"
+                              : "Already matches draft"}
                       </p>
-                    </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                ),
+              )}
             </div>
           </section>
         </div>
@@ -972,7 +1021,7 @@ function AnkiExportPanel({
       {missingFields.length > 0 && (
         <p role="alert" className={styles.helpError}>
           Mapped fields not found on the selected Anki note:{" "}
-          {missingFields.join(", ")}
+          {missingFields.map(({ destination }) => destination).join(", ")}
         </p>
       )}
       {error && (
