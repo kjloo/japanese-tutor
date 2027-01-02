@@ -180,15 +180,18 @@ it.each([false, true])(
       expect(screen.getByLabelText("Word audio")).toHaveValue("");
       expect(screen.getByLabelText("Audio file")).toHaveValue("sentence.mp3");
       expect(
-        review.queryByRole("heading", { name: "WordAudio" }),
-      ).not.toBeInTheDocument();
+        review.getByRole("switch", { name: "Update WordAudio" }),
+      ).toBeDisabled();
       fireEvent.click(screen.getByRole("button", { name: "Update card" }));
       expect(await screen.findByText("Updated Anki note #123")).toBeVisible();
       expect(updateAnkiDeckCard).toHaveBeenCalledExactlyOnceWith(1, 123, {
         deck_name: "Japanese",
         model_id: 2,
         model_name: "Custom",
-        settings,
+        settings: {
+          Inflection: "conjugation",
+          SentenceAudio: "sentence_audio",
+        },
         values: { conjugation: "五段-ラ行 (連用形-促音便)" },
         audio_filename: "sentence.mp3",
       });
@@ -451,11 +454,26 @@ it("requires an explicit note and updates only filled drafts, preserving blank f
   const changes = screen.getByRole("region", { name: "Review changes" });
   expect(changes).toHaveTextContent("Blank and unchanged fields");
   expect(within(changes).queryByRole("checkbox")).not.toBeInTheDocument();
-  expect(within(changes).getByRole("heading", { name: "Back" })).toBeVisible();
+  expect(
+    within(changes).getByRole("switch", { name: "Update Back" }),
+  ).toBeChecked();
+  expect(
+    within(changes).getByRole("switch", { name: "Update Front" }),
+  ).not.toBeChecked();
+  expect(
+    within(changes).getByRole("switch", { name: "Update Audio" }),
+  ).not.toBeChecked();
+  const backSwitch = within(changes).getByRole("switch", {
+    name: "Update Back",
+  });
+  expect(backSwitch).toHaveTextContent(/^Back$/);
+  expect(
+    within(changes).getByRole("heading", { name: "Back", level: 4 }),
+  ).toContainElement(backSwitch);
   expect(within(changes).getByText("Old")).toBeVisible();
   expect(within(changes).getByText("cat")).toBeVisible();
-  expect(within(changes).queryByRole("heading", { name: "Front" })).toBeNull();
-  expect(within(changes).queryByRole("heading", { name: "Audio" })).toBeNull();
+  expect(within(changes).getAllByText("After")).toHaveLength(1);
+  expect(within(changes).getAllByText("Blank draft")).toHaveLength(2);
   expect(
     screen.getByRole("heading", { name: /Selected note #123/ }),
   ).toHaveTextContent("子猫");
@@ -466,10 +484,101 @@ it("requires an explicit note and updates only filled drafts, preserving blank f
     deck_name: "Japanese",
     model_id: 2,
     model_name: "Custom",
-    settings: config.settings,
+    settings: { Back: "definition" },
     values: { definition: "cat" },
   });
   expect(createAnkiDeckCard).not.toHaveBeenCalled();
+});
+
+it("updates only enabled destinations even when they share a draft value", async () => {
+  const settings = {
+    Back: "definition",
+    Gloss: "definition",
+    Example: "explanation",
+    Audio: "sentence_audio",
+  };
+  vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([{ ...config, settings }]);
+  const fields = {
+    Back: "Old back",
+    Gloss: "Old gloss",
+    Example: "Keep example",
+    Audio: "[sound:keep.mp3]",
+  };
+  vi.mocked(fetchAnkiDeckNotes).mockResolvedValueOnce([
+    { note_id: 123, model_name: config.model_name, fields },
+    { note_id: 456, model_name: config.model_name, fields },
+  ]);
+  vi.mocked(updateAnkiDeckCard)
+    .mockRejectedValueOnce(new Error("Anki is offline"))
+    .mockResolvedValueOnce({ note: 123, fields: { Back: "A cat" } });
+  render(
+    <AnkiExporter
+      source={AnkiSource.MINING}
+      initialWord="猫"
+      initialValues={{ definition: "cat", explanation: "  " }}
+      audioFilename="demo.mp3"
+    />,
+  );
+  await screen.findByRole("option", { name: config.name });
+  expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("Update existing card"));
+  const note = await screen.findByLabelText("Existing note");
+  fireEvent.change(note, { target: { value: "123" } });
+  const back = screen.getByRole("switch", { name: "Update Back" });
+  const gloss = screen.getByRole("switch", { name: "Update Gloss" });
+  const example = screen.getByRole("switch", { name: "Update Example" });
+  const audio = screen.getByRole("switch", { name: "Update Audio" });
+  expect(back).toHaveTextContent(/^Back$/);
+  expect(gloss).toHaveTextContent(/^Gloss$/);
+  expect(example).toHaveTextContent(/^Example$/);
+  expect(back).toBeChecked();
+  expect(gloss).toBeChecked();
+  expect(example).not.toBeChecked();
+  expect(example).toBeDisabled();
+  expect(audio).toBeChecked();
+  const explanation = screen.getByLabelText("Tutor explanation");
+  fireEvent.change(explanation, { target: { value: "A draft example" } });
+  expect(example).toBeChecked();
+  fireEvent.change(explanation, { target: { value: "  " } });
+  expect(example).not.toBeChecked();
+
+  gloss.focus();
+  fireEvent.click(gloss);
+  expect(gloss).toHaveFocus();
+  fireEvent.click(audio);
+  fireEvent.click(back);
+  const review = within(screen.getByRole("region", { name: "Review changes" }));
+  expect(review.queryByRole("heading", { level: 4 })).not.toBeInTheDocument();
+  expect(review.getAllByText("Keep current value")).toHaveLength(3);
+  expect(review.queryByText("After")).not.toBeInTheDocument();
+  const submit = screen.getByRole("button", { name: "Update card" });
+  expect(submit).toBeDisabled();
+  expect(updateAnkiDeckCard).not.toHaveBeenCalled();
+  fireEvent.click(back);
+  fireEvent.change(screen.getByLabelText("Word definition"), {
+    target: { value: "A cat" },
+  });
+  expect(gloss).not.toBeChecked();
+  expect(screen.getByText("Update 1 field on note #123.")).toBeVisible();
+  fireEvent.click(submit);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Anki is offline");
+  expect(gloss).not.toBeChecked();
+  expect(audio).not.toBeChecked();
+  fireEvent.click(submit);
+  expect(await screen.findByText("Updated Anki note #123")).toBeVisible();
+  expect(updateAnkiDeckCard).toHaveBeenLastCalledWith(1, 123, {
+    deck_name: "Japanese",
+    model_id: 2,
+    model_name: "Custom",
+    settings: { Back: "definition" },
+    values: { definition: "A cat" },
+  });
+  expect(screen.getByLabelText("Audio file")).toHaveValue("demo.mp3");
+  expect(submit).toBeDisabled();
+
+  fireEvent.change(note, { target: { value: "456" } });
+  expect(screen.getByRole("switch", { name: "Update Gloss" })).toBeChecked();
+  expect(screen.getByRole("switch", { name: "Update Audio" })).toBeChecked();
 });
 
 it.each([false, true])(
@@ -503,7 +612,7 @@ it.each([false, true])(
     const review = within(
       screen.getByRole("region", { name: "Review changes" }),
     );
-    expect(review.queryByRole("heading", { name: "Front" })).toBeNull();
+    expect(review.getByRole("switch", { name: "Update Front" })).toBeChecked();
     const submit = screen.getByRole("button", { name: "Update card" });
     if (changed) {
       expect(review.getByText(current)).toBeVisible();
@@ -515,11 +624,11 @@ it.each([false, true])(
         deck_name: "Japanese",
         model_id: 2,
         model_name: "Custom",
-        settings: config.settings,
+        settings: { Back: "definition" },
         values: { definition: draft },
       });
     } else {
-      expect(review.queryByRole("heading", { name: "Back" })).toBeNull();
+      expect(review.queryByText("After")).not.toBeInTheDocument();
       expect(
         screen.getByText("No changes to save on note #123."),
       ).toBeVisible();
@@ -623,7 +732,11 @@ it("shows acknowledged definition, example, and stored audio without relying on 
     deck_name: "Japanese",
     model_id: 2,
     model_name: "Custom",
-    settings,
+    settings: {
+      Definition: "definition",
+      Example: "sentence",
+      Audio: "sentence_audio",
+    },
     values: { definition: "A cat", sentence: "猫がいる" },
     audio_filename: "demo.mp3",
   });
@@ -719,6 +832,7 @@ it("automatically searches the selected deck whenever the Update configuration c
   expect(screen.getByRole("button", { name: "Update card" })).toBeDisabled();
   fireEvent.change(note, { target: { value: "123" } });
   expect(screen.getByRole("button", { name: "Update card" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("switch", { name: "Update Back" }));
   fireEvent.change(mapping, { target: { value: alternate._id } });
   expect(deck).toHaveTextContent(alternate.deck_name);
   expect(
@@ -730,6 +844,10 @@ it("automatically searches the selected deck whenever the Update configuration c
   expect(fetchAnkiDeckNotes).toHaveBeenNthCalledWith(1, 1, "猫", 2);
   expect(fetchAnkiDeckNotes).toHaveBeenNthCalledWith(2, 2, "猫", 25);
   expect(updateAnkiDeckCard).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Existing note"), {
+    target: { value: "456" },
+  });
+  expect(screen.getByRole("switch", { name: "Update Back" })).toBeChecked();
 });
 
 it("shows a scoped Japanese note after its Anki note type is renamed", async () => {
