@@ -188,12 +188,14 @@ Returns values from the fixed `Kanji` field, skipping notes without it.
 - **Response**: `{"cards": string[]}`
 
 ### POST /api/anki/prepare
-Requires a nonblank sentence or exact word and prepares editable values without creating
+Requires a nonblank sentence or word and prepares editable values without creating
 a note. UniDic finds candidate content words in sentence order; the
 bundled dictionary supplies definition, kana, romaji without internal spaces,
 and comma-separated English part-of-speech labels from JMdict, when available. The
-first candidate is selected by default; an optional exact word uses a
-dictionary lookup even when it is not among the candidates. The server
+first candidate is selected by default. An explicitly selected inflected
+verb resolves to its dictionary form, using the sentence or analyzing the
+supplied word on its own. The selected base word supplies the word fields,
+including the dictionary lookup when it is not a sentence candidate. The server
 generates furigana locally. Only `include_translation: true` sends the
 sentence to the configured LLM for an English translation. A word-only draft
 uses the dictionary and token features without generating sentence fields.
@@ -201,12 +203,13 @@ The flag defaults
 to false. When translation is not requested or the provider is unavailable,
 translation is null and dictionary values and furigana are still returned.
 Conjugation is the selected word's first written occurrence in the sentence,
-including inflection endings or the unchanged spelling. It is omitted
-when the selected word is not a sentence candidate. Pitch accent comes
+including inflection endings or the unchanged spelling. A standalone
+non-conjugating word, such as a noun, uses its unchanged spelling. Pitch accent comes
 from UniDic token features when available.
 The `include_word_audio` flag also defaults to false. When it is true and
 `word_audio_voice` supplies TTS voice parameters, the selected word is
-synthesized as its own clip. The filename is null if audio is not requested
+synthesized in its base form as its own clip, with the base word in its
+filename. The filename is null if audio is not requested
 or a word, voice or TTS provider is unavailable; the other prepared values
 still return.
 
@@ -257,9 +260,12 @@ upload returns `404`; AnkiConnect failures return `502`.
 Searches Anki for notes in the selected deck for explicit updates, with
 an optional `query` to match note text and optional `model_id` to restrict
 the note type. A plain Japanese query also finds text split by Anki-style
-bracketed furigana (for example, `覆う` matches `覆[おお]う`). The server
-pages through Anki results, filters by exact deck
-and the requested note type, then returns up to 50 matches. Each result
+bracketed furigana (for example, `覆う` matches `覆[おお]う`). When an
+optional `reading` is supplied, a word query is required and matches must
+have that exact reading, either in bracketed furigana on the word or as
+a separate kana field alongside the base word. The server pages through
+Anki results, filters by reading when supplied, exact deck and the
+requested note type, then returns up to 50 matches. Each result
 includes `note_id`, `model_name` and a `fields` map of
 names to full saved values.
 

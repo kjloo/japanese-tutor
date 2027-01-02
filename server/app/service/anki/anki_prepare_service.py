@@ -1,5 +1,8 @@
+import re
 from unicodedata import normalize
 from uuid import uuid4
+
+from fugashi.fugashi import UnidicNode
 
 from app.form.speech.generate_form import GenerateForm
 from app.model.anki.anki_values import AnkiValues
@@ -18,20 +21,38 @@ def prepare(
     include_word_audio: bool = False,
     word_audio_voice: dict | None = None,
 ) -> dict:
+    forms = sentence_words_service.content_word_forms(sentence)
     candidates = {}
-    for base, (node, written_form) in sentence_words_service.content_word_forms(
-        sentence
-    ).items():
+    for base, (node, written_form) in forms.items():
         feature = node.feature
         lemma = (feature.lemma or base).partition("-")[0]
         candidates[base] = _word_values(base, feature, lemma, written_form=written_form)
 
     selected = normalize("NFKC", word) if word else next(iter(candidates), None)
-    selected_values = candidates.get(selected)
-    if selected is not None and selected_values is None:
-        nodes = list(wakati(selected))
-        feature = nodes[0].feature if len(nodes) == 1 else None
-        selected_values = _word_values(selected, feature)
+    selected_values = None
+    if selected is not None:
+        if selected not in candidates:
+            selected = (
+                _verb_base(selected, forms)
+                or _verb_base(
+                    selected, sentence_words_service.content_word_forms(selected)
+                )
+                or selected
+            )
+        if selected in candidates:
+            selected_values = candidates[selected]
+        else:
+            nodes = wakati(selected)
+            feature = nodes[0].feature if len(nodes) == 1 else None
+            selected_values = _word_values(
+                selected,
+                feature,
+                written_form=(
+                    selected
+                    if feature and not _feature_value(feature, "cType")
+                    else None
+                ),
+            )
 
     furigana = add_furigana(sentence) if sentence else ""
     translation = _translate(sentence) if include_translation and sentence else None
@@ -52,6 +73,17 @@ def prepare(
         ),
         "values": values,
     }
+
+
+def _verb_base(word: str, forms: dict[str, tuple[UnidicNode, str]]) -> str | None:
+    return next(
+        (
+            base
+            for base, (node, written_form) in forms.items()
+            if node.feature.pos1 == "動詞" and normalize("NFKC", written_form) == word
+        ),
+        None,
+    )
 
 
 def _word_values(
@@ -90,9 +122,9 @@ def _feature_value(feature, key: str) -> str | None:
 
 def _generate_word_audio(word: str, voice: dict) -> str | None:
     try:
-        form = GenerateForm(
-            {**voice, "text": word, "filename": f"anki-word-{uuid4().hex}"}
-        )
+        stem = re.sub(r"[^\w-]+", "-", word).strip("-")[:32]
+        filename = "-".join(part for part in ("anki-word", stem, uuid4().hex) if part)
+        form = GenerateForm({**voice, "text": word, "filename": filename})
         return tts_service.generate_speech(form.to_dict())["filename"]
     except Exception as exc:  # noqa: BLE001
         logger.warning("Anki word audio unavailable: %s", type(exc).__name__)

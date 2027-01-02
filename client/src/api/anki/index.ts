@@ -115,6 +115,7 @@ export async function fetchAnkiDeckNotes(
   deckId: number,
   query: string,
   modelId?: number,
+  reading?: string,
 ): Promise<AnkiNotePreview[]> {
   const data = await ankiClient.get<{ notes: AnkiNotePreview[] }>(
     `decks/${deckId}/notes`,
@@ -122,6 +123,7 @@ export async function fetchAnkiDeckNotes(
       params: {
         query,
         ...(modelId !== undefined ? { model_id: modelId } : {}),
+        ...(reading ? { reading } : {}),
       },
     },
   );

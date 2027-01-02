@@ -174,7 +174,7 @@ function AnkiExportPanel({
   const [preparing, setPreparing] = useState(false);
   const [prepareError, setPrepareError] = useState("");
   const [words, setWords] = useState<AnkiWordCandidate[]>([]);
-  const [selectedWord, setSelectedWord] = useState("");
+  const [selectedWord, setSelectedWord] = useState<string | null>();
   const [wordAudioFilename, setWordAudioFilename] = useState<string>();
   const [clearedAudio, setClearedAudio] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<
@@ -189,7 +189,8 @@ function AnkiExportPanel({
   const [excludedFields, setExcludedFields] = useState<Set<string>>(new Set());
   const searchRevision = useRef(0);
   const preparationRevision = useRef(0);
-  const editedFields = useRef(new Set(Object.keys(initialValues)));
+  const sentenceEdited = useRef(false);
+  const editedFields = useRef(new Set<string>());
   const config = configs.find((item) => item._id === selectedId);
   const sources = Object.values(config?.settings ?? {});
   const hasSentenceAudio = sources.includes("sentence_audio");
@@ -200,8 +201,19 @@ function AnkiExportPanel({
   const hasSuggestions =
     hasWordAudio || preparedFields.some((field) => sources.includes(field));
   const isUpdate = mode === AnkiExportMode.UPDATE;
-  const searchQuery =
-    search ?? (initialWord || selectedWord || values.kanji || "");
+  const draftSentence = values.sentence ?? "";
+  const shouldPrepare =
+    (hasSuggestions || (isUpdate && Boolean(config))) &&
+    Boolean(draftSentence.trim() || initialWord.trim());
+  const unresolvedWord = shouldPrepare && selectedWord === undefined;
+  const waitingForWord = unresolvedWord && !prepareError;
+  const defaultSearchQuery = unresolvedWord
+    ? ""
+    : selectedWord || initialWord || values.kanji || "";
+  const searchQuery = search ?? defaultSearchQuery;
+  const selectedReading = words.find(
+    (candidate) => candidate.word === selectedWord,
+  )?.values.hiragana;
   const target = notes?.find((note) => note.note_id === noteId);
   const recordings: Record<string, string | undefined> = {
     sentence_audio: audioFilename,
@@ -259,6 +271,27 @@ function AnkiExportPanel({
     setError("");
   }
 
+  function usesInitialValue(field: string, word?: string | null) {
+    return (
+      Object.prototype.hasOwnProperty.call(initialValues, field) &&
+      (!wordFields.includes(field) ||
+        !initialWord ||
+        !word ||
+        word === initialWord)
+    );
+  }
+
+  function suggestedValue(
+    field: string,
+    suggestions: AnkiCardValues,
+    word?: string | null,
+  ) {
+    if (usesInitialValue(field, word)) return initialValues[field];
+    return field === "definition" && word === initialWord
+      ? (initialWordDefinition ?? suggestions[field])
+      : suggestions[field];
+  }
+
   async function prepareFields(
     text: string,
     includeTranslation: boolean,
@@ -286,7 +319,7 @@ function AnkiExportPanel({
           ? [{ word: selected, values: result.values }, ...result.words]
           : result.words,
       );
-      setSelectedWord(result.selected_word ?? "");
+      setSelectedWord(selected);
       setWordAudioFilename(
         result.word_audio_filename &&
           result.word_audio_filename !== audioFilename
@@ -304,9 +337,7 @@ function AnkiExportPanel({
             )
             .map((field) => [
               field,
-              field === "definition" && selected === initialWord
-                ? (initialWordDefinition ?? result.values[field])
-                : result.values[field],
+              suggestedValue(field, result.values, selected),
             ]),
         );
         return { ...current, ...suggested };
@@ -321,22 +352,20 @@ function AnkiExportPanel({
     }
   }
   const prepareDraft = useEffectEvent(
-    (text: string, includeTranslation: boolean, requested: number) =>
+    (text: string, includeTranslation: boolean, requested: number) => {
+      const word = (!sentenceEdited.current && selectedWord) || initialWord;
+      sentenceEdited.current = false;
       void prepareFields(
         text,
         includeTranslation,
         requested,
-        selectedWord || initialWord || undefined,
-      ),
+        word || undefined,
+      );
+    },
   );
 
-  const draftSentence = values.sentence ?? "";
   useEffect(() => {
-    if (
-      loading ||
-      !hasSuggestions ||
-      (!draftSentence.trim() && !initialWord.trim())
-    ) {
+    if (loading || !shouldPrepare) {
       setPreparing(false);
       return;
     }
@@ -356,7 +385,7 @@ function AnkiExportPanel({
     };
   }, [
     loading,
-    hasSuggestions,
+    shouldPrepare,
     hasTranslation,
     hasWordAudio,
     draftSentence,
@@ -368,14 +397,10 @@ function AnkiExportPanel({
     const choice = words.find((item) => item.word === word);
     if (!choice) return;
     setSelectedWord(word);
+    setSearch(null);
     const entries = wordFields
       .filter((field) => !editedFields.current.has(field))
-      .map((field) => [
-        field,
-        field === "definition" && word === initialWord
-          ? (initialWordDefinition ?? choice.values[field])
-          : choice.values[field],
-      ]);
+      .map((field) => [field, suggestedValue(field, choice.values, word)]);
     setValues((current) => ({ ...current, ...Object.fromEntries(entries) }));
     if (hasWordAudio && wordAudioVoice) {
       const requested = ++preparationRevision.current;
@@ -445,11 +470,12 @@ function AnkiExportPanel({
     setError("");
     setStatus("");
     try {
-      const matches = await fetchAnkiDeckNotes(
-        config.deck_id,
-        query.trim(),
-        config.model_id,
-      );
+      const word = query.trim();
+      const lookup = [config.deck_id, word, config.model_id] as const;
+      const matches =
+        word === selectedWord && selectedReading
+          ? await fetchAnkiDeckNotes(...lookup, selectedReading)
+          : await fetchAnkiDeckNotes(...lookup);
       if (requested === searchRevision.current) setNotes(matches);
     } catch (err) {
       if (requested === searchRevision.current)
@@ -461,17 +487,25 @@ function AnkiExportPanel({
 
   const autoFindNotes = useEffectEvent(() => {
     if (searchQuery.trim()) void findNotes();
+    else resetTarget();
   });
 
   useEffect(() => {
     if (isUpdate && config && !loading) autoFindNotes();
-  }, [isUpdate, config, loading]);
+  }, [
+    isUpdate,
+    config,
+    loading,
+    selectedWord,
+    selectedReading,
+    unresolvedWord,
+  ]);
 
   function findDuplicateMatches(query: string) {
-    const lookup = initialWord || query;
+    const lookup = selectedWord || initialWord ? null : query;
     setMode(AnkiExportMode.UPDATE);
     setSearch(lookup);
-    if (!lookup.trim()) void findNotes(lookup);
+    if (lookup !== null && !lookup.trim()) void findNotes(lookup);
   }
 
   async function exportNote() {
@@ -508,7 +542,7 @@ function AnkiExportPanel({
                 values[key]?.trim() ||
                 (!isUpdate &&
                   key === "sentence_furigana" &&
-                  editedFields.current.has(key)),
+                  (editedFields.current.has(key) || usesInitialValue(key))),
             )
             .map((key) => [key, values[key]]),
         ),
@@ -691,7 +725,12 @@ function AnkiExportPanel({
                 />
                 <button
                   type="button"
-                  disabled={searching || exporting || loading}
+                  disabled={
+                    searching ||
+                    exporting ||
+                    loading ||
+                    (search === null && waitingForWord)
+                  }
                   onClick={() => void findNotes()}
                 >
                   Find notes
@@ -797,7 +836,7 @@ function AnkiExportPanel({
                     <select
                       className={styles.select}
                       id={id + "-word"}
-                      value={selectedWord}
+                      value={selectedWord ?? ""}
                       disabled={preparing || exporting || words.length === 0}
                       onChange={(event) => chooseWord(event.target.value)}
                     >
@@ -855,15 +894,26 @@ function AnkiExportPanel({
                     const value = event.target.value;
                     if (key === "sentence") {
                       preparationRevision.current += 1;
-                      setPreparing(hasSuggestions && Boolean(value.trim()));
-                      setWords([]);
-                      setSelectedWord("");
+                      sentenceEdited.current = true;
+                      const hasDraft = Boolean(
+                        value.trim() || initialWord.trim(),
+                      );
+                      setPreparing((hasSuggestions || isUpdate) && hasDraft);
+                      if (!hasDraft) {
+                        setWords([]);
+                        setSelectedWord(undefined);
+                      }
                       setWordAudioFilename(undefined);
                       setPrepareError("");
                       const cleared = Object.fromEntries(
                         preparedFields
                           .filter((field) => !editedFields.current.has(field))
-                          .map((field) => [field, undefined]),
+                          .map((field) => [
+                            field,
+                            usesInitialValue(field)
+                              ? initialValues[field]
+                              : undefined,
+                          ]),
                       );
                       setValues((current) => ({
                         ...current,
@@ -1008,6 +1058,7 @@ function AnkiExportPanel({
           disabled={
             loading ||
             preparing ||
+            waitingForWord ||
             exporting ||
             !config ||
             (isUpdate &&

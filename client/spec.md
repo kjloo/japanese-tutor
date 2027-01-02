@@ -204,13 +204,17 @@ when generating the clip, including line breaks and numbering, seeds the
 mapped definition. If the lookup was still pending, the draft uses the
 completed selection only if it is for the clip's word. The learner still
 selects the exact note before saving. After a configuration
-loads, the exporter prepares suggestions only if the mapping needs them:
-furigana, translation, dictionary values, or word audio. Preparation uses
+loads, the exporter prepares suggestions for mapped furigana, translation,
+dictionary values, or word audio, or to find a vocabulary word for Update.
+Preparation uses
 the vocab word (or the first candidate when no word was provided) and
 requests English translation from the configured LLM only if translation
 is mapped. Editing a nonblank sentence debounces preparation without
 regenerating the sentence audio. **Word from sentence** changes untouched
-dictionary values to those of the chosen word.
+dictionary values to those of the chosen word. An inflected verb selection
+uses the base form for word fields and generated word audio, while the
+sentence and Conjugation retain the written form. Standalone
+non-conjugating words such as nouns use their unchanged spelling in Conjugation.
 Preparation preserves manual edits and deliberate blanks. Mapped text values
 remain editable, including when translation or lookup is unavailable.
 Conjugation and pitch accent are filled from UniDic when present. Choose a
@@ -237,16 +241,21 @@ shows only mapped outputs and which
 Anki fields receive them. **Create new card** is the default, and a
 duplicate shows a conflict without updating the existing note.
 **Find matching card to update** opens Update mode and searches the selected
-deck using the vocab word or, if none was provided, the first non-blank
-mapped value from the draft. It keeps all
+deck using the prepared base vocab word or, if none was provided, the first
+non-blank mapped value from the draft. It keeps all
 draft edits and leaves the note selection empty, even for one match.
 The exporter displays the full target deck from the mapping. Choosing
-**Update existing card** automatically searches that deck if a vocab word
-or other search term is available, and switching mappings searches the
-new deck. Search includes the configured note-type ID so the server filters
-before limiting results. A note-type rename in Anki does not hide matches
-for that ID; updates use the selected note's current type name. Edit the
-query and use **Find notes** to narrow the
+**Update existing card** automatically searches that deck once the base vocab
+word or other search term is available. When the prepared word has a
+reading, lookup only shows notes with that exact reading. Choosing
+another vocabulary word replaces any manually entered search and
+searches with the new word; switching mappings searches the new deck.
+Sentence edits keep the selected note and skipped fields when the
+prepared word and reading stay the same. Search
+includes the configured note-type ID so the server filters before limiting
+results. A note-type rename in Anki does not hide matches for that ID;
+updates use the selected note's current type name. Edit the query and use
+**Find notes** to narrow the
 search. Pick a specific note of the configured type; presets never remember
 a target. In **Review changes**, click or tap a mapped Anki field's name to
 include or skip it. Bold names are included; crossed-out names are skipped.

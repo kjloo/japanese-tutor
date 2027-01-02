@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   createAnkiDeckCard,
@@ -353,7 +359,9 @@ it("uses the explicitly chosen preset after a settings save and reopening", asyn
   expect(screen.getByLabelText("Anki configuration")).toHaveValue(
     alternate._id,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Create card" }));
+  const reopenedCreate = screen.getByRole("button", { name: "Create card" });
+  await waitFor(() => expect(reopenedCreate).toBeEnabled());
+  fireEvent.click(reopenedCreate);
   expect(createAnkiDeckCard).toHaveBeenCalledWith(
     42,
     expect.objectContaining({ values: { kanji: "図書", definition: "books" } }),
@@ -998,6 +1006,189 @@ it("shows a scoped Japanese note after its Anki note type is renamed", async () 
       values: { definition: "to cover" },
     },
   );
+});
+
+it("waits for the base vocabulary before searching and follows the next word choice", async () => {
+  let finishPreparation!: (
+    result: Awaited<ReturnType<typeof prepareAnkiValues>>,
+  ) => void;
+  vi.mocked(prepareAnkiValues).mockImplementationOnce(
+    () => new Promise((resolve) => (finishPreparation = resolve)),
+  );
+  vi.mocked(fetchAnkiDeckNotes).mockResolvedValue([]);
+  render(
+    <AnkiExporter
+      source={AnkiSource.MINING}
+      sentence="水を飲んだ。"
+      initialWord="飲んだ"
+    />,
+  );
+  await screen.findByRole("option", { name: config.name });
+  fireEvent.click(screen.getByLabelText("Update existing card"));
+  expect(fetchAnkiDeckNotes).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Find notes" })).toBeDisabled();
+
+  finishPreparation({
+    sentence_furigana: "",
+    translation: null,
+    selected_word: "飲む",
+    words: [
+      { word: "水", values: { kanji: "水", hiragana: "みず" } },
+      { word: "飲む", values: { kanji: "飲む", hiragana: "のむ" } },
+    ],
+    values: { kanji: "飲む", hiragana: "のむ" },
+  });
+  expect(await screen.findByText("No matching notes.")).toBeVisible();
+  expect(screen.getByLabelText("Search notes")).toHaveValue("飲む");
+  expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(
+    1,
+    "飲む",
+    2,
+    "のむ",
+  );
+
+  fireEvent.change(screen.getByLabelText("Search notes"), {
+    target: { value: "manual query" },
+  });
+  fireEvent.change(screen.getByLabelText("Word from sentence"), {
+    target: { value: "水" },
+  });
+  expect(screen.getByLabelText("Search notes")).toHaveValue("水");
+  expect(fetchAnkiDeckNotes).toHaveBeenNthCalledWith(2, 1, "水", 2, "みず");
+});
+
+it("exports normalized word fields and uses the same base word after a duplicate", async () => {
+  vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([
+    {
+      ...config,
+      settings: {
+        ...config.settings,
+        Reading: "hiragana",
+        Sentence: "sentence",
+        Conjugation: "conjugation",
+        WordAudio: "audio",
+      },
+    },
+  ]);
+  const values = {
+    kanji: "飲む",
+    hiragana: "のむ",
+    definition: "to drink",
+    sentence: "水を飲んだ。",
+    conjugation: "飲んだ",
+  };
+  vi.mocked(prepareAnkiValues).mockResolvedValueOnce({
+    sentence_furigana: "",
+    translation: null,
+    selected_word: "飲む",
+    words: [{ word: "飲む", values }],
+    word_audio_filename: "anki-word-飲む.mp3",
+    values,
+  });
+  vi.mocked(createAnkiDeckCard).mockRejectedValueOnce(
+    new ApiError("Duplicate", { status: 409 }),
+  );
+  vi.mocked(fetchAnkiDeckNotes).mockResolvedValueOnce([]);
+  render(
+    <AnkiExporter
+      source={AnkiSource.TTS}
+      sentence={values.sentence}
+      initialWord="飲んだ"
+      initialValues={{
+        kanji: "飲んだ",
+        hiragana: "のんだ",
+        definition: "drank",
+      }}
+      audioFilename="sentence.mp3"
+    />,
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText("Word / Kanji")).toHaveValue("飲む"),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Create card" }));
+  expect(createAnkiDeckCard).toHaveBeenCalledWith(
+    1,
+    expect.objectContaining({
+      values,
+      audio_filename: "sentence.mp3",
+      word_audio_filename: "anki-word-飲む.mp3",
+    }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Find matching card to update",
+    }),
+  );
+  expect(screen.getByLabelText("Search notes")).toHaveValue("飲む");
+  expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(
+    1,
+    "飲む",
+    2,
+    "のむ",
+  );
+});
+
+it("keeps the selected note and skipped fields when a revised sentence prepares the same word", async () => {
+  vi.mocked(fetchAnkiConfigs).mockResolvedValueOnce([
+    { ...config, settings: { ...config.settings, Sentence: "sentence" } },
+  ]);
+  const values = { kanji: "飲む", hiragana: "のむ", definition: "to drink" };
+  vi.mocked(prepareAnkiValues).mockResolvedValue({
+    sentence_furigana: "",
+    translation: null,
+    selected_word: "飲む",
+    words: [{ word: "飲む", values }],
+    values,
+  });
+  vi.mocked(fetchAnkiDeckNotes).mockResolvedValueOnce([
+    {
+      note_id: 123,
+      model_name: config.model_name,
+      fields: { Front: "飲[の]む", Back: "drink", Sentence: "水を飲む。" },
+    },
+  ]);
+  render(
+    <AnkiExporter
+      source={AnkiSource.MINING}
+      sentence="水を飲んだ。"
+      initialWord="飲んだ"
+    />,
+  );
+  await screen.findByDisplayValue("to drink");
+  fireEvent.click(screen.getByLabelText("Update existing card"));
+  fireEvent.change(await screen.findByLabelText("Existing note"), {
+    target: { value: "123" },
+  });
+  fireEvent.click(screen.getByRole("switch", { name: "Update Back" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Sentence" }), {
+    target: { value: "今日、水を飲んだ。" },
+  });
+  expect(screen.getByLabelText("Existing note")).toHaveValue("123");
+  await waitFor(() => expect(prepareAnkiValues).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Update card" })).toBeEnabled(),
+  );
+  expect(fetchAnkiDeckNotes).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText("Existing note")).toHaveValue("123");
+  expect(screen.getByRole("switch", { name: "Update Back" })).not.toBeChecked();
+});
+
+it("leaves lookup manual when the supplied vocabulary cannot be prepared", async () => {
+  vi.mocked(prepareAnkiValues).mockRejectedValueOnce(new Error("offline"));
+  vi.mocked(fetchAnkiDeckNotes).mockResolvedValueOnce([]);
+  render(<AnkiExporter source={AnkiSource.MINING} initialWord="飲んだ" />);
+  expect(
+    await screen.findByText(/Could not prepare Anki fields/),
+  ).toBeVisible();
+  fireEvent.click(screen.getByLabelText("Update existing card"));
+  const search = screen.getByLabelText("Search notes");
+  expect(search).toHaveValue("");
+  expect(fetchAnkiDeckNotes).not.toHaveBeenCalled();
+
+  fireEvent.change(search, { target: { value: "飲む" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find notes" }));
+  expect(await screen.findByText("No matching notes.")).toBeVisible();
+  expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(1, "飲む", 2);
 });
 
 it("reports empty and failed note searches without enabling update", async () => {
