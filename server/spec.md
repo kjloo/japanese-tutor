@@ -188,12 +188,14 @@ Returns values from the fixed `Kanji` field, skipping notes without it.
 - **Response**: `{"cards": string[]}`
 
 ### POST /api/anki/prepare
-Requires a nonblank sentence or exact word and prepares editable values without creating
+Requires a nonblank sentence or word and prepares editable values without creating
 a note. UniDic finds candidate content words in sentence order; the
 bundled dictionary supplies definition, kana, romaji, and comma-separated
 English part-of-speech labels from JMdict, when available. The
-first candidate is selected by default; an optional exact word uses a
-dictionary lookup even when it is not among the candidates. The server
+first candidate is selected by default. An explicitly selected inflected
+verb resolves to its dictionary form, using the sentence or analyzing the
+supplied word on its own. The selected base word supplies the word fields,
+including the dictionary lookup when it is not a sentence candidate. The server
 generates furigana locally. Only `include_translation: true` sends the
 sentence to the configured LLM for an English translation. A word-only draft
 uses the dictionary and token features without generating sentence fields.
@@ -206,7 +208,8 @@ when the selected word is not a sentence candidate. Pitch accent comes
 from UniDic token features when available.
 The `include_word_audio` flag also defaults to false. When it is true and
 `word_audio_voice` supplies TTS voice parameters, the selected word is
-synthesized as its own clip. The filename is null if audio is not requested
+synthesized in its base form as its own clip, with the base word in its
+filename. The filename is null if audio is not requested
 or a word, voice or TTS provider is unavailable; the other prepared values
 still return.
 
