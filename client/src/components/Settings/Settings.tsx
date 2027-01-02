@@ -1,5 +1,12 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { Link, useParams } from "react-router-dom";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+  type RefObject,
+} from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { toApiError } from "../../api/client";
 import {
   deleteLearnerAvatar,
@@ -50,6 +57,9 @@ export default function Settings({
   capabilities: Capabilities | null;
 }) {
   const { section } = useParams();
+  const navigate = useNavigate();
+  const closeVoiceRequest = useRef<(() => void) | null>(null);
+  const pendingPath = useRef<string | null>(null);
   const mobile = useSyncExternalStore(
     subscribeToViewport,
     isMobileViewport,
@@ -58,12 +68,44 @@ export default function Settings({
   const active = categories.find(({ id }) => id === (section ?? "profile"));
   const showCategories = !mobile || !section;
 
+  function guardVoiceNavigation(
+    event: MouseEvent<HTMLAnchorElement>,
+    path: string,
+  ) {
+    if (
+      active?.id !== "voice-profiles" ||
+      path === "/settings/voice-profiles" ||
+      !closeVoiceRequest.current ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.shiftKey
+    )
+      return;
+
+    event.preventDefault();
+    pendingPath.current = path;
+    closeVoiceRequest.current();
+  }
+
+  function finishVoiceNavigation() {
+    const path = pendingPath.current;
+    pendingPath.current = null;
+    if (path) void navigate(path);
+  }
+
   return (
     <section className={styles.settings} aria-label="Settings">
       {showCategories ? (
         <h1 className={styles.heading}>Settings</h1>
       ) : (
-        <Link className={styles.back} to="/settings">
+        <Link
+          className={styles.back}
+          to="/settings"
+          onClick={(event) => guardVoiceNavigation(event, "/settings")}
+        >
           <span aria-hidden="true">←</span> Settings
         </Link>
       )}
@@ -74,6 +116,9 @@ export default function Settings({
               <Link
                 key={id}
                 to={`/settings/${id}`}
+                onClick={(event) =>
+                  guardVoiceNavigation(event, `/settings/${id}`)
+                }
                 aria-current={!mobile && active?.id === id ? "page" : undefined}
               >
                 <span>
@@ -113,7 +158,10 @@ export default function Settings({
                       </div>
                     }
                   >
-                    <VoiceSettings />
+                    <VoiceSettings
+                      closeRequest={closeVoiceRequest}
+                      onClose={finishVoiceNavigation}
+                    />
                   </CapabilityGate>
                 )}
               </>
@@ -185,7 +233,13 @@ function ProfileSettings() {
   );
 }
 
-function VoiceSettings() {
+function VoiceSettings({
+  closeRequest,
+  onClose,
+}: {
+  closeRequest: RefObject<(() => void) | null>;
+  onClose: () => void;
+}) {
   const [profiles, setProfiles] = useState<VoiceProfile[]>();
   const [error, setError] = useState("");
 
@@ -213,6 +267,8 @@ function VoiceSettings() {
   return (
     <VoiceProfileEditor
       profiles={profiles}
+      closeRequest={closeRequest}
+      onClose={onClose}
       onSaved={(profile) =>
         setProfiles((items) =>
           [

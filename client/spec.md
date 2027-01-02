@@ -79,6 +79,9 @@ capability and shows the same setup instructions as TTS when unavailable.
 My Profile and Anki are not gated on Chat or TTS. The editors read the
 current data when opened and save to the same APIs as their inline
 counterparts; Settings does not maintain a separate copy.
+Leaving the Voice Profiles editor using a Settings category link or
+the mobile Settings back link asks whether to keep or discard unsaved
+voice profile changes.
 
 **Chat** displays a dynamic session title at the top reflecting the active
 settings (for example, `Casual Everyday · N5` or `Vocabulary: 忘れ物 · N4`)

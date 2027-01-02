@@ -195,6 +195,71 @@ describe("Settings", () => {
     expect(fetchProfiles).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["switching categories on desktop", false],
+    ["tapping Back on mobile", true],
+  ])("guards a voice transcript draft when %s", async (_, mobile) => {
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+    vi.stubGlobal("matchMedia", () => ({
+      matches: mobile,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    openSettings("/settings/voice-profiles");
+    const transcript = await screen.findByRole("textbox", {
+      name: "Transcript",
+    });
+    const leave = () =>
+      mobile
+        ? screen.getByRole("link", { name: "Settings" })
+        : categories().getByRole("link", { name: /my profile/i });
+    const confirmation = () =>
+      screen.queryByRole("alertdialog", {
+        name: /discard unsaved changes/i,
+      });
+
+    fireEvent.change(transcript, { target: { value: "Unsaved transcript" } });
+    fireEvent.click(leave());
+    expect(confirmation()).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(confirmation()).not.toBeInTheDocument();
+    expect(transcript).toBeInTheDocument();
+    expect(transcript).toHaveValue("Unsaved transcript");
+
+    fireEvent.click(leave());
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(transcript).not.toBeInTheDocument();
+    if (mobile) {
+      expect(categories().getAllByRole("link")).toHaveLength(3);
+    } else {
+      expect(
+        await screen.findByLabelText("Your profile picture"),
+      ).toBeEnabled();
+    }
+
+    fireEvent.click(
+      categories().getByRole("link", { name: /voice profiles/i }),
+    );
+    expect(
+      await screen.findByRole("textbox", { name: "Transcript" }),
+    ).toHaveValue("");
+    fireEvent.click(leave());
+    expect(confirmation()).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Transcript" }),
+    ).not.toBeInTheDocument();
+    if (!mobile) {
+      expect(
+        await screen.findByLabelText("Your profile picture"),
+      ).toBeEnabled();
+    }
+  });
+
   it("reports a failed voice profile load without showing an empty editor", async () => {
     vi.mocked(fetchProfiles).mockRejectedValue(new Error("Offline"));
     openSettings("/settings/voice-profiles");
