@@ -5,6 +5,7 @@ import pytest
 
 from app.gateway.morphology import fugashi_morphology_gateway
 from app.model.morphology.morph_token import MorphToken
+from app.module.paths_module import UNIDIC_DIR
 from app.util.exceptions import ServiceError
 
 
@@ -72,3 +73,15 @@ def test_tokenize_translates_tagger_error(tmp_path, monkeypatch):
 
     with pytest.raises(ServiceError, match="Could not tokenize text"):
         gateway.tokenize("猫")
+
+
+def test_tokenize_with_dictionary_path_containing_spaces(tmp_path):
+    dictionary_dir = tmp_path / "UniDic dictionary"
+    dictionary_dir.symlink_to(UNIDIC_DIR, target_is_directory=True)
+
+    gateway = fugashi_morphology_gateway.FugashiMorphologyGateway(
+        dictionary_dir, tmp_path / "unused.zip"
+    )
+
+    (token,) = gateway.tokenize("猫")
+    assert token.base_form == "猫"

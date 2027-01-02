@@ -1,5 +1,6 @@
 import zipfile
 from pathlib import Path
+from shlex import quote
 
 import fugashi
 from fugashi.fugashi import UnidicNode
@@ -41,7 +42,9 @@ class FugashiMorphologyGateway(MorphologyGateway):
                 with zipfile.ZipFile(dictionary_archive) as archive:
                     archive.extractall(dictionary_dir.parent)
                 logger.info("Dictionary extraction complete")
-            self._tagger = fugashi.Tagger(f"-r /dev/null -d {dictionary_dir}")
+            self._tagger = fugashi.Tagger(
+                f"-r /dev/null -d {quote(str(dictionary_dir))}"
+            )
         except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
             raise ServiceError("Could not load UniDic") from exc
 
