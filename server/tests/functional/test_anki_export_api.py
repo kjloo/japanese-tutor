@@ -9,7 +9,7 @@ from app.model.anki.anki_settings import AnkiSettings
 from app.model.anki.anki_values import AnkiValues
 from app.model.frequency.word_entry import WordEntry
 from app.module import gateway_module
-from app.service.anki import anki_exporter, anki_settings_service
+from app.service.anki import anki_exporter, anki_service, anki_settings_service
 from app.service.anki.directory_anki_media_resolver import DirectoryAnkiMediaResolver
 from app.service.dictionary.definition_service import DefinitionService
 from app.util.exceptions import ServiceError
@@ -514,6 +514,32 @@ def test_fake_gateway_round_trip_through_export_api(client, monkeypatch, tmp_pat
     assert gateway.notes[123].fields["Gloss"] == "There is a cat"
 
 
+def test_search_and_update_dispatch_through_anki_service(client, monkeypatch):
+    service = Mock(spec=anki_service.AnkiService)
+    service.find_notes.return_value = []
+    service.update_card.return_value = {"Expression": "猫"}
+    monkeypatch.setattr(anki_service, "_default_service", service)
+
+    lookup = client.get(
+        "/api/anki/decks/1/notes",
+        params={"query": "猫", "reading": "ねこ", "model_id": 7},
+    )
+    assert lookup.status_code == 200
+    assert lookup.json() == {"notes": []}
+    service.find_notes.assert_called_once_with(1, "猫", 7, "ねこ")
+
+    update = client.put(
+        "/api/anki/decks/1/cards/123",
+        json=card_payload(values={"sentence": "猫"}),
+    )
+    assert update.status_code == 200
+    assert update.json() == {"note": 123, "fields": {"Expression": "猫"}}
+    service.update_card.assert_called_once()
+    request, note_id = service.update_card.call_args.args
+    assert (request.deck_id, request.model_id, note_id) == (1, 7, 123)
+    assert request.values.sentence == "猫"
+
+
 def test_find_update_targets_in_the_exact_deck(client, monkeypatch):
     full_value = "猫" * 160 + "<br>Full saved definition"
     target = {**NOTE, "fields": {**NOTE["fields"], "Gloss": {"value": full_value}}}
@@ -598,25 +624,51 @@ def test_find_japanese_update_targets_for_configured_deck_and_model(
     assert post.call_args_list[4].args == ("getDecks", {"cards": [321, 654]})
 
 
+@pytest.mark.parametrize(
+    ("sentence", "inflected", "word", "reading", "entries"),
+    [
+        (
+            "今日、水を飲んだ。",
+            "飲んだ",
+            "飲む",
+            "のむ",
+            [
+                ("飲む", "のむ"),
+                ("<b>飲[の]む</b>", ""),
+                ("飲む", "いんむ"),
+                ("飲[いん]む", ""),
+                ("水を飲む", "のむ"),
+                ("飲む", ""),
+                ("飲む", "のむ・いんむ"),
+            ],
+        ),
+        (
+            "今日、ご飯を食べた。",
+            "食べた",
+            "食べる",
+            "たべる",
+            [
+                ("食べる[たべる]", ""),
+                ("食べる", "たべる"),
+                ("食べる", ""),
+                ("食べる[くべる]", "たべる"),
+                ("食[く]べる", ""),
+                ("食べる", "くべる"),
+                ("ご飯を食べる[たべる]", ""),
+            ],
+        ),
+    ],
+)
 def test_lookup_for_inflected_verb_returns_only_the_exact_base_word_reading(
-    client, monkeypatch, create_transport
+    client, monkeypatch, create_transport, sentence, inflected, word, reading, entries
 ):
     prepared = client.post(
         "/api/anki/prepare",
-        json={"sentence": "今日、水を飲んだ。", "word": "飲んだ"},
+        json={"sentence": sentence, "word": inflected},
     ).json()
-    word, reading = prepared["selected_word"], prepared["values"]["hiragana"]
-    assert (word, reading) == ("飲む", "のむ")
+    assert prepared["selected_word"] == word
+    assert prepared["values"]["hiragana"] == reading
 
-    entries = [
-        ("飲む", "のむ"),
-        ("<b>飲[の]む</b>", ""),
-        ("飲む", "いんむ"),
-        ("飲[いん]む", ""),
-        ("水を飲む", "のむ"),
-        ("飲む", ""),
-        ("飲む", "のむ・いんむ"),
-    ]
     notes = [
         {
             **NOTE,
@@ -638,8 +690,8 @@ def test_lookup_for_inflected_verb_returns_only_the_exact_base_word_reading(
     assert [note["note_id"] for note in response.json()["notes"]] == [1, 2]
     action, params = post.call_args_list[0].args
     assert action == "findNotes"
-    assert '"飲む"' in params["query"]
-    assert "飲んだ" not in params["query"]
+    assert f'"{word}"' in params["query"]
+    assert inflected not in params["query"]
 
 
 @pytest.mark.parametrize(
@@ -835,14 +887,99 @@ def test_config_api_reads_and_updates_by_string_id(client, anki_settings_reposit
             settings={"Expression": "sentence"},
         )
     )
-    assert client.get(f"/api/anki/configs/{original.id}").json() == {
-        "config": original.to_dict()
+    expected = {
+        "_id": original.id,
+        "name": "Speech",
+        "deck_id": 1,
+        "deck_name": "Japanese",
+        "model_id": 2,
+        "model_name": "Custom",
+        "settings": {"Expression": "sentence"},
+        "source": "mining",
+        "is_default": False,
     }
+    assert client.get(f"/api/anki/configs/{original.id}").json() == {"config": expected}
+    assert client.get("/api/anki/configs").json() == {"configs": [expected]}
     updated = client.post(
         "/api/anki/configs",
-        json={**original.to_dict(), "id": original.id, "name": "Updated"},
+        json={**original.model_dump(mode="json"), "name": "Updated"},
     )
     assert updated.status_code == 200
-    assert updated.json()["config"]["_id"] == original.id
-    assert updated.json()["config"]["name"] == "Updated"
+    assert updated.json()["config"] == {**expected, "name": "Updated"}
     assert client.get("/api/anki/configs/missing").status_code == 404
+
+
+def test_edits_partial_mapping_and_keeps_other_source_default(
+    client, anki_settings_repository
+):
+    def save_preset(**values):
+        response = client.post(
+            "/api/anki/configs", json=card_payload(deck_id=1, **values)
+        )
+        assert response.status_code == 200
+        return response.json()["config"]
+
+    chat = save_preset(
+        name="Chat",
+        source="chat",
+        is_default=True,
+        settings={"Expression": "sentence", "Gloss": "explanation"},
+    )
+    mining = save_preset(
+        name="Mining",
+        source="mining",
+        is_default=True,
+        settings={"Expression": "kanji"},
+    )
+    edited = save_preset(
+        id=chat["_id"],
+        name="Chat",
+        source="chat",
+        is_default=False,
+        settings={"Expression": "sentence"},
+    )
+    assert edited == {
+        **chat,
+        "is_default": False,
+        "settings": {"Expression": "sentence"},
+    }
+    assert client.get("/api/anki/configs?source=chat").json() == {"configs": [edited]}
+    assert client.get("/api/anki/configs?source=mining").json() == {"configs": [mining]}
+
+
+@pytest.mark.parametrize(
+    ("mapped_value", "message"),
+    [("audio", "audio"), (7, "non-empty strings")],
+)
+def test_config_api_rejects_invalid_mapping(
+    client, anki_settings_repository, mapped_value, message
+):
+    response = client.post(
+        "/api/anki/configs",
+        json=card_payload(
+            name="Chat",
+            deck_id=1,
+            source="chat",
+            settings={"Expression": mapped_value},
+        ),
+    )
+
+    assert response.status_code == 400
+    assert message in response.json()["error"]
+    assert anki_settings_repository.get_all_configs() == []
+
+
+def test_config_api_returns_conflict_for_duplicate_name(
+    client, anki_settings_repository
+):
+    payload = card_payload(name="Example", deck_id=1)
+    first = client.post("/api/anki/configs", json=payload)
+    assert first.status_code == 200
+
+    duplicate = client.post("/api/anki/configs", json=payload)
+
+    assert duplicate.status_code == 409
+    assert "name" in duplicate.json()["error"]
+    assert [config.id for config in anki_settings_repository.get_all_configs()] == [
+        first.json()["config"]["_id"]
+    ]

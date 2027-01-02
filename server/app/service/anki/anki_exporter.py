@@ -22,7 +22,9 @@ from app.service.speech.furigana_service import KANJI, KATAKANA, add_furigana
 from app.util.exceptions import ServiceError
 
 _ANKI_HTML_TAG = re.compile(r"<[^>]+>")
-_FURIGANA_SPAN = re.compile(rf"\s*({KANJI.pattern})\[([ぁ-ゖゝゞァ-ヺヽヾー]+)\]")
+_BRACKETED_READING = r"\[([ぁ-ゖゝゞァ-ヺヽヾー]+)\]"
+_WHOLE_WORD_FURIGANA = re.compile(rf"(.+){_BRACKETED_READING}")
+_FURIGANA_SPAN = re.compile(rf"\s*({KANJI.pattern}){_BRACKETED_READING}")
 
 
 def _matches_word_reading(note: AnkiNote, word: str, reading: str) -> bool:
@@ -30,11 +32,13 @@ def _matches_word_reading(note: AnkiNote, word: str, reading: str) -> bool:
         normalize("NFKC", unescape(_ANKI_HTML_TAG.sub("", field))).strip()
         for field in note.fields.values()
     }
-    annotated = [
-        _FURIGANA_SPAN.sub(r"\2", value).translate(KATAKANA)
-        for value in fields
-        if value != word and _FURIGANA_SPAN.sub(r"\1", value) == word
-    ]
+    annotated = set()
+    for value in fields:
+        whole_word = _WHOLE_WORD_FURIGANA.fullmatch(value)
+        if whole_word and whole_word[1] == word:
+            annotated.add(whole_word[2].translate(KATAKANA))
+        elif value != word and _FURIGANA_SPAN.sub(r"\1", value) == word:
+            annotated.add(_FURIGANA_SPAN.sub(r"\2", value).translate(KATAKANA))
     if annotated:
         return reading in annotated
     return word in fields and any(
@@ -299,16 +303,3 @@ def _audio_references(
         field: f"[sound:{stored_names[filename]}]"
         for field, filename in audio_fields.items()
     }
-
-
-_default_exporter = AnkiExporter()
-
-
-def update_card(req: AnkiCardRequest, note_id: int) -> dict[str, str]:
-    return _default_exporter.update_card(req, note_id)
-
-
-def find_notes(
-    deck_id: int, query: str = "", model_id: int | None = None, reading: str = ""
-) -> list[dict]:
-    return _default_exporter.find_notes(deck_id, query, model_id, reading)

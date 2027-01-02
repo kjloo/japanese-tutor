@@ -340,6 +340,7 @@ it("uses the explicitly chosen preset after a settings save and reopening", asyn
   fireEvent.click(screen.getByRole("button", { name: "Save another preset" }));
   const create = screen.getByRole("button", { name: "Create card" });
   await vi.waitFor(() => expect(create).toBeEnabled());
+  expect(fetchAnkiConfigs).toHaveBeenCalledTimes(2);
   expect(screen.getByLabelText("Anki configuration")).toHaveValue(
     alternate._id,
   );

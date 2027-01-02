@@ -272,8 +272,9 @@ an optional `query` to match note text and optional `model_id` to restrict
 the note type. A plain Japanese query also finds text split by Anki-style
 bracketed furigana (for example, `覆う` matches `覆[おお]う`). When an
 optional `reading` is supplied, a word query is required and matches must
-have that exact reading, either in bracketed furigana on the word or as
-a separate kana field alongside the base word. The server pages through
+have that exact reading, either in bracketed furigana on the whole word
+(for example, `食べる[たべる]`) or its kanji, or as a separate kana field
+alongside the base word. The server pages through
 Anki results, filters by reading when supplied, exact deck and the
 requested note type, then returns up to 50 matches. Each result
 includes `note_id`, `model_name` and a `fields` map of
@@ -321,6 +322,9 @@ Names are unique; responses serialize MongoDB IDs as string `_id` fields
 Creates or updates an Anki card configuration.
 
 - **Body**: `{"name": string, "deck_id": int, "deck_name": string, "model_id": int, "model_name": string, "settings": {...}, "id"?: string, "source"?: "tts" | "mining" | "chat"}`. The default source is `mining`.
+- **Mapping**: `settings` must be a nonempty mapping from nonblank Anki field
+  names to nonblank source field names listed by `GET /api/anki/configs/fields`
+  for the selected source.
 - **Default**: Optional boolean `is_default` (defaults to `false`). Setting it
   to `true` selects this preset as the default for its source only. The preset
   and its field mapping are saved to MongoDB before the source's default
@@ -330,6 +334,8 @@ Creates or updates an Anki card configuration.
   missing or mismatched targets are not treated as defaults. Configurations
   store a field mapping, not a target note.
 - **Response**: `{"message": "Anki configuration saved successfully.", "config": AnkiSettings}`
+- **Errors**: `400` for an invalid mapping; `409` when the configuration name
+  or source default conflicts with an existing configuration.
 
 ### GET /api/video/stream/{source}
 Streams the video for a named input source. Seeking uses byte ranges with an
