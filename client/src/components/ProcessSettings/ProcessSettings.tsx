@@ -1,6 +1,7 @@
 import { useState, useEffect, FunctionComponent } from "react";
 import { fetchAnkiConfigs } from "../../api/anki";
 import { fetchInputs } from "../../api/io";
+import { selectAnkiPreset } from "../../features/selectAnkiPreset";
 import commonStyles from "../CommonConfigs.module.css";
 import { AnkiConfig, AnkiSource } from "../../types/AnkiTypes";
 import { ProcessVideoSettings } from "../../types/ProcessVideoSettings";
@@ -38,10 +39,7 @@ const ProcessSettings: FunctionComponent<ProcessSettingsProps> = ({
         const fetchedConfigs = await fetchAnkiConfigs(AnkiSource.MINING);
         setConfigs(fetchedConfigs);
         setSelectedConfig((current) =>
-          fetchedConfigs.some((item) => item._id === current)
-            ? current
-            : (fetchedConfigs.find((item) => item.is_default === true)?._id ??
-              ""),
+          selectAnkiPreset(fetchedConfigs, current),
         );
       } catch (error) {
         console.error("Error fetching configs:", error);

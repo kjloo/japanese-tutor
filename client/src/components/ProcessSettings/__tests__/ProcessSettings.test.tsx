@@ -33,10 +33,11 @@ it("loads only mining presets for video playback", async () => {
       is_default: true,
     },
   ]);
+  const onProcess = vi.fn();
   render(
     <ProcessSettings
       onVideo={vi.fn()}
-      onProcess={vi.fn()}
+      onProcess={onProcess}
       onCancel={vi.fn()}
     />,
   );
@@ -45,6 +46,8 @@ it("loads only mining presets for video playback", async () => {
   ).toBeInTheDocument();
   expect(fetchAnkiConfigs).toHaveBeenCalledWith(AnkiSource.MINING);
   expect(screen.getByRole("combobox")).toHaveValue("primary");
+  fireEvent.click(screen.getByRole("button", { name: "Process" }));
+  expect(onProcess.mock.lastCall?.[0]).not.toHaveProperty("anki_config_id");
 });
 
 it("leaves video playback without a preset until the learner chooses one", async () => {

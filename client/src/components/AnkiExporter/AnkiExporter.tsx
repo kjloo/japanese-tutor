@@ -17,6 +17,7 @@ import {
   type AnkiWordAudioVoice,
 } from "../../api/anki";
 import { toApiError } from "../../api/client";
+import { selectAnkiPreset } from "../../features/selectAnkiPreset";
 import {
   AnkiCardValues,
   AnkiConfig,
@@ -417,11 +418,7 @@ function AnkiExportPanel({
       .then((items) => {
         if (!active) return;
         setConfigs(items);
-        setSelectedId((current) =>
-          items.some((item) => item._id === current)
-            ? current
-            : (items.find((item) => item.is_default === true)?._id ?? ""),
-        );
+        setSelectedId((current) => selectAnkiPreset(items, current));
       })
       .catch((err) => {
         if (active)

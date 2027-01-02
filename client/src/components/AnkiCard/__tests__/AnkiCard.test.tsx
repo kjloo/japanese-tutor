@@ -86,6 +86,42 @@ it("switches sources and reports when settings cannot load", async () => {
   expect(fetchAnkiConfigs).toHaveBeenCalledWith(AnkiSource.CHAT);
 });
 
+it("edits a preset by ID and omits fields marked Do not map", async () => {
+  const config = {
+    _id: "existing",
+    name: "TTS export",
+    source: AnkiSource.TTS,
+    deck_id: 10,
+    deck_name: "Japanese",
+    model_id: 20,
+    model_name: "Custom",
+    is_default: true,
+    settings: { "My Expression": "sentence", Clip: "audio" },
+  };
+  vi.mocked(fetchAnkiConfigs).mockResolvedValue([config]);
+  vi.mocked(saveAnkiConfig).mockResolvedValue({ message: "Saved" });
+  render(<AnkiCard defaultSource={AnkiSource.TTS} />);
+
+  await screen.findByRole("combobox", { name: "Configuration" });
+  const next = screen.getByRole("button", { name: "Select Model" });
+  expect(next).toBeEnabled();
+  fireEvent.click(next);
+  const clip = await screen.findByRole("combobox", { name: "Clip" });
+  expect(clip).toHaveValue("audio");
+  fireEvent.change(clip, { target: { value: "" } });
+  fireEvent.click(screen.getByLabelText("Set as default for TTS"));
+  fireEvent.click(screen.getByRole("button", { name: "Save Configuration" }));
+
+  const { _id, ...preset } = config;
+  expect(saveAnkiConfig).toHaveBeenCalledWith({
+    ...preset,
+    id: _id,
+    is_default: false,
+    settings: { "My Expression": "sentence" },
+  });
+  expect(await screen.findByRole("status")).toHaveTextContent("Saved");
+});
+
 it("hides Cancel when embedded and calls onCancel when supplied", async () => {
   const { rerender } = render(<AnkiCard />);
   await screen.findByRole("textbox", { name: "Configuration Name" });

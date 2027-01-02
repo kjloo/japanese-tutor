@@ -303,16 +303,3 @@ def _audio_references(
         field: f"[sound:{stored_names[filename]}]"
         for field, filename in audio_fields.items()
     }
-
-
-_default_exporter = AnkiExporter()
-
-
-def update_card(req: AnkiCardRequest, note_id: int) -> dict[str, str]:
-    return _default_exporter.update_card(req, note_id)
-
-
-def find_notes(
-    deck_id: int, query: str = "", model_id: int | None = None, reading: str = ""
-) -> list[dict]:
-    return _default_exporter.find_notes(deck_id, query, model_id, reading)
