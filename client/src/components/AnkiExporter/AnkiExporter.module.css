@@ -272,7 +272,7 @@
   border: 1px solid #c7dfcc;
 }
 
-.box button:hover:not(:disabled) {
+.box button:hover:not(:disabled, .changeTitle) {
   background: #d8eddf;
 }
 
@@ -321,77 +321,46 @@
   white-space: pre-wrap;
 }
 
-.updateFieldHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.25rem 0.65rem;
-}
-
-.updateFieldHeader h4 {
-  margin: 0;
-}
-
-.updateSwitch {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
+.box .changeTitle {
+  display: block;
+  width: 100%;
   min-height: 2.75rem;
-  color: #225236;
-  font-size: 0.83rem;
-  font-weight: 600;
-  cursor: pointer;
+  padding: 0.35rem 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
-.updateSwitch:has(input:disabled) {
-  color: #52705c;
-  cursor: default;
+@media (hover: hover) {
+  .box .changeTitle:hover:not(:disabled) {
+    background: #e3efe7;
+  }
 }
 
-.updateSwitch input {
-  appearance: none;
-  display: flex;
-  align-items: center;
-  flex: none;
-  width: 2.25rem;
-  height: 1.3rem;
-  margin: 0;
-  padding: 0.15rem;
-  box-sizing: border-box;
-  border: 1px solid #698172;
-  border-radius: 1rem;
-  background: #698172;
-  cursor: inherit;
+.box .changeTitle:disabled {
+  opacity: 1;
 }
 
-.updateSwitch input::before {
-  content: "";
-  width: 0.85rem;
-  height: 0.85rem;
-  border-radius: 50%;
-  background: #fff;
-}
-
-.updateSwitch input:checked {
-  justify-content: end;
-  border-color: #277045;
-  background: #277045;
-}
-
-.updateSwitch input:focus-visible {
+.box .changeTitle:focus-visible {
   outline: 2px solid #277045;
   outline-offset: 2px;
 }
 
-@media (forced-colors: active) {
-  .updateSwitch input {
-    appearance: auto;
-  }
+.change:has(.changeTitle[aria-checked="false"]) {
+  background: #f3f4f3;
+}
 
-  .updateSwitch input::before {
-    content: none;
-  }
+.box .changeTitle[aria-checked="false"] {
+  color: #56635b;
+  font-weight: 400;
+}
+
+.skippedTitle {
+  text-decoration: line-through;
 }
 
 .comparison > div:last-child {

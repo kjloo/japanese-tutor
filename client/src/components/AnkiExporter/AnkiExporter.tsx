@@ -914,8 +914,8 @@ function AnkiExportPanel({
           >
             <h3 id={id + "-review"}>Review changes</h3>
             <p className={styles.help}>
-              Turn off any field you want to keep. Blank and unchanged fields,
-              and review history, stay as they are.
+              Select a field name to include or skip it. Blank and unchanged
+              fields, and review history, stay as they are.
             </p>
             {changes.some(({ destination, key }) =>
               replacesRecording(key, target.fields[destination]),
@@ -929,33 +929,29 @@ function AnkiExportPanel({
               {updateFields.map(
                 ({ destination, key, filled, included, missing, changed }) => (
                   <div className={styles.change} key={destination}>
-                    <div className={styles.updateFieldHeader}>
-                      {changed ? (
-                        <h4>{destination}</h4>
-                      ) : (
-                        <strong>{destination}</strong>
-                      )}
-                      <label className={styles.updateSwitch}>
-                        <input
-                          type="checkbox"
-                          role="switch"
-                          aria-label={`Update ${destination}`}
-                          checked={included}
-                          disabled={exporting || !filled}
-                          onChange={(event) => {
-                            const checked = event.target.checked;
-                            setExcludedFields((current) => {
-                              const next = new Set(current);
-                              if (checked) next.delete(destination);
-                              else next.add(destination);
-                              return next;
-                            });
-                            setStatus("");
-                          }}
-                        />
-                        <span>{included ? "On" : "Off"}</span>
-                      </label>
-                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label={`Update ${destination}`}
+                      aria-checked={included}
+                      disabled={exporting || !filled}
+                      className={
+                        filled && !included
+                          ? `${styles.changeTitle} ${styles.skippedTitle}`
+                          : styles.changeTitle
+                      }
+                      onClick={() => {
+                        setExcludedFields((current) => {
+                          const next = new Set(current);
+                          if (next.has(destination)) next.delete(destination);
+                          else next.add(destination);
+                          return next;
+                        });
+                        setStatus("");
+                      }}
+                    >
+                      {destination}
+                    </button>
                     {changed ? (
                       <div className={styles.comparison}>
                         <div>

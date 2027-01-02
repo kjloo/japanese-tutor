@@ -180,8 +180,8 @@ it.each([false, true])(
       expect(screen.getByLabelText("Word audio")).toHaveValue("");
       expect(screen.getByLabelText("Audio file")).toHaveValue("sentence.mp3");
       expect(
-        review.queryByRole("heading", { name: "WordAudio" }),
-      ).not.toBeInTheDocument();
+        review.getByRole("switch", { name: "Update WordAudio" }),
+      ).toBeDisabled();
       fireEvent.click(screen.getByRole("button", { name: "Update card" }));
       expect(await screen.findByText("Updated Anki note #123")).toBeVisible();
       expect(updateAnkiDeckCard).toHaveBeenCalledExactlyOnceWith(1, 123, {
@@ -467,11 +467,13 @@ it("requires an explicit note and updates only filled drafts, preserving blank f
   expect(
     within(changes).getByRole("switch", { name: "Update Audio" }),
   ).not.toBeChecked();
-  expect(within(changes).getByRole("heading", { name: "Back" })).toBeVisible();
+  expect(
+    within(changes).getByRole("switch", { name: "Update Back" }),
+  ).toHaveTextContent(/^Back$/);
   expect(within(changes).getByText("Old")).toBeVisible();
   expect(within(changes).getByText("cat")).toBeVisible();
-  expect(within(changes).queryByRole("heading", { name: "Front" })).toBeNull();
-  expect(within(changes).queryByRole("heading", { name: "Audio" })).toBeNull();
+  expect(within(changes).getAllByText("After")).toHaveLength(1);
+  expect(within(changes).getAllByText("Blank draft")).toHaveLength(2);
   expect(
     screen.getByRole("heading", { name: /Selected note #123/ }),
   ).toHaveTextContent("子猫");
@@ -526,6 +528,9 @@ it("updates only enabled destinations even when they share a draft value", async
   const gloss = screen.getByRole("switch", { name: "Update Gloss" });
   const example = screen.getByRole("switch", { name: "Update Example" });
   const audio = screen.getByRole("switch", { name: "Update Audio" });
+  expect(back).toHaveTextContent(/^Back$/);
+  expect(gloss).toHaveTextContent(/^Gloss$/);
+  expect(example).toHaveTextContent(/^Example$/);
   expect(back).toBeChecked();
   expect(gloss).toBeChecked();
   expect(example).not.toBeChecked();
@@ -540,6 +545,9 @@ it("updates only enabled destinations even when they share a draft value", async
   fireEvent.click(gloss);
   fireEvent.click(audio);
   fireEvent.click(back);
+  const review = within(screen.getByRole("region", { name: "Review changes" }));
+  expect(review.getAllByText("Keep current value")).toHaveLength(3);
+  expect(review.queryByText("After")).not.toBeInTheDocument();
   const submit = screen.getByRole("button", { name: "Update card" });
   expect(submit).toBeDisabled();
   expect(updateAnkiDeckCard).not.toHaveBeenCalled();
@@ -601,7 +609,7 @@ it.each([false, true])(
     const review = within(
       screen.getByRole("region", { name: "Review changes" }),
     );
-    expect(review.queryByRole("heading", { name: "Front" })).toBeNull();
+    expect(review.getByRole("switch", { name: "Update Front" })).toBeChecked();
     const submit = screen.getByRole("button", { name: "Update card" });
     if (changed) {
       expect(review.getByText(current)).toBeVisible();
@@ -617,7 +625,7 @@ it.each([false, true])(
         values: { definition: draft },
       });
     } else {
-      expect(review.queryByRole("heading", { name: "Back" })).toBeNull();
+      expect(review.queryByText("After")).not.toBeInTheDocument();
       expect(
         screen.getByText("No changes to save on note #123."),
       ).toBeVisible();

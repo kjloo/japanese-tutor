@@ -244,11 +244,13 @@ or other search term is available, and switching mappings searches the
 new deck. Search includes the configured note type so the server filters
 before limiting results. Edit the query and use **Find notes** to narrow the
 search. Pick a specific note of the configured type; presets never remember
-a target. **Review changes** shows an On/Off switch for each mapped Anki
-field. Filled drafts, including attached recordings, start on; blank drafts
-stay off until filled. Turning a field off preserves its saved value, even
-when another field uses the same draft value. Off choices survive draft edits
-but reset when choosing another note or configuration. The exporter compares
+a target. In **Review changes**, click or tap a mapped Anki field's name to
+include or skip it. Bold names are included; crossed-out names are skipped.
+Filled drafts, including attached recordings, start included. Blank drafts
+are muted and cannot be selected until filled. Skipping a field preserves
+its saved value, even when another field uses the same draft value. Skip
+choices survive draft edits but reset when choosing another note or
+configuration. The exporter compares
 draft values against the note's full saved values and sends only enabled,
 filled fields whose values differ. HTML line breaks in saved definitions are
 equivalent to newlines in the draft. With no changes, Update is disabled.
