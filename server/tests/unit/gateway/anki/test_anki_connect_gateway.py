@@ -1,3 +1,4 @@
+import logging
 from unittest.mock import Mock
 
 import pytest
@@ -88,6 +89,21 @@ def test_transport_errors_include_endpoint_and_underlying_reason(post):
     assert "Could not confirm the result from AnkiConnect" in message
     assert URL in message
     assert "name resolution failed" in message
+
+
+def test_transport_errors_redact_url_credentials(post, caplog):
+    raw_url = "http://user:secret@anki.test:8765/anki?access_token=query"
+    post.side_effect = requests.ConnectionError(f"connection to {raw_url} failed")
+    caplog.set_level(logging.ERROR)
+
+    with pytest.raises(ServiceError) as exc:
+        AnkiConnectGateway(raw_url).get_decks()
+
+    exposed = str(exc.value) + caplog.text
+    assert "http://anki.test:8765/anki" in exposed
+    assert "connection to http://anki.test:8765/anki failed" in exposed
+    for sensitive in ("user", "secret", "access_token=query"):
+        assert sensitive not in exposed
 
 
 def test_recognizes_confirmed_duplicate(post):

@@ -1,5 +1,6 @@
 from base64 import b64encode
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
@@ -141,10 +142,12 @@ class AnkiConnectGateway(AnkiGateway):
                 )
             body = response.json()
         except requests.RequestException as e:
-            logger.error("Anki server request to %s failed: %s", self._server_url, e)
+            server_url = _safe_server_url(self._server_url)
+            detail = _sanitize_transport_detail(str(e), self._server_url, server_url)
+            logger.error("Anki server request to %s failed: %s", server_url, detail)
             raise ServiceError(
                 "Could not confirm the result from AnkiConnect "
-                f"at {self._server_url}: {e}"
+                f"at {server_url}: {detail}"
             ) from e
         if not isinstance(body, dict) or not {"result", "error"} <= body.keys():
             raise ServiceError("Invalid response from AnkiConnect")
@@ -153,6 +156,31 @@ class AnkiConnectGateway(AnkiGateway):
                 raise ServiceError("Inconsistent result and error from AnkiConnect")
             raise AnkiConnectError(str(body["error"]))
         return body["result"]
+
+
+def _safe_server_url(url: str) -> str:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "<invalid URL>"
+    netloc = parts.netloc.rsplit("@", 1)[-1]
+    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
+def _sanitize_transport_detail(detail: str, raw_url: str, safe_url: str) -> str:
+    sanitized = detail.replace(raw_url, safe_url)
+    try:
+        netloc = urlsplit(raw_url).netloc
+    except ValueError:
+        return sanitized
+    if "@" not in netloc:
+        return sanitized
+    userinfo = netloc.rsplit("@", 1)[0]
+    sanitized = sanitized.replace(f"{userinfo}@", "<redacted>@")
+    for secret in userinfo.split(":", 1):
+        if secret:
+            sanitized = sanitized.replace(secret, "<redacted>")
+    return sanitized
 
 
 def _encode_draft(draft: AnkiNoteDraft) -> dict:

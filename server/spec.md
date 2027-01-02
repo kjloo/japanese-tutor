@@ -59,8 +59,8 @@ and `gateway_module` selects the adapter. `AnkiService` looks up collection
 data and `AnkiExporter` owns field mapping, audio and safe duplicate cleanup.
 The gateway exchanges provider-neutral `AnkiNoteDraft`, `AnkiNote`,
 `AnkiModel`, and `AnkiNotePreflight` records; only the adapter translates
-AnkiConnect payloads. Transport failures include the configured endpoint and
-underlying reason in the raised `ServiceError`.
+AnkiConnect payloads. Transport failures include the credential-redacted
+endpoint and underlying reason in the raised `ServiceError`.
 The gateway signals whether a duplicate rejection was confirmed, deriving that
 outcome only from AnkiConnect application errors rather than transport
 failures; the exporter only attempts cleanup of media known to belong to that
