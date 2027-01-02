@@ -262,8 +262,9 @@ an optional `query` to match note text and optional `model_id` to restrict
 the note type. A plain Japanese query also finds text split by Anki-style
 bracketed furigana (for example, `覆う` matches `覆[おお]う`). When an
 optional `reading` is supplied, a word query is required and matches must
-have that exact reading, either in bracketed furigana on the word or as
-a separate kana field alongside the base word. The server pages through
+have that exact reading, either in bracketed furigana on the whole word
+(for example, `食べる[たべる]`) or its kanji, or as a separate kana field
+alongside the base word. The server pages through
 Anki results, filters by reading when supplied, exact deck and the
 requested note type, then returns up to 50 matches. Each result
 includes `note_id`, `model_name` and a `fields` map of

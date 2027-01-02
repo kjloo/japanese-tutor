@@ -596,25 +596,51 @@ def test_find_japanese_update_targets_for_configured_deck_and_model(
     assert post.call_args_list[4].args == ("getDecks", {"cards": [321, 654]})
 
 
+@pytest.mark.parametrize(
+    ("sentence", "inflected", "word", "reading", "entries"),
+    [
+        (
+            "今日、水を飲んだ。",
+            "飲んだ",
+            "飲む",
+            "のむ",
+            [
+                ("飲む", "のむ"),
+                ("<b>飲[の]む</b>", ""),
+                ("飲む", "いんむ"),
+                ("飲[いん]む", ""),
+                ("水を飲む", "のむ"),
+                ("飲む", ""),
+                ("飲む", "のむ・いんむ"),
+            ],
+        ),
+        (
+            "今日、ご飯を食べた。",
+            "食べた",
+            "食べる",
+            "たべる",
+            [
+                ("食べる[たべる]", ""),
+                ("食べる", "たべる"),
+                ("食べる", ""),
+                ("食べる[くべる]", "たべる"),
+                ("食[く]べる", ""),
+                ("食べる", "くべる"),
+                ("ご飯を食べる[たべる]", ""),
+            ],
+        ),
+    ],
+)
 def test_lookup_for_inflected_verb_returns_only_the_exact_base_word_reading(
-    client, monkeypatch, create_transport
+    client, monkeypatch, create_transport, sentence, inflected, word, reading, entries
 ):
     prepared = client.post(
         "/api/anki/prepare",
-        json={"sentence": "今日、水を飲んだ。", "word": "飲んだ"},
+        json={"sentence": sentence, "word": inflected},
     ).json()
-    word, reading = prepared["selected_word"], prepared["values"]["hiragana"]
-    assert (word, reading) == ("飲む", "のむ")
+    assert prepared["selected_word"] == word
+    assert prepared["values"]["hiragana"] == reading
 
-    entries = [
-        ("飲む", "のむ"),
-        ("<b>飲[の]む</b>", ""),
-        ("飲む", "いんむ"),
-        ("飲[いん]む", ""),
-        ("水を飲む", "のむ"),
-        ("飲む", ""),
-        ("飲む", "のむ・いんむ"),
-    ]
     notes = [
         {
             **NOTE,
@@ -636,8 +662,8 @@ def test_lookup_for_inflected_verb_returns_only_the_exact_base_word_reading(
     assert [note["note_id"] for note in response.json()["notes"]] == [1, 2]
     action, params = post.call_args_list[0].args
     assert action == "findNotes"
-    assert '"飲む"' in params["query"]
-    assert "飲んだ" not in params["query"]
+    assert f'"{word}"' in params["query"]
+    assert inflected not in params["query"]
 
 
 @pytest.mark.parametrize(
