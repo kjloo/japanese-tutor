@@ -61,10 +61,13 @@ def _word_values(
     *,
     written_form: str | None = None,
 ) -> dict[str, str]:
-    lookup = dictionary.short_lookup(word)
+    lookup_word = word
+    lookup = dictionary.short_lookup(lookup_word)
     if lookup is None and lemma and lemma != word:
-        lookup = dictionary.short_lookup(lemma)
+        lookup_word = lemma
+        lookup = dictionary.short_lookup(lookup_word)
     kana = (feature.kanaBase or feature.kana) if feature else None
+    part_of_speech = ", ".join(dictionary.lookup_parts_of_speech(lookup_word))
     return AnkiValues(
         kanji=word,
         hiragana=(
@@ -74,7 +77,7 @@ def _word_values(
         ),
         romaji=lookup.romaji if lookup else None,
         definition=lookup.definition if lookup else None,
-        part_of_speech=feature.pos1 if feature else None,
+        part_of_speech=part_of_speech or None,
         conjugation=written_form,
         pitch_accent=_feature_value(feature, "aType"),
     ).to_dict()
