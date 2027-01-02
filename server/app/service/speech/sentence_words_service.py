@@ -25,9 +25,17 @@ def _inflection_end(nodes: list[UnidicNode], index: int) -> int:
         node = nodes[following]
         if node.white_space:
             break
-        if node.feature.pos1 == "助動詞":
+        feature = node.feature
+        previous = nodes[index].feature
+        if feature.pos1 == "助動詞" or (
+            previous.pos1 == "形容詞"
+            and (previous.cForm or "").startswith("連用形")
+            and feature.pos1 == "形容詞"
+            and feature.pos2 == "非自立可能"
+            and feature.lemma == "無い"
+        ):
             index = following
-        elif node.feature.pos2 == "接続助詞" and node.surface in {"て", "で"}:
+        elif feature.pos2 == "接続助詞" and node.surface in {"て", "で", "ば"}:
             return following
         else:
             break
