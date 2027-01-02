@@ -241,8 +241,10 @@ draft edits and leaves the note selection empty, even for one match.
 The exporter displays the full target deck from the mapping. Choosing
 **Update existing card** automatically searches that deck if a vocab word
 or other search term is available, and switching mappings searches the
-new deck. Search includes the configured note type so the server filters
-before limiting results. Edit the query and use **Find notes** to narrow the
+new deck. Search includes the configured note-type ID so the server filters
+before limiting results. A note-type rename in Anki does not hide matches
+for that ID; updates use the selected note's current type name. Edit the
+query and use **Find notes** to narrow the
 search. Pick a specific note of the configured type; presets never remember
 a target. The exporter compares draft values against the note's full saved
 values and sends only filled fields whose values differ. HTML line breaks in

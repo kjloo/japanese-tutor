@@ -3,6 +3,7 @@ from unittest.mock import Mock
 import pytest
 from requests import Timeout
 
+from app.gateway.anki.anki_connect_gateway import AnkiConnectGateway
 from app.gateway.anki.anki_model import AnkiModel
 from app.model.anki.anki_settings import AnkiSettings
 from app.model.anki.anki_values import AnkiValues
@@ -542,6 +543,57 @@ def test_find_update_targets_in_the_exact_deck(client, monkeypatch):
         "findNotes",
         {"query": '"deck:Japanese" "猫"'},
     )
+
+
+@pytest.mark.parametrize(("query", "suffix"), [("覆う", "う"), ("覆える", "える")])
+def test_find_japanese_update_targets_for_configured_deck_and_model(
+    client, monkeypatch, query, suffix
+):
+    deck_id, model_id = 1697084388207, 1678873030297
+    fields = {"Expression": {"value": f"覆[おお]{suffix}"}}
+    target = {**NOTE, "modelName": "日本語単語", "fields": fields}
+    subdeck = {**target, "noteId": 456, "cards": [654]}
+    other_model = {**target, "noteId": 789, "modelName": "Other", "cards": [987]}
+    post = Mock(
+        side_effect=[
+            {"日本語": deck_id, "日本語::例文": 2},
+            [{"id": model_id, "name": "日本語単語"}],
+            [123, 456, 789],
+            [target, subdeck, other_model],
+            {"日本語": [321], "日本語::例文": [654]},
+        ]
+    )
+    gateway = AnkiConnectGateway("http://anki.test")
+    monkeypatch.setattr(gateway, "_post", post)
+    monkeypatch.setattr(gateway_module, "anki_gateway", gateway)
+
+    response = client.get(
+        f"/api/anki/decks/{deck_id}/notes",
+        params={"query": query, "model_id": model_id},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "notes": [
+            {
+                "note_id": 123,
+                "model_name": "日本語単語",
+                "fields": {"Expression": f"覆[おお]{suffix}"},
+            },
+        ],
+    }
+    assert post.call_args_list[1].args == (
+        "findModelsById",
+        {"modelIds": [model_id]},
+    )
+    assert post.call_args_list[2].args == (
+        "findNotes",
+        {
+            "query": f'"deck:日本語" ("{query}" OR '
+            rf'"re:(?:覆| ?覆\[[ぁ-ゖゝゞァ-ヺヽヾー]+\]){suffix}")',
+        },
+    )
+    assert post.call_args_list[4].args == ("getDecks", {"cards": [321, 654]})
 
 
 @pytest.mark.parametrize(

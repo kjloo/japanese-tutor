@@ -443,10 +443,7 @@ function AnkiExportPanel({
         query.trim(),
         config.model_id,
       );
-      if (requested === searchRevision.current)
-        setNotes(
-          matches.filter((note) => note.model_name === config.model_name),
-        );
+      if (requested === searchRevision.current) setNotes(matches);
     } catch (err) {
       if (requested === searchRevision.current)
         setError("Could not find Anki notes: " + toApiError(err).message);
@@ -511,7 +508,7 @@ function AnkiExportPanel({
         const result = await updateAnkiDeckCard(
           config.deck_id,
           target.note_id,
-          payload,
+          { ...payload, model_name: target.model_name },
         );
         setNotes(
           (current) =>

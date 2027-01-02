@@ -16,6 +16,8 @@ from app.module.logging_module import logger
 from app.util.exceptions import ServiceError
 
 ANKI_VERSION = 6
+_KANJI_RUN = re.compile(r"([々〆〇㐀-䶿一-鿿豈-﫿\U00020000-\U000323AF]+)")
+_FURIGANA_READING = r"\[[ぁ-ゖゝゞァ-ヺヽヾー]+\]"
 
 
 class AnkiConnectGateway(AnkiGateway):
@@ -55,8 +57,8 @@ class AnkiConnectGateway(AnkiGateway):
 
     def find_notes(self, deck_name: str, query: str = "") -> list[int]:
         search = _search_literal(f"deck:{deck_name}")
-        if query.strip():
-            search += " " + _search_literal(query.strip())
+        if query := query.strip():
+            search += " " + _search_note_text(query)
         notes = self._post("findNotes", {"query": search})
         if not isinstance(notes, list):
             raise ServiceError("Invalid AnkiConnect note search response")
@@ -241,6 +243,23 @@ def _decode_note(note: dict) -> AnkiNote:
 def _search_literal(text: str) -> str:
     escaped = text.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
+
+
+def _search_note_text(text: str) -> str:
+    literal = _search_literal(text)
+    parts = _KANJI_RUN.split(text)
+    if len(parts) == 1 or parts == ["", text, ""]:
+        return literal
+
+    pattern = "".join(
+        (
+            f"(?:{part}| ?{part}{_FURIGANA_READING})"
+            if index % 2
+            else re.escape(part).replace('"', r"\x{22}")
+        )
+        for index, part in enumerate(parts)
+    )
+    return f'({literal} OR "re:{pattern}")'
 
 
 def _anki_payload(action: str, params: dict | None = None) -> dict:
