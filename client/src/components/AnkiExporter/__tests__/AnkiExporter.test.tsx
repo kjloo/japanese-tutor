@@ -423,7 +423,6 @@ it("requires an explicit note and updates only filled drafts, preserving blank f
       model_name: "Custom",
       fields: { Front: "子猫", Back: "Old", Audio: "[sound:keep.mp3]" },
     },
-    { note_id: 456, model_name: "Other", fields: { Front: "Other" } },
   ]);
   vi.mocked(updateAnkiDeckCard).mockResolvedValueOnce({
     note: 123,
@@ -441,9 +440,6 @@ it("requires an explicit note and updates only filled drafts, preserving blank f
   const submit = screen.getByRole("button", { name: "Update card" });
   expect(submit).toBeDisabled();
   const result = await screen.findByRole("option", { name: /#123/ });
-  expect(
-    screen.queryByRole("option", { name: /#456/ }),
-  ).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Existing note"), {
     target: { value: result.getAttribute("value") },
   });
@@ -734,6 +730,56 @@ it("automatically searches the selected deck whenever the Update configuration c
   expect(fetchAnkiDeckNotes).toHaveBeenNthCalledWith(1, 1, "猫", 2);
   expect(fetchAnkiDeckNotes).toHaveBeenNthCalledWith(2, 2, "猫", 25);
   expect(updateAnkiDeckCard).not.toHaveBeenCalled();
+});
+
+it("shows a scoped Japanese note after its Anki note type is renamed", async () => {
+  const currentModelName = "日本語単語";
+  vi.mocked(fetchAnkiDeckNotes).mockResolvedValueOnce([
+    {
+      note_id: 123,
+      model_name: currentModelName,
+      fields: { Front: "覆[おお]う", Back: "Old", Audio: "" },
+    },
+  ]);
+  vi.mocked(updateAnkiDeckCard).mockResolvedValueOnce({
+    note: 123,
+    fields: { Back: "to cover" },
+  });
+  render(
+    <AnkiExporter
+      source={AnkiSource.MINING}
+      initialWord="覆う"
+      initialValues={{ definition: "to cover" }}
+    />,
+  );
+  await screen.findByRole("option", { name: config.name });
+  fireEvent.click(screen.getByLabelText("Update existing card"));
+
+  const notes = await screen.findByLabelText("Existing note");
+  expect(
+    within(notes).getByRole("option", { name: "#123 · 覆[おお]う" }),
+  ).toBeVisible();
+  expect(notes).toHaveValue("");
+  expect(fetchAnkiDeckNotes).toHaveBeenCalledExactlyOnceWith(
+    config.deck_id,
+    "覆う",
+    config.model_id,
+  );
+  fireEvent.change(notes, { target: { value: "123" } });
+  fireEvent.click(screen.getByRole("button", { name: "Update card" }));
+
+  expect(await screen.findByText("Updated Anki note #123")).toBeVisible();
+  expect(updateAnkiDeckCard).toHaveBeenCalledExactlyOnceWith(
+    config.deck_id,
+    123,
+    {
+      deck_name: config.deck_name,
+      model_id: config.model_id,
+      model_name: currentModelName,
+      settings: config.settings,
+      values: { definition: "to cover" },
+    },
+  );
 });
 
 it("reports empty and failed note searches without enabling update", async () => {

@@ -256,7 +256,9 @@ upload returns `404`; AnkiConnect failures return `502`.
 ### GET /api/anki/decks/{deck_id}/notes
 Searches Anki for notes in the selected deck for explicit updates, with
 an optional `query` to match note text and optional `model_id` to restrict
-the note type. The server pages through Anki results, filters by exact deck
+the note type. A plain Japanese query also finds text split by Anki-style
+bracketed furigana (for example, `覆う` matches `覆[おお]う`). The server
+pages through Anki results, filters by exact deck
 and the requested note type, then returns up to 50 matches. Each result
 includes `note_id`, `model_name` and a `fields` map of
 names to full saved values.

@@ -205,3 +205,42 @@ def test_find_notes_escapes_literals_and_accepts_empty_results(post):
             "params": {"query": '"deck:A\\"B" "cat"'},
         },
     )
+
+
+@pytest.mark.parametrize(
+    ("query", "search"),
+    [
+        ("  覆う ", r'("覆う" OR "re:(?:覆| ?覆\[[ぁ-ゖゝゞァ-ヺヽヾー]+\])う")'),
+        (
+            "覆える",
+            r'("覆える" OR "re:(?:覆| ?覆\[[ぁ-ゖゝゞァ-ヺヽヾー]+\])える")',
+        ),
+        (
+            '取り戻す+"',
+            (
+                r'("取り戻す+\"" OR "re:(?:取| ?取\[[ぁ-ゖゝゞァ-ヺヽヾー]+\])り'
+                r'(?:戻| ?戻\[[ぁ-ゖゝゞァ-ヺヽヾー]+\])す\+\x{22}")'
+            ),
+        ),
+        ("  ", ""),
+    ],
+)
+def test_find_notes_searches_for_plain_and_furigana_text(post, query, search):
+    rpc(post, [123])
+
+    assert AnkiConnectGateway(URL).find_notes("日本語::単語", query) == [123]
+    post.assert_called_once_with(
+        URL,
+        json={
+            "action": "findNotes",
+            "version": 6,
+            "params": {"query": f'"deck:日本語::単語" {search}'.rstrip()},
+        },
+    )
+
+
+def test_find_notes_rejects_invalid_results(post):
+    rpc(post, {"123": "note ID"})
+
+    with pytest.raises(ServiceError, match="Invalid AnkiConnect note search response"):
+        AnkiConnectGateway(URL).find_notes("日本語", "覆う")
