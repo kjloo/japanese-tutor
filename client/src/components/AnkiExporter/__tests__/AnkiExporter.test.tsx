@@ -467,9 +467,13 @@ it("requires an explicit note and updates only filled drafts, preserving blank f
   expect(
     within(changes).getByRole("switch", { name: "Update Audio" }),
   ).not.toBeChecked();
+  const backSwitch = within(changes).getByRole("switch", {
+    name: "Update Back",
+  });
+  expect(backSwitch).toHaveTextContent(/^Back$/);
   expect(
-    within(changes).getByRole("switch", { name: "Update Back" }),
-  ).toHaveTextContent(/^Back$/);
+    within(changes).getByRole("heading", { name: "Back", level: 4 }),
+  ).toContainElement(backSwitch);
   expect(within(changes).getByText("Old")).toBeVisible();
   expect(within(changes).getByText("cat")).toBeVisible();
   expect(within(changes).getAllByText("After")).toHaveLength(1);
@@ -542,10 +546,13 @@ it("updates only enabled destinations even when they share a draft value", async
   fireEvent.change(explanation, { target: { value: "  " } });
   expect(example).not.toBeChecked();
 
+  gloss.focus();
   fireEvent.click(gloss);
+  expect(gloss).toHaveFocus();
   fireEvent.click(audio);
   fireEvent.click(back);
   const review = within(screen.getByRole("region", { name: "Review changes" }));
+  expect(review.queryByRole("heading", { level: 4 })).not.toBeInTheDocument();
   expect(review.getAllByText("Keep current value")).toHaveLength(3);
   expect(review.queryByText("After")).not.toBeInTheDocument();
   const submit = screen.getByRole("button", { name: "Update card" });

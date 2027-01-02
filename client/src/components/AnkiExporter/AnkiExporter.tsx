@@ -929,29 +929,34 @@ function AnkiExportPanel({
               {updateFields.map(
                 ({ destination, key, filled, included, missing, changed }) => (
                   <div className={styles.change} key={destination}>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-label={`Update ${destination}`}
-                      aria-checked={included}
-                      disabled={exporting || !filled}
-                      className={
-                        filled && !included
-                          ? `${styles.changeTitle} ${styles.skippedTitle}`
-                          : styles.changeTitle
-                      }
-                      onClick={() => {
-                        setExcludedFields((current) => {
-                          const next = new Set(current);
-                          if (next.has(destination)) next.delete(destination);
-                          else next.add(destination);
-                          return next;
-                        });
-                        setStatus("");
-                      }}
+                    <h4
+                      role={changed ? undefined : "presentation"}
+                      aria-label={changed ? destination : undefined}
                     >
-                      {destination}
-                    </button>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-label={`Update ${destination}`}
+                        aria-checked={included}
+                        disabled={exporting || !filled}
+                        className={
+                          filled && !included
+                            ? `${styles.changeTitle} ${styles.skippedTitle}`
+                            : styles.changeTitle
+                        }
+                        onClick={() => {
+                          setExcludedFields((current) => {
+                            const next = new Set(current);
+                            if (next.has(destination)) next.delete(destination);
+                            else next.add(destination);
+                            return next;
+                          });
+                          setStatus("");
+                        }}
+                      >
+                        {destination}
+                      </button>
+                    </h4>
                     {changed ? (
                       <div className={styles.comparison}>
                         <div>

@@ -321,6 +321,11 @@
   white-space: pre-wrap;
 }
 
+.change h4 {
+  margin: 0;
+  font: inherit;
+}
+
 .box .changeTitle {
   display: block;
   width: 100%;
