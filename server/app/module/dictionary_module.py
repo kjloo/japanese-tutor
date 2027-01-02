@@ -1,47 +1,9 @@
 import json
 import os
-import zipfile
 
-import fugashi
-
-from app.model.dictionary import Dictionary
 from app.module import repository_module
 from app.module.logging_module import logger
-from app.module.paths_module import (
-    DICTIONARIES_DIR,
-    IGNORE_LIST_FILE,
-    JMDICT_ZIP,
-    LEGACY_IGNORE_LIST_FILE,
-    UNIDIC_DIR,
-    UNIDIC_ZIP,
-)
-
-
-def _check_and_create_directory() -> str:
-    """
-    Check if the directory exists, and create it if it does not.
-    """
-    if not UNIDIC_DIR.exists():
-        logger.info(f"Dictionary not found at {UNIDIC_DIR}, extracting...")
-        with zipfile.ZipFile(UNIDIC_ZIP, "r") as zip_ref:
-            zip_ref.extractall(DICTIONARIES_DIR)
-        logger.info("Extraction complete.")
-    else:
-        logger.info(f"Dictionary already exists at {UNIDIC_DIR}")
-    return str(UNIDIC_DIR)
-
-
-def _get_tagger():
-    dict_path = _check_and_create_directory()
-    return fugashi.Tagger(f"-r /dev/null -d {dict_path}")
-
-
-wakati = _get_tagger()
-
-dictionary = Dictionary(str(JMDICT_ZIP))
-
-# Ignore these parts of speech [Auxillary Verbs, Punctuation, Particle]
-IGNORE_POS = ["助動詞", "補助記号", "助詞"]
+from app.module.paths_module import IGNORE_LIST_FILE, LEGACY_IGNORE_LIST_FILE
 
 ignore_list_file: str = str(IGNORE_LIST_FILE)
 legacy_ignore_list_file: str = str(LEGACY_IGNORE_LIST_FILE)

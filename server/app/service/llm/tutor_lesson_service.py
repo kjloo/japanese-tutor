@@ -13,7 +13,8 @@ from app.model.llm.tutor_chat import (
     TutorRegister,
 )
 from app.model.llm.tutor_lesson import TutorLessonResponse
-from app.module.dictionary_module import wakati
+from app.model.morphology.morph_token import MorphToken
+from app.module import gateway_module
 from app.service.speech.furigana_service import HIRAGANA, KANJI, KATAKANA
 from app.util.exceptions import ServiceError
 
@@ -140,7 +141,7 @@ def _validate_grounding(lesson: TutorLessonResponse, sentences: list[str]) -> No
         _require_english(f"expression item {index} nuance", expression["nuance"])
 
 
-def _dictionary_reading(text: str, nodes: list) -> str:
+def _dictionary_reading(text: str, nodes: list[MorphToken]) -> str:
     if not KANJI.search(text):
         return ""
     parts = []
@@ -152,7 +153,7 @@ def _dictionary_reading(text: str, nodes: list) -> str:
             return ""
         parts.append(text[offset:start])
         if KANJI.search(surface):
-            reading = (node.feature.kana or "").translate(KATAKANA)
+            reading = (node.reading or "").translate(KATAKANA)
             if not HIRAGANA.fullmatch(reading):
                 return ""
             parts.append(reading)
@@ -167,15 +168,18 @@ def _dictionary_reading(text: str, nodes: list) -> str:
 def _apply_dictionary_notes(lesson: TutorLessonResponse) -> None:
     has_final_yo = False
     for entry in lesson["sentences"]:
-        nodes = wakati(entry["sentence"])
+        nodes = gateway_module.morphology_gateway.tokenize(entry["sentence"])
         entry["reading"] = _dictionary_reading(entry["sentence"], nodes)
         has_final_yo |= any(
-            node.surface == "よ" and node.feature.pos2 == "終助詞" for node in nodes
+            node.surface == "よ" and node.part_of_speech_detail == "終助詞"
+            for node in nodes
         )
     for entry in lesson["expressions"]:
         expression = entry["expression"]
         entry["reading"] = (
-            _dictionary_reading(expression, wakati(expression))
+            _dictionary_reading(
+                expression, gateway_module.morphology_gateway.tokenize(expression)
+            )
             if KANJI.search(expression)
             else ""
         )

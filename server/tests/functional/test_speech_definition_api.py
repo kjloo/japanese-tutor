@@ -26,3 +26,7 @@ def test_speech_definition_returns_null_without_a_match(client, word):
 
     assert response.status_code == 200
     assert response.json() == {"definition": None, "definitions": []}
+
+
+def test_speech_definition_requires_word(client):
+    assert client.get("/api/speech/definition").status_code == 422

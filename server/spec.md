@@ -79,6 +79,16 @@ export.
 - [STT](app/gateway/speech/stt_gateway.py): `STTService` uses
   `ConfiguredSTTGateway` by default; the contract returns a
   `Transcription` and raises domain `TranscriptionError` failures.
+- [Dictionary](app/gateway/dictionary/dictionary_gateway.py): speech,
+  Anki preparation, mining, and tutor vocabulary use `DefinitionService`
+  for normalized lookups. `JmdictGateway` owns the bundled archive and
+  romanization. Speech reads senses without computing readings; Word
+  Check reuses the short definition already attached to the mining entry.
+- [Morphology](app/gateway/morphology/morphology_gateway.py):
+  `FugashiMorphologyGateway` shares the UniDic tagger across the services
+  that analyze Japanese text and converts its output to `MorphToken` records.
+  Sentence word analysis owns written inflections and verb selection for
+  Anki preparation. Mining, furigana, and tutoring retain their own policies.
 - [Mining storage](app/gateway/storage/mining_storage_gateway.py) supplies
   source IDs and seekable media streams, and saves mining output. Video
   responses read bounded chunks for both full and range requests.

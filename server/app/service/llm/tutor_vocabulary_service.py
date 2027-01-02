@@ -3,7 +3,11 @@ from functools import lru_cache
 from unicodedata import normalize
 
 from app.model.llm.tutor_chat import JLPTLevel
-from app.module.dictionary_module import dictionary, wakati
+from app.model.morphology.morph_token import lemma_stem
+from app.module import gateway_module
+from app.service.dictionary.definition_service import DefinitionService
+
+definitions = DefinitionService()
 
 LESS_COMMON_WORD_BUDGET = 2
 # Bundled JMdict export priority bands, not official JLPT vocabulary labels.
@@ -60,13 +64,12 @@ class NPlusOneAnalysis:
 
 def _content_lemmas(text: str) -> dict[str, str]:
     lemmas: dict[str, str] = {}
-    for node in wakati(normalize("NFKC", text)):
-        feature = node.feature
-        base = feature.orthBase or node.surface
-        lemma = feature.lemma or base
+    for token in gateway_module.morphology_gateway.tokenize(normalize("NFKC", text)):
+        base = token.base_form or token.surface
+        lemma = token.lemma or base
         if (
-            feature.pos1 not in _CONTENT_POS
-            or feature.pos2 == "数詞"
+            token.part_of_speech not in _CONTENT_POS
+            or token.part_of_speech_detail == "数詞"
             or base.isnumeric()
             or base in _FUNCTION_WORDS
             or lemma in _FUNCTION_WORDS
@@ -78,16 +81,13 @@ def _content_lemmas(text: str) -> dict[str, str]:
 
 @lru_cache(maxsize=8192)
 def _priority(word: str) -> int:
-    return max((entry[4] for entry in dictionary.dictionary.get(word, ())), default=0)
+    return definitions.lookup_priority(word)
 
 
 def _is_level_familiar(key: str, base: str, jlpt_level: JLPTLevel) -> bool:
     # UniDic may normalize a spelling (or a potential verb) to a shared lemma.
     # Ignore UniDic's sense suffix when looking up the normalized headword.
-    return (
-        max(_priority(base), _priority(key.split("-", 1)[0]))
-        >= _MIN_PRIORITY[jlpt_level]
-    )
+    return max(_priority(base), _priority(lemma_stem(key))) >= _MIN_PRIORITY[jlpt_level]
 
 
 def analyze_n_plus_one(

@@ -2,8 +2,6 @@ import re
 from itertools import pairwise
 from unicodedata import name, normalize
 
-from fugashi.fugashi import UnidicNode
-
 from app.gateway.llm import llm_gateway
 from app.model.llm.tutor_chat import (
     ChatRole,
@@ -12,7 +10,8 @@ from app.model.llm.tutor_chat import (
     TutorMode,
     TutorRegister,
 )
-from app.module.dictionary_module import wakati
+from app.model.morphology.morph_token import MorphToken
+from app.module import gateway_module
 from app.module.logging_module import logger
 from app.service import word_service
 from app.service.llm import tutor_vocabulary_service
@@ -99,16 +98,16 @@ def _latin_tokens(text: str) -> set[str]:
     return {token.casefold() for token in latin_only.split() if not token.isdecimal()}
 
 
-def _grammar_key(nodes: list[UnidicNode]) -> tuple[str, ...]:
+def _grammar_key(nodes: list[MorphToken]) -> tuple[str, ...]:
     return tuple(
         (
             "た"
-            if node.feature.cType == "助動詞-タ"
-            else (node.feature.orthBase or node.surface)
+            if node.inflection_type == "助動詞-タ"
+            else (node.base_form or node.surface)
         )
         for node in nodes
         if not (
-            node.feature.pos1 == "助動詞" and node.surface in {"ます", "まし", "です"}
+            node.part_of_speech == "助動詞" and node.surface in {"ます", "まし", "です"}
         )
     )
 
@@ -119,38 +118,43 @@ def _contains_target(reply: str, mode: TutorMode, core: str) -> bool:
     if mode == TutorMode.VOCABULARY:
         if core.casefold() in reply.casefold():
             return True
-        target_nodes = wakati(core)
-        if not target_nodes or target_nodes[-1].feature.pos1 not in {"動詞", "形容詞"}:
+        target_nodes = gateway_module.morphology_gateway.tokenize(core)
+        if not target_nodes or target_nodes[-1].part_of_speech not in {
+            "動詞",
+            "形容詞",
+        }:
             return False
-        target = tuple(node.feature.orthBase for node in target_nodes)
-        words = tuple(node.feature.orthBase for node in wakati(reply))
+        target = tuple(node.base_form for node in target_nodes)
+        words = tuple(
+            node.base_form for node in gateway_module.morphology_gateway.tokenize(reply)
+        )
     elif core.startswith("てもいい"):
-        nodes = wakati(reply)
+        nodes = gateway_module.morphology_gateway.tokenize(reply)
         return any(
             node.surface in {"て", "で"}
-            and prev.feature.pos1 == "動詞"
-            and (prev.feature.cForm or "").startswith("連用形")
+            and prev.part_of_speech == "動詞"
+            and (prev.inflection_form or "").startswith("連用形")
             and "".join(part.surface for part in nodes[index:]).startswith(
                 node.surface + core[1:]
             )
             for index, (prev, node) in enumerate(pairwise(nodes), start=1)
         )
     else:
-        target = _grammar_key(wakati(core))
-        words = _grammar_key(wakati(reply))
+        target = _grammar_key(gateway_module.morphology_gateway.tokenize(core))
+        words = _grammar_key(gateway_module.morphology_gateway.tokenize(reply))
     return bool(target) and any(
         words[index : index + len(target)] == target for index in range(len(words))
     )
 
 
 def _has_humble_verb(reply: str) -> bool:
-    nodes = wakati(reply)
+    nodes = gateway_module.morphology_gateway.tokenize(reply)
     return any(
         prefix.surface == "お"
-        and prefix.feature.pos1 == "接頭辞"
-        and stem.feature.pos1 == "動詞"
-        and (stem.feature.cForm or "").startswith("連用形")
-        and helper.feature.orthBase in {"する", "いたす"}
+        and prefix.part_of_speech == "接頭辞"
+        and stem.part_of_speech == "動詞"
+        and (stem.inflection_form or "").startswith("連用形")
+        and helper.base_form in {"する", "いたす"}
         for prefix, stem, helper in zip(nodes, nodes[1:], nodes[2:])
     )
 
@@ -162,9 +166,9 @@ def _question_keys(text: str) -> list[set[str]]:
         if "?" not in punctuation and not _QUESTION_END.search(fragment):
             continue
         words = [
-            node.feature.orthBase or node.surface
-            for node in wakati(fragment)
-            if node.feature.pos1 in _QUESTION_CONTENT_POS and node.surface != "そう"
+            node.base_form or node.surface
+            for node in gateway_module.morphology_gateway.tokenize(fragment)
+            if node.part_of_speech in _QUESTION_CONTENT_POS and node.surface != "そう"
         ]
         key = {
             part
@@ -217,12 +221,12 @@ def _ends_with_question(reply: str) -> bool:
         return True
     if not ending.endswith(("の", "か")):
         return False
-    nodes = list(wakati(ending))
+    nodes = gateway_module.morphology_gateway.tokenize(ending)
     return (
         len(nodes) >= 2
         and nodes[-1].surface in {"の", "か"}
-        and nodes[-1].feature.pos1 == "助詞"
-        and nodes[-2].feature.pos1 in _PREDICATE_POS
+        and nodes[-1].part_of_speech == "助詞"
+        and nodes[-2].part_of_speech in _PREDICATE_POS
     )
 
 
@@ -236,7 +240,9 @@ def _looks_like_learner_question(turn: str) -> bool:
     if not fragments:
         return False
     last, _ = fragments[-1]
-    surfaces = [node.surface for node in wakati(last)]
+    surfaces = [
+        node.surface for node in gateway_module.morphology_gateway.tokenize(last)
+    ]
     if not surfaces or surfaces[-1] in {"ね", "よ", "さ", "ぞ"}:
         return False
     for index, surface in enumerate(surfaces):
@@ -322,7 +328,10 @@ def _violations(
             if clause.endswith(("だよね", "じゃんね")):
                 has_casual_ending = True
                 break
-            surfaces = tuple(node.surface for node in wakati(clause))
+            surfaces = tuple(
+                node.surface
+                for node in gateway_module.morphology_gateway.tokenize(clause)
+            )
             if any(surfaces[-len(end) :] == end for end in _CASUAL_ENDINGS):
                 has_casual_ending = True
                 break

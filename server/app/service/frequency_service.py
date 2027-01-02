@@ -4,11 +4,13 @@ from app.model.content.source_content import SourceContent
 from app.model.frequency.word_entry import WordEntry
 from app.model.japanese_content import JapaneseContent
 from app.model.progress import Progress
-from app.module.dictionary_module import dictionary
 from app.module.file_module import get_mining_storage
 from app.module.logging_module import logger
 from app.module.socket_module import socketio
 from app.service import io_service, subtitle_service, word_service
+from app.service.dictionary.definition_service import DefinitionService
+
+definitions = DefinitionService()
 
 
 def process_words(
@@ -77,7 +79,7 @@ def _analyze_content(
             ):
                 continue
             if word not in entries:
-                entries[word] = WordEntry(word, dictionary.short_lookup(word))
+                entries[word] = WordEntry(word, definitions.lookup_short(word))
             entries[word].add_occurrence(occurrence)
 
     filtered = (

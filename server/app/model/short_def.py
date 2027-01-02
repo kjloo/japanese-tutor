@@ -1,3 +1,13 @@
+from collections.abc import Iterable
+
+
+def format_values(values: Iterable[str]) -> str:
+    distinct = list(dict.fromkeys(values))
+    if len(distinct) <= 1:
+        return distinct[0] if distinct else ""
+    return "\n".join(f"({i}): {value}" for i, value in enumerate(distinct, 1))
+
+
 class ShortDef:
     def __init__(
         self,

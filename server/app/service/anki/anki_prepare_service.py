@@ -1,16 +1,16 @@
 import re
-from unicodedata import normalize
 from uuid import uuid4
-
-from fugashi.fugashi import UnidicNode
 
 from app.form.speech.generate_form import GenerateForm
 from app.model.anki.anki_values import AnkiValues
-from app.module.dictionary_module import dictionary, wakati
+from app.model.morphology.morph_token import MorphToken
 from app.module.logging_module import logger
+from app.service.dictionary.definition_service import DefinitionService
 from app.service.llm import translation_service
 from app.service.speech import sentence_words_service, tts_service
 from app.service.speech.furigana_service import KATAKANA, add_furigana
+
+definitions = DefinitionService()
 
 
 def prepare(
@@ -23,35 +23,22 @@ def prepare(
 ) -> dict:
     forms = sentence_words_service.content_word_forms(sentence)
     candidates = {}
-    for base, (node, written_form) in forms.items():
-        feature = node.feature
-        lemma = (feature.lemma or base).partition("-")[0]
-        candidates[base] = _word_values(base, feature, lemma, written_form=written_form)
+    for base, (token, written_form) in forms.items():
+        candidates[base] = _word_values(
+            base, token, token.base_lemma, written_form=written_form
+        )
 
-    selected = normalize("NFKC", word) if word else next(iter(candidates), None)
+    selected = sentence_words_service.select_word(word, forms)
     selected_values = None
     if selected is not None:
-        if selected not in candidates:
-            selected = (
-                _verb_base(selected, forms)
-                or _verb_base(
-                    selected, sentence_words_service.content_word_forms(selected)
-                )
-                or selected
-            )
         if selected in candidates:
             selected_values = candidates[selected]
         else:
-            nodes = wakati(selected)
-            feature = nodes[0].feature if len(nodes) == 1 else None
+            token = sentence_words_service.lookup_single_token(selected)
             selected_values = _word_values(
                 selected,
-                feature,
-                written_form=(
-                    selected
-                    if feature and not _feature_value(feature, "cType")
-                    else None
-                ),
+                token,
+                written_form=selected if token and not token.inflection_type else None,
             )
 
     furigana = add_furigana(sentence) if sentence else ""
@@ -75,49 +62,26 @@ def prepare(
     }
 
 
-def _verb_base(word: str, forms: dict[str, tuple[UnidicNode, str]]) -> str | None:
-    return next(
-        (
-            base
-            for base, (node, written_form) in forms.items()
-            if node.feature.pos1 == "動詞" and normalize("NFKC", written_form) == word
-        ),
-        None,
-    )
-
-
 def _word_values(
     word: str,
-    feature,
+    token: MorphToken | None,
     lemma: str | None = None,
     *,
     written_form: str | None = None,
 ) -> dict[str, str]:
-    lookup_word = word
-    lookup = dictionary.short_lookup(lookup_word)
-    if lookup is None and lemma and lemma != word:
-        lookup_word = lemma
-        lookup = dictionary.short_lookup(lookup_word)
-    kana = (feature.kanaBase or feature.kana) if feature else None
-    part_of_speech = ", ".join(dictionary.lookup_parts_of_speech(lookup_word))
+    lookup, parts_of_speech = definitions.lookup_with_fallback(word, lemma)
+    kana = (token.base_reading or token.reading) if token else None
     return AnkiValues(
         kanji=word,
         hiragana=(
-            lookup.hiragana
-            if lookup
-            else (kana.translate(KATAKANA) if kana and kana != "*" else None)
+            lookup.hiragana if lookup else (kana.translate(KATAKANA) if kana else None)
         ),
         romaji=lookup.romaji if lookup else None,
         definition=lookup.definition if lookup else None,
-        part_of_speech=part_of_speech or None,
+        part_of_speech=", ".join(parts_of_speech) or None,
         conjugation=written_form,
-        pitch_accent=_feature_value(feature, "aType"),
+        pitch_accent=token.pitch_accent if token else None,
     ).to_dict()
-
-
-def _feature_value(feature, key: str) -> str | None:
-    value = getattr(feature, key, None)
-    return value if value and value.strip() and value.strip() != "*" else None
 
 
 def _generate_word_audio(word: str, voice: dict) -> str | None:

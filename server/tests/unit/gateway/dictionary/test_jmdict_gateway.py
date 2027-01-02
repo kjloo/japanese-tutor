@@ -2,31 +2,46 @@ import json
 from types import SimpleNamespace
 from zipfile import ZipFile
 
-from app.model import dictionary
+import pytest
+
+from app.gateway.dictionary import jmdict_gateway
+from app.util.exceptions import ServiceError
 
 
-def test_short_lookup_keeps_distinct_spellings_meanings_and_readings(monkeypatch):
-    lookup = dictionary.Dictionary.__new__(dictionary.Dictionary)
-    lookup.dictionary = {
-        "はし": [
-            ["橋", "はし", "", "", 0, ["bridge"]],
-            ["橋", "はし", "", "", 0, ["bridge"]],
-            ["箸", "はし", "", "", 0, ["chopsticks"]],
-        ],
-        "かな": [["かな", "", "", "", 0, ["kana"]]],
-    }
+def test_short_lookup_keeps_distinct_spellings_meanings_and_readings(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "dictionary.zip"
+    with ZipFile(path, "w") as archive:
+        archive.writestr(
+            "term_bank_1.json",
+            json.dumps(
+                [
+                    ["橋", "はし", "", "", 0, ["bridge"]],
+                    ["橋", "はし", "", "", 0, ["bridge"]],
+                    ["箸", "はし", "", "", 650, ["chopsticks"]],
+                    ["かな", "", "", "", 0, ["kana"]],
+                    ["語", "ご", "", "", 0, []],
+                ]
+            ),
+        )
+    lookup = jmdict_gateway.JmdictGateway(path)
     monkeypatch.setattr(
-        dictionary, "_get_katsu", lambda: SimpleNamespace(romaji=lambda text: text)
+        lookup, "_get_cutlet", lambda: SimpleNamespace(romaji=lambda text: text)
     )
 
-    entry = lookup.short_lookup("はし")
+    entry = lookup.lookup_short("はし")
     assert entry.kanji == "(1): 橋\n(2): 箸"
     assert entry.definition == "(1): bridge\n(2): chopsticks"
     assert entry.hiragana == "はし"
-    assert lookup.short_lookup("かな").kanji == "かな"
-    assert lookup.short_lookup("missing") is None
+    assert lookup.lookup_short("かな").kanji == "かな"
+    assert lookup.lookup_short("missing") is None
     assert lookup.lookup_senses("はし") == ["bridge", "chopsticks"]
-    assert lookup.lookup_senses("missing") == []
+    assert lookup.lookup_senses("missing") is None
+    assert lookup.lookup_senses("語") == []
+    assert lookup.lookup_priority("はし") == 650
+    assert lookup.lookup_priority("橋") == 0
+    assert lookup.lookup_priority("missing") == 0
 
 
 def test_lookup_parts_of_speech_decodes_tags_in_sense_order(tmp_path):
@@ -61,7 +76,7 @@ def test_lookup_parts_of_speech_decodes_tags_in_sense_order(tmp_path):
             ),
         )
 
-    lookup = dictionary.Dictionary(str(path))
+    lookup = jmdict_gateway.JmdictGateway(path)
     labels = [
         "Godan verb with 'u' ending",
         "Transitive verb",
@@ -72,3 +87,11 @@ def test_lookup_parts_of_speech_decodes_tags_in_sense_order(tmp_path):
     assert lookup.lookup_parts_of_speech("語") == []
     assert lookup.lookup_parts_of_speech("無印") == []
     assert lookup.lookup_parts_of_speech("missing") == []
+
+
+def test_invalid_archive_raises_service_error(tmp_path):
+    path = tmp_path / "dictionary.zip"
+    path.write_text("not a zip", encoding="utf-8")
+
+    with pytest.raises(ServiceError, match="Could not load JMdict"):
+        jmdict_gateway.JmdictGateway(path)
