@@ -10,6 +10,9 @@
   `make server/test ARGS="-k anki"` or
   `make server/test ARGS=tests/unit/service/llm/test_llm_service.py`.
 - Shared fixtures: `conftest.py` (FastAPI `client`) and `integration/conftest.py`
-  (`mongo_test` container).
+  (`mongo_test` ephemeral Testcontainers instance).
+- Pytest forces `ENV=testing`, so an ignored machine-local
+  `server/app/resources/config-local.yaml` is not loaded in local or CI test
+  runs. Environment variables still override individual service endpoints.
 - A unit test that needs more than one `app/` file working for real belongs in
   `functional/`; one that needs Docker belongs in `integration/`.

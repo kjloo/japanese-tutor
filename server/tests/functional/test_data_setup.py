@@ -100,3 +100,12 @@ def test_compose_mounts_the_app_data_directories():
     ):
         relative = path.relative_to(paths_module.DATA_ROOT)
         assert mounts[str(data_root / relative)] == f"./{relative}"
+
+
+def test_docker_context_excludes_machine_local_config_override():
+    patterns = (ROOT / ".dockerignore").read_text().splitlines()
+
+    assert "server/app/resources/config-local.yaml" in patterns
+    assert patterns.index("server/app/resources/config-local.yaml") > patterns.index(
+        "!server/app/**"
+    )

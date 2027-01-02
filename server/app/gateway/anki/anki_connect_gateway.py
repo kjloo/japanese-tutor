@@ -1,5 +1,7 @@
+import re
 from base64 import b64encode
 from typing import Any
+from urllib.parse import unquote, unquote_plus, urlsplit, urlunsplit
 
 import requests
 
@@ -94,13 +96,11 @@ class AnkiConnectGateway(AnkiGateway):
     def add_note(self, draft: AnkiNoteDraft) -> int:
         try:
             note_id = self._post("addNote", {"note": _encode_draft(draft)})
-        except ServiceError as exc:
-            if "duplicate" not in str(exc).casefold():
+        except AnkiConnectError as exc:
+            if "duplicate" not in exc.detail.casefold():
                 raise
             confirmed = (
-                isinstance(exc, AnkiConnectError)
-                and exc.detail.casefold()
-                == "cannot create note because it is a duplicate"
+                exc.detail.casefold() == "cannot create note because it is a duplicate"
             )
             raise AnkiDuplicateNoteError(str(exc), confirmed=confirmed) from exc
         if not note_id:
@@ -143,8 +143,13 @@ class AnkiConnectGateway(AnkiGateway):
                 )
             body = response.json()
         except requests.RequestException as e:
-            logger.error(f"Anki server request failed: {e}")
-            raise ServiceError("Could not confirm the result from AnkiConnect") from e
+            server_url = _safe_server_url(self._server_url)
+            detail = _sanitize_transport_detail(str(e), self._server_url, server_url)
+            logger.error("Anki server request to %s failed: %s", server_url, detail)
+            raise ServiceError(
+                "Could not confirm the result from AnkiConnect "
+                f"at {server_url}: {detail}"
+            ) from e
         if not isinstance(body, dict) or not {"result", "error"} <= body.keys():
             raise ServiceError("Invalid response from AnkiConnect")
         if body["error"] is not None:
@@ -152,6 +157,49 @@ class AnkiConnectGateway(AnkiGateway):
                 raise ServiceError("Inconsistent result and error from AnkiConnect")
             raise AnkiConnectError(str(body["error"]))
         return body["result"]
+
+
+def _safe_server_url(url: str) -> str:
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "<invalid URL>"
+    netloc = parts.netloc.rsplit("@", 1)[-1]
+    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
+_URL_PATTERN = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://\S+")
+
+
+def _sanitize_transport_detail(detail: str, raw_url: str, safe_url: str) -> str:
+    sanitized = detail.replace(raw_url, safe_url)
+    trimmed_url = raw_url.strip()
+    if trimmed_url:
+        sanitized = sanitized.replace(trimmed_url, safe_url)
+    sanitized = _URL_PATTERN.sub(
+        lambda match: _safe_server_url(match.group(0)), sanitized
+    )
+    for secret in sorted(_sensitive_url_values(raw_url), key=len, reverse=True):
+        sanitized = sanitized.replace(secret, "<redacted>")
+    return sanitized
+
+
+def _sensitive_url_values(url: str) -> set[str]:
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return set()
+    values = set()
+    if "@" in parts.netloc:
+        userinfo = parts.netloc.rsplit("@", 1)[0]
+        for value in userinfo.split(":", 1):
+            values.update((value, unquote(value)))
+    for pair in parts.query.split("&"):
+        if not pair:
+            continue
+        value = pair.split("=", 1)[1] if "=" in pair else pair
+        values.update((value, unquote_plus(value)))
+    return {value for value in values if value}
 
 
 def _encode_draft(draft: AnkiNoteDraft) -> dict:

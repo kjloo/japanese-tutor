@@ -1,3 +1,4 @@
+import logging
 from unittest.mock import Mock
 
 import pytest
@@ -76,6 +77,52 @@ def test_transport_errors_do_not_confirm_duplicates(post):
     )
     with pytest.raises(ServiceError, match="Could not confirm"):
         gateway.get_decks()
+
+
+def test_transport_errors_include_endpoint_and_underlying_reason(post):
+    post.side_effect = requests.ConnectionError("name resolution failed")
+
+    with pytest.raises(ServiceError) as exc:
+        AnkiConnectGateway(URL).get_decks()
+
+    message = str(exc.value)
+    assert "Could not confirm the result from AnkiConnect" in message
+    assert URL in message
+    assert "name resolution failed" in message
+
+
+def test_transport_errors_redact_url_credentials(post, caplog):
+    raw_url = "http://user:secret@anki.test:8765/anki?access_token=query"
+    normalized_url = raw_url.replace("user", "%75ser").replace("secret", "s%65cret")
+    post.side_effect = requests.ConnectionError(
+        f"connection to {normalized_url} failed"
+    )
+    caplog.set_level(logging.ERROR)
+
+    with pytest.raises(ServiceError) as exc:
+        AnkiConnectGateway(raw_url).get_decks()
+
+    exposed = str(exc.value) + caplog.text
+    assert "http://anki.test:8765/anki" in exposed
+    assert "connection to http://anki.test:8765/anki failed" in exposed
+    for sensitive in ("user", "secret", "access_token=query"):
+        assert sensitive not in exposed
+
+
+def test_transport_errors_redact_trimmed_urls_with_quoted_credentials(post, caplog):
+    raw_url = "  http://us'er:secret@anki.test:invalid/anki?access_token=query"
+    trimmed_url = raw_url.strip()
+    post.side_effect = requests.ConnectionError(
+        f"Invalid URL '{trimmed_url}': invalid port"
+    )
+    caplog.set_level(logging.ERROR)
+
+    with pytest.raises(ServiceError) as exc:
+        AnkiConnectGateway(raw_url).get_decks()
+
+    exposed = str(exc.value) + caplog.text
+    for sensitive in ("us'er", "secret", "access_token=query"):
+        assert sensitive not in exposed
 
 
 def test_recognizes_confirmed_duplicate(post):

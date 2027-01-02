@@ -32,10 +32,13 @@ via the mlx-audio TTS sidecar.
   python-socketio and all other traffic falls through to FastAPI.
 
 Configuration loads `app/resources/config-<ENV>.yaml` when present and
-otherwise uses `config.yaml`; `ENV` defaults to `local`. See the
-[README](../README.md#choosing-an-llm-mode) for LLM and TTS overrides.
-Use `ANKI_SERVER_URL` for AnkiConnect and `MONGO_HOST`, `MONGO_PORT`,
-`MONGO_USER`, and `MONGO_PASSWORD` for MongoDB connection overrides.
+otherwise uses `config.yaml`; `ENV` defaults to `local`. Pytest forces
+`ENV=testing`, and the ignored machine-local `config-local.yaml` is excluded
+from Docker build contexts, so it cannot affect test runs, CI, or Compose
+images. See the [README](../README.md#choosing-an-llm-mode) for LLM and TTS
+overrides. Use `ANKI_SERVER_URL` for AnkiConnect and `MONGO_HOST`,
+`MONGO_PORT`, `MONGO_USER`, and `MONGO_PASSWORD` for MongoDB connection
+overrides.
 MongoEngine stores known words in `word_list`, card configs in
 `anki_settings`, and saved voice clone profiles in `voice_profiles`.
 
@@ -56,9 +59,12 @@ and `gateway_module` selects the adapter. `AnkiService` looks up collection
 data and `AnkiExporter` owns field mapping, audio and safe duplicate cleanup.
 The gateway exchanges provider-neutral `AnkiNoteDraft`, `AnkiNote`,
 `AnkiModel`, and `AnkiNotePreflight` records; only the adapter translates
-AnkiConnect payloads.
-The gateway signals whether a duplicate rejection was confirmed; the
-exporter only attempts cleanup of media known to belong to that export.
+AnkiConnect payloads. Transport failures include the credential-redacted
+endpoint and underlying reason in the raised `ServiceError`.
+The gateway signals whether a duplicate rejection was confirmed, deriving that
+outcome only from AnkiConnect application errors rather than transport
+failures; the exporter only attempts cleanup of media known to belong to that
+export.
 
 - [S3 media](app/gateway/s3/): `VoiceProfileRepository` uses `S3Gateway`
   for WAVs and avatars, with `LocalS3Gateway` storing objects under the
